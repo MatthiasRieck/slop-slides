@@ -29,8 +29,15 @@ describe("shellCommand", () => {
     expect(mod("O")).toBe("openFolder");
   });
 
+  it("opens the export dialog on ⌘E, leaving ⇧⌘E to the editor, which centers text with it", () => {
+    expect(mod("e")).toBe("export");
+    expect(mod("E")).toBe("export");
+    expect(mod("e", { shift: true })).toBeNull();
+    expect(formatKeys(SHELL_SHORTCUTS.export, true)).toBe("⌘E");
+  });
+
   it("is nothing without the command modifier, or with more than it", () => {
-    for (const key of ["1", "\\", ",", "o"]) {
+    for (const key of ["1", "\\", ",", "o", "e"]) {
       expect(shellCommand({ key, mod: false, shift: false })).toBeNull();
       expect(mod(key, { alt: true })).toBeNull();
     }

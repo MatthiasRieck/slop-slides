@@ -13,6 +13,10 @@
 //! capturing more. A hidden page skips view transitions, so the helper plays hero morphs
 //! itself, with animations that follow the same clock. Without animations (`?static&print`) each slide is captured once.
 //!
+//! The video is the slides' own size or a set height ([`Options::resolution`]), the slides
+//! drawn at that size, and the encoder spends as much on the picture as [`Quality`] says.
+//! Only the slides asked for play (see [`Selection`]), with their narration.
+//!
 //! Frames are encoded on a thread of their own as AV1, a royalty-free codec, with rav1e
 //! (written in Rust, so every platform encodes the same way), and written to the MP4 (see
 //! mp4.rs) as they come. A frame held on screen is stored once, lasting as long as it shows.
@@ -24,6 +28,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -31,6 +36,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::capture::decode_png;
 use crate::error::{Error, Result};
+use crate::export_job::{Job, PartFile, Phase, Selection};
 use crate::export_window::{self, Helper, Page};
 use crate::mp4::AudioTrack;
 use crate::narration::{self, Narration};
@@ -58,13 +64,20 @@ const MAX_SIZE: (u32, u32) = (3840, 2160);
 const QUEUE: usize = 4;
 /// What the hidden window is for, as its errors name it.
 const TASK: &str = "recording the video";
-/// The error an export the user cancelled ends with.
-pub const CANCELLED: &str = "the video export was cancelled";
+/// The video heights offered, in pixels; 0 is the slides' own size.
+pub const RESOLUTIONS: [u32; 5] = [0, 720, 1080, 1440, 2160];
 
-/// Whether an export is running; only one may at a time.
-static RUNNING: AtomicBool = AtomicBool::new(false);
-/// Set to stop the running export.
-static CANCEL: AtomicBool = AtomicBool::new(false);
+/// How much the encoder spends on the picture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    /// A smaller file, made faster.
+    Draft,
+    #[default]
+    Standard,
+    /// A larger file that keeps more detail.
+    High,
+}
 
 /// How the video is made, as the export dialog chose.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -84,6 +97,34 @@ pub struct Options {
     pub pause_before: f64,
     #[serde(default)]
     pub pause_after: f64,
+    /// The video's height in pixels, one of [`RESOLUTIONS`]; 0 for the slides' own size.
+    #[serde(default)]
+    pub resolution: u32,
+    #[serde(default)]
+    pub quality: Quality,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 3] = [Quality::Draft, Quality::Standard, Quality::High];
+
+    /// The name the frontend and the agent's tool give it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::Draft => "draft",
+            Quality::Standard => "standard",
+            Quality::High => "high",
+        }
+    }
+
+    pub fn parse(name: &str) -> Result<Quality> {
+        Quality::ALL
+            .into_iter()
+            .find(|q| q.name() == name)
+            .ok_or_else(|| {
+                let names: Vec<&str> = Quality::ALL.iter().map(|q| q.name()).collect();
+                Error::msg(format!("quality is one of {}", names.join(", ")))
+            })
+    }
 }
 
 impl Options {
@@ -101,6 +142,12 @@ impl Options {
         {
             return Err(Error::msg(format!(
                 "the pauses around narration must be 0 to {MAX_PAUSE} seconds"
+            )));
+        }
+        if !RESOLUTIONS.contains(&self.resolution) {
+            return Err(Error::msg(format!(
+                "unsupported video height: {}",
+                self.resolution
             )));
         }
         Ok(())
@@ -205,79 +252,45 @@ struct Cue {
     narration_start: Option<f64>,
 }
 
-/// What the export is doing.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Phase {
-    /// Saying narration that has no up-to-date audio; `frame` counts slides.
-    Narration,
-    /// Recording the frames.
-    Video,
-}
-
-/// How far the export has got, sent to the frontend after each frame.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Progress {
-    pub phase: Phase,
-    pub frame: u32,
-    pub frames: u32,
-}
-
-/// Stops the running export, if any; it ends with [`CANCELLED`].
-pub fn cancel() {
-    if RUNNING.load(Ordering::SeqCst) {
-        CANCEL.store(true, Ordering::SeqCst);
-    }
-}
-
-/// Lets the next export start when this one ends, however it ends.
-struct Running;
-
-impl Running {
-    fn start() -> Result<Running> {
-        if RUNNING.swap(true, Ordering::SeqCst) {
-            return Err(Error::msg("a video is already being exported"));
-        }
-        CANCEL.store(false, Ordering::SeqCst);
-        Ok(Running)
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        RUNNING.store(false, Ordering::SeqCst);
-    }
-}
-
-/// The video's size for slides `width` × `height`: theirs, scaled down to fit [`MAX_SIZE`],
-/// in even pixels, as 4:2:0 chroma needs.
-pub fn video_size(width: u32, height: u32) -> (u32, u32) {
+/// The video's size for slides `width` × `height`: `resolution` pixels high in the slides'
+/// shape, or the slides' own size for 0; either way scaled down to fit [`MAX_SIZE`], in even
+/// pixels, as 4:2:0 chroma needs.
+pub fn video_size(width: u32, height: u32, resolution: u32) -> (u32, u32) {
     let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
+    let wanted = match resolution {
+        0 => 1.0,
+        pixels => f64::from(pixels) / h,
+    };
     let scale = (f64::from(MAX_SIZE.0) / w)
         .min(f64::from(MAX_SIZE.1) / h)
-        .min(1.0);
+        .min(wanted);
     let even = |v: f64| (((v * scale) / 2.0).round() as u32 * 2).max(2);
     (even(w), even(h))
 }
 
-/// Records the deck `file` (in the open workspace) to `dest` as an MP4, calling `progress`
-/// after each frame. A failed or cancelled export leaves no file behind.
+/// Records the deck `file` (in the open workspace) to `dest` as an MP4 of the slides `slides`
+/// names (see [`Selection::of`]), telling `job` how far it is after each frame. A failed or
+/// cancelled export leaves no file behind, and a file at `dest` as it was.
 pub async fn export(
     app: &AppHandle,
     file: &Path,
     dest: &Path,
     options: Options,
-    progress: impl Fn(Progress),
+    slides: Option<&[String]>,
+    job: &Job<'_>,
 ) -> Result<()> {
     options.check()?;
-    let _running = Running::start()?;
+    let selection = Selection::of(&deck::load(file)?, slides)?;
+    let _recording = crate::export_job::recording()?;
     let cues = match options.narration {
-        true => narrate(app, file, &progress).await?,
+        true => narrate(app, file, &selection, job).await?,
         false => Vec::new(),
     };
     let canvas = html::slide_size(&deck::read_html(file)?).pixels();
     let dest = pdf::absolute_dest(dest)?;
-    let query = if options.animate {
+    job.check()?;
+    let part = PartFile::new(&dest);
+    let state = if options.animate {
         "print"
     } else {
         "static&print"
@@ -289,7 +302,7 @@ pub async fn export(
         Page {
             label: "video-export",
             title: "Video export",
-            query,
+            query: selection.query(state),
             script: VIDEO_JS,
             signal: SIGNAL_PATH,
             purpose: "recording",
@@ -303,67 +316,64 @@ pub async fn export(
     };
     let recorded = record(
         &mut helper,
-        &dest,
-        video_size(canvas.0, canvas.1),
+        part.path(),
+        video_size(canvas.0, canvas.1, options.resolution),
         options,
         &cues,
-        progress,
+        job,
     )
     .await;
     let _ = window.destroy();
-    if recorded.is_err() {
-        let _ = std::fs::remove_file(&dest);
-    }
-    recorded
+    recorded?;
+    job.check()?;
+    part.commit()
 }
 
-/// Says the shown slides' narration that has no up-to-date audio yet, then gives each shown
-/// slide's narration audio and timing, in order.
-async fn narrate(app: &AppHandle, file: &Path, progress: &impl Fn(Progress)) -> Result<Vec<Cue>> {
+/// Says the narration of the slides of `selection` that has no up-to-date audio yet, then gives
+/// each of those slides' narration audio and timing, in order.
+async fn narrate(
+    app: &AppHandle,
+    file: &Path,
+    selection: &Selection,
+    job: &Job<'_>,
+) -> Result<Vec<Cue>> {
     use tauri::Manager;
-    let shown: Vec<String> = deck::load(file)?
-        .slides
-        .into_iter()
-        .filter(|s| !s.hidden)
-        .map(|s| s.id)
-        .collect();
     let home = crate::files::app_home()?;
     let render = app
         .state::<Narration>()
         .inner()
-        .render(&home, file, Some(&shown), |p| {
-            progress(Progress {
-                phase: Phase::Narration,
-                frame: p.done as u32,
-                frames: p.total as u32,
-            })
+        .render(&home, file, Some(&selection.ids), |p| {
+            job.report(Phase::Narration, p.done, p.total)
         });
-    tokio::select! {
-        rendered = render => { rendered?; }
-        _ = cancelled() => return Err(Error::msg(CANCELLED)),
-    }
+    job.unless_cancelled(async {
+        render.await?;
+        Ok(())
+    })
+    .await?;
     let deck = deck::load(file)?;
     let mut ready = narration::ready_audio(file, &deck);
-    Ok(deck
-        .slides
+    Ok(cues(&deck, selection, |id| ready.remove(id)))
+}
+
+/// The slides of `selection` as the export gets them, in order; `audio` gives a slide's
+/// narration audio and its sample rate.
+fn cues(
+    deck: &deck::Deck,
+    selection: &Selection,
+    mut audio: impl FnMut(&str) -> Option<(Vec<f32>, u32)>,
+) -> Vec<Cue> {
+    deck.slides
         .iter()
-        .filter(|s| !s.hidden)
+        .filter(|s| selection.ids.contains(&s.id))
         .map(|s| Cue {
-            clip: ready.remove(&s.id).map(|(samples, rate)| match rate {
+            clip: audio(&s.id).map(|(samples, rate)| match rate {
                 narration::audio::RATE => samples,
                 rate => sound::resample(&samples, rate, narration::audio::RATE),
             }),
             duration: s.duration,
             narration_start: s.narration_start,
         })
-        .collect())
-}
-
-/// Resolves once the export is cancelled.
-async fn cancelled() {
-    while !CANCEL.load(Ordering::SeqCst) {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
+        .collect()
 }
 
 /// The video's soundtrack, at [`AudioTrack::RATE`], as long as its `frames`: `clips` (at
@@ -417,16 +427,16 @@ async fn record(
     size: (u32, u32),
     options: Options,
     cues: &[Cue],
-    progress: impl Fn(Progress),
+    job: &Job<'_>,
 ) -> Result<()> {
-    let ready = helper.answer("ready").await?;
+    let ready = job.unless_cancelled(helper.answer("ready")).await?;
     export_window::check_view(&ready)?;
     let slides: u32 = ready
         .get("slides")
         .and_then(|n| n.parse().ok())
         .unwrap_or(0);
     if slides == 0 {
-        return Err(Error::msg("the deck has no shown slides to export"));
+        return Err(Error::msg(crate::export_job::NO_SHOWN_SLIDES));
     }
     let (rect, viewport) = export_window::geometry(&ready)?;
     let rect = export_window::inside_whole_points(rect);
@@ -444,7 +454,7 @@ async fn record(
         .collect();
     let timeline = options.timeline(&timings);
     let lengths = timeline.frames;
-    let frames = lengths.iter().sum();
+    let frames: u32 = lengths.iter().sum();
     let clips: Vec<(f64, &[f32])> = cues
         .iter()
         .zip(&timeline.starts)
@@ -452,8 +462,8 @@ async fn record(
         .collect();
     let audio = (!clips.is_empty()).then(|| soundtrack(frames, options.fps, &clips));
 
-    let (jobs, encoded) = spawn_encoder(dest.to_path_buf(), size, options.fps, audio)?;
-    let encoder_gone = || Error::msg("the video encoder stopped");
+    let (jobs, encoded) =
+        spawn_encoder(dest.to_path_buf(), size, options, audio, job.cancel_flag())?;
     let played = async {
         let mut first = 0;
         for (slide, per_slide) in lengths.iter().copied().enumerate() {
@@ -464,28 +474,24 @@ async fn record(
                     .await?;
             }
             // Each slide starts on a keyframe, so a player can jump straight to it.
-            jobs.send(Job::Keyframe).await.map_err(|_| encoder_gone())?;
+            jobs.send(Frame::Keyframe)
+                .await
+                .map_err(|_| encoder_gone())?;
             let mut settled = false;
             for n in first..first + per_slide {
-                if CANCEL.load(Ordering::SeqCst) {
-                    return Err(Error::msg(CANCELLED));
-                }
-                let job = if settled {
-                    Job::Repeat
+                job.check()?;
+                let frame = if settled {
+                    Frame::Repeat
                 } else {
                     let at = options.millis(n);
                     let answer = helper
                         .run(&format!("window.__slopVideo.frame({at:.3})"), "frame")
                         .await?;
                     settled = answer.get("busy").map(String::as_str) == Some("0");
-                    Job::Png(export_window::capture(helper.window, rect, viewport, size.0).await?)
+                    Frame::Png(export_window::capture(helper.window, rect, viewport, size.0).await?)
                 };
-                jobs.send(job).await.map_err(|_| encoder_gone())?;
-                progress(Progress {
-                    phase: Phase::Video,
-                    frame: n + 1,
-                    frames,
-                });
+                jobs.send(frame).await.map_err(|_| encoder_gone())?;
+                job.report(Phase::Video, (n + 1) as usize, frames as usize);
             }
             first += per_slide;
         }
@@ -494,12 +500,32 @@ async fn record(
     .await;
     // Closing the queue lets the encoder finish the file (or stop, after a failure).
     drop(jobs);
-    let written = encoded.await.map_err(|_| encoder_gone())?;
-    played.and(written)
+    finish(job, played, encoded).await
+}
+
+fn encoder_gone() -> Error {
+    Error::msg("the video encoder stopped")
+}
+
+/// Waits for the encoder to finish the file once every frame was `played` to it, telling `job`
+/// it is being written: the frames still queued, the soundtrack, the file's index. However the
+/// recording went, the encoder's thread has ended when this returns, so its file can be put in
+/// place or removed. A cancelled recording ends as one, whatever else went wrong on the way.
+async fn finish(
+    job: &Job<'_>,
+    played: Result<()>,
+    encoded: oneshot::Receiver<Result<()>>,
+) -> Result<()> {
+    if played.is_ok() {
+        job.writing();
+    }
+    let written = encoded.await;
+    job.check()?;
+    played.and(written.map_err(|_| encoder_gone())?)
 }
 
 /// What the encoder does next.
-enum Job {
+enum Frame {
     /// Encode this captured frame.
     Png(Vec<u8>),
     /// Show the last frame for one more frame.
@@ -508,30 +534,40 @@ enum Job {
     Keyframe,
 }
 
-/// Starts the encoder thread writing `dest`; it ends when the job queue closes, with how the
-/// file came out.
+/// Starts the encoder thread writing `dest` as `options` say; it ends when the job queue
+/// closes, with how the file came out, or as soon as `cancel` is set, with
+/// [`crate::export_job::CANCELLED`].
 fn spawn_encoder(
     dest: PathBuf,
     size: (u32, u32),
-    fps: u32,
+    options: Options,
     audio: Option<Vec<f32>>,
-) -> Result<(mpsc::Sender<Job>, oneshot::Receiver<Result<()>>)> {
-    let (jobs, mut queue) = mpsc::channel::<Job>(QUEUE);
+    cancel: Arc<AtomicBool>,
+) -> Result<(mpsc::Sender<Frame>, oneshot::Receiver<Result<()>>)> {
+    let (jobs, mut queue) = mpsc::channel::<Frame>(QUEUE);
     let (done, encoded) = oneshot::channel();
     let out = BufWriter::new(File::create(&dest)?);
     std::thread::Builder::new()
         .name("video-encoder".into())
         .spawn(move || {
             let result = (|| {
-                let mut video = VideoWriter::new(out, size, fps)?;
+                // Looked at between its steps, the long ones after the last frame too.
+                let check = || match cancel.load(Ordering::SeqCst) {
+                    true => Err(Error::msg(crate::export_job::CANCELLED)),
+                    false => Ok(()),
+                };
+                let mut video = VideoWriter::new(out, size, options.fps, options.quality)?;
                 while let Some(job) = queue.blocking_recv() {
+                    check()?;
                     match job {
-                        Job::Png(png) => video.push(&decode_png(&png)?)?,
-                        Job::Repeat => video.repeat()?,
-                        Job::Keyframe => video.keyframe(),
+                        Frame::Png(png) => video.push(&decode_png(&png)?)?,
+                        Frame::Repeat => video.repeat()?,
+                        Frame::Keyframe => video.keyframe(),
                     }
                 }
+                check()?;
                 let audio = audio.as_deref().map(encode_opus).transpose()?;
+                check()?;
                 video.finish(audio.as_ref())
             })();
             let _ = done.send(result);
@@ -542,6 +578,100 @@ fn spawn_encoder(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export_job::{Progress, CANCELLED};
+
+    /// The phases a job heard of, and the job.
+    fn heard() -> (Arc<std::sync::Mutex<Vec<Phase>>>, Job<'static>) {
+        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let said = heard.clone();
+        let job = Job::unguarded(move |p: Progress| said.lock().unwrap().push(p.phase));
+        (heard, job)
+    }
+
+    #[tokio::test]
+    async fn finishing_the_file_is_the_writing_phase() {
+        let (phases, job) = heard();
+        let (done, encoded) = oneshot::channel();
+        done.send(Ok(())).unwrap();
+        assert!(finish(&job, Ok(()), encoded).await.is_ok());
+        assert_eq!(*phases.lock().unwrap(), [Phase::Writing]);
+
+        // The encoder's failure is the export's.
+        let (done, encoded) = oneshot::channel();
+        done.send(Err(Error::msg("disk full"))).unwrap();
+        let failed = finish(&job, Ok(()), encoded).await.unwrap_err();
+        assert_eq!(failed.to_string(), "disk full");
+        let (done, encoded) = oneshot::channel::<Result<()>>();
+        drop(done);
+        let gone = finish(&job, Ok(()), encoded).await.unwrap_err();
+        assert_eq!(gone.to_string(), "the video encoder stopped");
+    }
+
+    #[tokio::test]
+    async fn a_failed_recording_is_not_written_but_waits_for_the_encoder() {
+        let (phases, job) = heard();
+        let (done, encoded) = oneshot::channel();
+        let ended = Arc::new(AtomicBool::new(false));
+        let flag = ended.clone();
+        let encoder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            flag.store(true, Ordering::SeqCst);
+            let _ = done.send(Ok(()));
+        });
+        let failed = finish(&job, Err(Error::msg("the deck went away")), encoded)
+            .await
+            .unwrap_err();
+        assert_eq!(failed.to_string(), "the deck went away");
+        assert!(
+            ended.load(Ordering::SeqCst),
+            "its file is no longer written"
+        );
+        assert!(
+            phases.lock().unwrap().is_empty(),
+            "nothing is being written"
+        );
+        encoder.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_recording_cancelled_while_its_file_is_written_ends_cancelled() {
+        // Cancel is pressed as the last frames are encoded: the encoder stops, and the export
+        // ends as cancelled, not as whatever the stopped encoder made of it.
+        let job = Job::cancelling(|p| p.phase == Phase::Writing);
+        let (done, encoded) = oneshot::channel();
+        done.send(Ok(())).unwrap();
+        let cancelled = finish(&job, Ok(()), encoded).await.unwrap_err();
+        assert_eq!(cancelled.to_string(), CANCELLED);
+
+        let job = Job::cancelling(|_| true);
+        job.writing();
+        let (done, encoded) = oneshot::channel();
+        done.send(Err(Error::msg(CANCELLED))).unwrap();
+        let played = Err(encoder_gone());
+        let cancelled = finish(&job, played, encoded).await.unwrap_err();
+        assert_eq!(cancelled.to_string(), CANCELLED);
+    }
+
+    #[tokio::test]
+    async fn the_encoder_stops_once_the_export_is_cancelled() {
+        let dir = crate::test_support::TempDir::new("video-cancel");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (jobs, encoded) = spawn_encoder(
+            dir.join("talk.mp4"),
+            (64, 36),
+            options(1.0, 24),
+            Some(vec![0.0; 4800]),
+            cancel.clone(),
+        )
+        .unwrap();
+        jobs.send(Frame::Keyframe).await.unwrap();
+        cancel.store(true, Ordering::SeqCst);
+        // Whether it sees the flag at a frame or once the queue closes, it ends cancelled.
+        let _ = jobs.send(Frame::Repeat).await;
+        drop(jobs);
+        let ended = encoded.await.unwrap().unwrap_err();
+        assert_eq!(ended.to_string(), CANCELLED);
+    }
 
     fn options(seconds: f64, fps: u32) -> Options {
         Options {
@@ -551,6 +681,8 @@ mod tests {
             narration: false,
             pause_before: 0.0,
             pause_after: 0.0,
+            resolution: 0,
+            quality: Quality::Standard,
         }
     }
 
@@ -581,8 +713,17 @@ mod tests {
                 narration: false,
                 pause_before: 0.0,
                 pause_after: 0.0,
+                resolution: 0,
+                quality: Quality::Standard,
             }
         );
+        let sized: Options = serde_json::from_str(
+            r#"{"secondsPerSlide":2.5,"fps":60,"animate":false,"resolution":1080,"quality":"high"}"#,
+        )
+        .unwrap();
+        assert_eq!((sized.resolution, sized.quality), (1080, Quality::High));
+        let draft: Quality = serde_json::from_str("\"draft\"").unwrap();
+        assert_eq!(draft, Quality::Draft);
         let narrated: Options = serde_json::from_str(
             r#"{"secondsPerSlide":3,"fps":30,"animate":true,"narration":true,"pauseBefore":0.5,"pauseAfter":1}"#,
         )
@@ -812,12 +953,85 @@ mod tests {
 
     #[test]
     fn videos_are_the_slide_size_in_even_pixels_up_to_4k() {
-        assert_eq!(video_size(1920, 1080), (1920, 1080));
-        assert_eq!(video_size(1080, 1350), (1080, 1350));
-        assert_eq!(video_size(1281, 721), (1282, 722));
-        assert_eq!(video_size(7680, 4320), (3840, 2160));
-        assert_eq!(video_size(1080, 5000), (466, 2160));
-        assert_eq!(video_size(0, 0), (2, 2));
+        assert_eq!(video_size(1920, 1080, 0), (1920, 1080));
+        assert_eq!(video_size(1080, 1350, 0), (1080, 1350));
+        assert_eq!(video_size(1281, 721, 0), (1282, 722));
+        assert_eq!(video_size(7680, 4320, 0), (3840, 2160));
+        assert_eq!(video_size(1080, 5000, 0), (466, 2160));
+        assert_eq!(video_size(0, 0, 0), (2, 2));
+    }
+
+    #[test]
+    fn a_set_height_keeps_the_slides_shape_in_even_pixels() {
+        // 16:9 slides at each height offered, smaller and larger than they are.
+        assert_eq!(video_size(1920, 1080, 720), (1280, 720));
+        assert_eq!(video_size(1920, 1080, 1080), (1920, 1080));
+        assert_eq!(video_size(1920, 1080, 1440), (2560, 1440));
+        assert_eq!(video_size(1920, 1080, 2160), (3840, 2160));
+        assert_eq!(video_size(1280, 720, 2160), (3840, 2160));
+        // 4:3 and portrait slides are as high as asked and as wide as their shape makes them.
+        assert_eq!(video_size(1024, 768, 1080), (1440, 1080));
+        assert_eq!(video_size(1080, 1350, 720), (576, 720));
+        assert_eq!(video_size(1080, 1920, 1080), (608, 1080));
+        // An odd width is rounded to even pixels.
+        assert_eq!(video_size(1000, 700, 720), (1028, 720));
+        // Wider than 16:9, the height asked would be wider than 4K: the width is the limit.
+        assert_eq!(video_size(2400, 1000, 2160), (3840, 1600));
+        assert_eq!(video_size(0, 0, 720), (720, 720));
+        for resolution in RESOLUTIONS {
+            for (w, h) in [
+                (1920, 1080),
+                (1080, 1350),
+                (5000, 300),
+                (300, 5000),
+                (1281, 721),
+            ] {
+                let (vw, vh) = video_size(w, h, resolution);
+                assert!(vw % 2 == 0 && vh % 2 == 0, "{w}×{h} at {resolution}");
+                assert!(vw >= 2 && vh >= 2, "{w}×{h} at {resolution}");
+                assert!(
+                    vw <= MAX_SIZE.0 && vh <= MAX_SIZE.1,
+                    "{w}×{h} at {resolution}: {vw}×{vh}"
+                );
+                if resolution > 0 {
+                    assert!(vh <= resolution, "{w}×{h} at {resolution}: {vh}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn qualities_have_the_names_the_frontend_sends() {
+        for quality in Quality::ALL {
+            assert_eq!(Quality::parse(quality.name()).unwrap(), quality);
+            let json = serde_json::to_string(&quality).unwrap();
+            assert_eq!(json, format!("\"{}\"", quality.name()));
+        }
+        assert_eq!(Quality::default(), Quality::Standard);
+        assert_eq!(
+            Quality::parse("best").unwrap_err().to_string(),
+            "quality is one of draft, standard, high"
+        );
+    }
+
+    #[test]
+    fn stored_options_without_a_size_or_quality_are_what_they_were() {
+        // As a narration timeline or a session saved them before the options had these.
+        let stored: Options = serde_json::from_str(
+            r#"{"secondsPerSlide":5,"fps":30,"animate":true,"narration":true,"pauseBefore":0.5,"pauseAfter":1}"#,
+        )
+        .unwrap();
+        assert_eq!((stored.resolution, stored.quality), (0, Quality::Standard));
+        assert!(stored.check().is_ok());
+        assert_eq!(video_size(1920, 1080, stored.resolution), (1920, 1080));
+        // And they are written back under the names the frontend reads.
+        let json = serde_json::to_value(stored).unwrap();
+        assert_eq!(json["resolution"], 0);
+        assert_eq!(json["quality"], "standard");
+        assert!(serde_json::from_str::<Options>(
+            r#"{"secondsPerSlide":5,"fps":30,"animate":true,"quality":"best"}"#
+        )
+        .is_err());
     }
 
     #[test]
@@ -827,19 +1041,46 @@ mod tests {
     }
 
     #[test]
-    fn only_one_export_runs_at_a_time() {
-        let first = Running::start().unwrap();
-        assert!(Running::start().is_err());
-        cancel();
-        assert!(CANCEL.load(Ordering::SeqCst));
-        drop(first);
-        let again = Running::start().unwrap();
-        assert!(
-            !CANCEL.load(Ordering::SeqCst),
-            "a new export starts uncancelled"
+    fn only_the_offered_video_heights_are_accepted() {
+        for resolution in RESOLUTIONS {
+            let sized = Options {
+                resolution,
+                ..options(5.0, 30)
+            };
+            assert!(sized.check().is_ok(), "{resolution}");
+        }
+        let odd = Options {
+            resolution: 1000,
+            ..options(5.0, 30)
+        };
+        assert_eq!(
+            odd.check().unwrap_err().to_string(),
+            "unsupported video height: 1000"
         );
-        drop(again);
-        cancel();
-        assert!(!CANCEL.load(Ordering::SeqCst), "nothing to cancel");
+    }
+
+    #[test]
+    fn the_video_has_a_cue_for_each_exported_slide_in_order() {
+        let (_dir, deck) = crate::export_job::tests::deck();
+        let rate = narration::audio::RATE;
+        let shown = Selection::of(&deck, None).unwrap();
+        let made = cues(&deck, &shown, |id| {
+            (id == "a").then(|| (vec![0.5; 4], rate))
+        });
+        assert_eq!(made.len(), 2);
+        assert_eq!(made[0].clip.as_deref(), Some(&[0.5_f32; 4][..]));
+        assert!(made[1].clip.is_none());
+
+        // A hidden slide that is asked for is in the video, with its narration.
+        let picked = Selection::of(&deck, Some(&["d".to_string(), "b".to_string()])).unwrap();
+        let mut asked = Vec::new();
+        let made = cues(&deck, &picked, |id| {
+            asked.push(id.to_string());
+            (id == "b").then(|| (vec![0.25; 8], rate * 2))
+        });
+        assert_eq!(asked, ["b", "d"]);
+        assert_eq!(made.len(), 2);
+        assert_eq!(made[0].clip.as_ref().map(Vec::len), Some(4), "resampled");
+        assert!(made[1].clip.is_none());
     }
 }

@@ -28,6 +28,13 @@ describe("the stylesheet of the shadcn/ui components", () => {
     }
   });
 
+  it("moves the bar of a progress of unknown length, and stills it for those who ask", () => {
+    expect(shadcn).toContain("@keyframes progress-indeterminate {");
+    const utility = shadcn.slice(shadcn.indexOf("@utility progress-indeterminate {"));
+    expect(utility).toMatch(/animation: progress-indeterminate [^;]+ infinite;/);
+    expect(utility).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*animation: none;/);
+  });
+
   it("leaves the components their keyframes: the app has none of its own to shadow them", () => {
     // tw-animate-css animates every popup with `enter` and `exit`; the later of two keyframes of one name wins.
     const own = [...css.matchAll(/@keyframes ([\w-]+)/g)].map((match) => match[1]);

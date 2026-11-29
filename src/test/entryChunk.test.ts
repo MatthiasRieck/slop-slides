@@ -102,12 +102,16 @@ describe("what the window loads before it shows anything", () => {
     "Presenter",
     "PresenterWindow",
     "NarrationTimeline",
-    "VideoExport",
-    "SlideImageExport",
     "RewindDialog",
     "DeckSettings",
   ])("leaves out %s, loaded on first use", (name) => {
     expect(graph.files).not.toContain(`src/components/${name}.tsx`);
+  });
+
+  it("leaves out the export dialog, loaded when it first opens", () => {
+    expect(graph.files.filter((file) => file.startsWith("src/components/export/"))).toEqual([]);
+    // What the Export button shows of a running export is not the dialog's.
+    expect(graph.files).toContain("src/lib/export.ts");
   });
 
   it("leaves out the settings dialog, but not the keys that open it", () => {

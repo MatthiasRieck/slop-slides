@@ -9,12 +9,12 @@ import {
   ChangesRail,
   ChangesView,
   DeckSettings,
+  ExportDialog,
   NarrationTimeline,
   Presenter,
   preloadLazyPartsWhenIdle,
   RewindDialog,
   SettingsDialog,
-  SlideImageExport,
 } from "./components/lazy";
 import { usePresentKeys } from "./components/presenter/present";
 import { Sidebar } from "./components/Sidebar";
@@ -34,15 +34,15 @@ import { deckMode, lintKey, showError, useApp } from "./store";
  * The window: the start screen until a folder is open, then the workbench. Neither shows before
  * the window knows whether a folder waits for it (see `booted`), so the start screen does not
  * flash by on the way to that folder. What is not on the first screen loads once the browser is
- * idle (see ./components/lazy.tsx). The app's settings open over either, in a dialog.
+ * idle (see ./components/lazy.tsx). The app's settings open over either, in a dialog; so does exporting, over a deck.
  */
 export function App() {
   const hasWorkspace = useApp((s) => s.workspace !== null);
   const booted = useApp((s) => s.booted);
   const presenting = useApp((s) => s.presenting);
-  const exportingImages = useApp((s) => s.imageExport !== null);
   const askingRewind = useApp((s) => s.rewindAsk !== null);
   const settingsOpen = useApp((s) => s.settingsSection !== null);
+  const exportOpen = useApp((s) => s.exportDialog !== null);
   useSettingsKeys();
   useNewWindowKey();
   usePresentKeys();
@@ -54,9 +54,9 @@ export function App() {
     <>
       {hasWorkspace ? <Workbench /> : booted && <Home />}
       {presenting && <Presenter />}
-      {exportingImages && <SlideImageExport />}
       {askingRewind && <RewindDialog />}
       {settingsOpen && <SettingsDialog />}
+      {exportOpen && <ExportDialog />}
       <UnsavedChanges />
       <Toasts />
     </>

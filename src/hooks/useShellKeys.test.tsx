@@ -2,6 +2,7 @@ import { act, fireEvent, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { useChanges } from "../changesStore";
+import { startTracker } from "../lib/export";
 import { deckMode, useApp } from "../store";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { invoke, open as openDialog } from "../test/tauri";
@@ -24,6 +25,8 @@ beforeEach(() => {
     sidebarTabs: ["chat", "files"],
     railOpen: true,
     settingsSection: null,
+    exportDialog: null,
+    exportRun: null,
   });
   useChanges.setState({ repository: null });
 });
@@ -195,5 +198,54 @@ describe("runShellCommand", () => {
     expect(useApp.getState().settingsSection).toBe("general");
     expect(runShellCommand("openFolder")).toBe(true);
     expect(openDialog).toHaveBeenCalledOnce();
+  });
+
+  it("opens the export dialog on Ctrl+E, on the format exported last or on the export that runs", () => {
+    renderHook(() => useShellKeys());
+    expect(press("e")).toBe(true);
+    expect(useApp.getState().exportDialog).toBe("html");
+    useApp.getState().closeExport();
+    // Ctrl+Shift+E is the editor's, to center text.
+    expect(press("e", { shiftKey: true })).toBe(false);
+    expect(useApp.getState().exportDialog).toBeNull();
+    useApp.setState({
+      exportRun: { kind: "video", dest: "/out/Talk.mp4", startedAt: 0, tracker: startTracker(0) },
+    });
+    expect(runShellCommand("export")).toBe(true);
+    expect(useApp.getState().exportDialog).toBe("video");
+  });
+
+  it("leaves the open export dialog on the format it shows", () => {
+    renderHook(() => useShellKeys());
+    // The format exported last is another than the one being set up.
+    useApp.getState().openExport("video");
+    expect(press("e")).toBe(true);
+    expect(useApp.getState().exportDialog).toBe("video");
+    // The key is taken all the same: it is not the browser's to search with.
+    expect(runShellCommand("export")).toBe(true);
+    expect(useApp.getState().exportDialog).toBe("video");
+  });
+
+  it("goes to the export that runs, though its deck was closed or the dialog shows another format", () => {
+    const exportRun = { kind: "video" as const, dest: "/out/Talk.mp4", startedAt: 0, tracker: startTracker(0) };
+    useApp.setState({ deck: null, exportRun });
+    expect(runShellCommand("export")).toBe(true);
+    expect(useApp.getState().exportDialog).toBe("video");
+    useApp.setState({ deck: { ...DECK, slides: [] }, exportDialog: null });
+    expect(runShellCommand("export")).toBe(true);
+    expect(useApp.getState().exportDialog).toBe("video");
+    useApp.setState({ deck: DECK, exportDialog: "pdf" });
+    expect(runShellCommand("export")).toBe(true);
+    expect(useApp.getState().exportDialog).toBe("video");
+  });
+
+  it("does not open the export dialog without a slide to export, nor during a show", () => {
+    useApp.setState({ deck: { ...DECK, slides: [] } });
+    expect(runShellCommand("export")).toBe(false);
+    useApp.setState({ deck: null });
+    expect(runShellCommand("export")).toBe(false);
+    useApp.setState({ deck: DECK, presenting: true });
+    expect(runShellCommand("export")).toBe(false);
+    expect(useApp.getState().exportDialog).toBeNull();
   });
 });

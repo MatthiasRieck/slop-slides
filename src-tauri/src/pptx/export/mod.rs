@@ -10,6 +10,9 @@
 //!
 //! Asked for [`Slides::Pictures`], every slide is one picture instead (see [`pictures`]):
 //! faithful everywhere, and not editable.
+//!
+//! An export holds the slides its [`Options`] name, with or without their speaker notes, and
+//! only the sections that have one of those slides.
 
 mod pictures;
 mod scene;
@@ -24,6 +27,7 @@ use tauri::AppHandle;
 
 use crate::capture::{self, Image};
 use crate::error::{Error, Result};
+use crate::export_job::{self, Job, Phase, Selection};
 use crate::export_window::{self, Helper, Page};
 use crate::{deck, html};
 pub(super) use scene::*;
@@ -71,26 +75,51 @@ impl Slides {
     }
 }
 
-/// Exports the deck `file` (in the open workspace) to `dest` as a PowerPoint file, its slides
-/// made of what `slides` says.
-pub async fn export(app: &AppHandle, file: &Path, dest: &Path, slides: Slides) -> Result<()> {
-    let loaded = deck::load(file)?;
-    let canvas = html::slide_size(&deck::read_html(file)?).pixels();
-    let (scene, shots) = match slides {
-        Slides::Elements => read_elements(app, file, canvas).await?,
-        Slides::Pictures => {
-            let shown: Vec<String> = loaded
-                .slides
-                .iter()
-                .filter(|s| !s.hidden)
-                .map(|s| s.id.clone())
-                .collect();
-            pictures::read(app, file, &shown, canvas).await?
-        }
-    };
+/// What a PowerPoint export holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Options<'a> {
+    /// What its slides are made of.
+    pub content: Slides,
+    /// The slides it holds (see [`Selection::of`]).
+    pub slides: Option<&'a [String]>,
+    /// Whether each slide comes with its speaker notes.
+    pub notes: bool,
+}
 
-    let notes = deck_notes(&loaded);
-    let sections = deck_sections(&loaded);
+impl Options<'_> {
+    /// Every shown slide with its notes, made of `content`: what the export has always been.
+    pub fn of(content: Slides) -> Options<'static> {
+        Options {
+            content,
+            slides: None,
+            notes: true,
+        }
+    }
+}
+
+/// Exports the deck `file` (in the open workspace) to `dest` as a PowerPoint file, as `options`
+/// say, telling `job` how far it is. A failed or cancelled export leaves no file behind, and a
+/// file at `dest` as it was.
+pub async fn export(
+    app: &AppHandle,
+    file: &Path,
+    dest: &Path,
+    options: Options<'_>,
+    job: &Job<'_>,
+) -> Result<()> {
+    let loaded = deck::load(file)?;
+    let selection = Selection::of(&loaded, options.slides)?;
+    let canvas = html::slide_size(&deck::read_html(file)?).pixels();
+    job.check()?;
+    let (scene, shots) = match options.content {
+        Slides::Elements => read_elements(app, file, canvas, &selection, job).await?,
+        Slides::Pictures => pictures::read(app, file, &selection.ids, canvas, job).await?,
+    };
+    let notes = match options.notes {
+        true => deck_notes(&loaded, &selection),
+        false => HashMap::new(),
+    };
+    let sections = deck_sections(&loaded, &selection);
     let meta = Meta {
         title: loaded.title.clone(),
         canvas,
@@ -98,25 +127,23 @@ pub async fn export(app: &AppHandle, file: &Path, dest: &Path, slides: Slides) -
         sections,
     };
     let folder = deck::folder(file).to_path_buf();
-    let dest = dest.to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || {
-        let bytes = package(&scene, &meta, &shots, |src| {
+    export_job::write_file(dest, job, move || {
+        package(&scene, &meta, &shots, |src| {
             let path = deck::resolve_in_deck(&folder, src).ok()?;
             std::fs::read(path).ok()
-        })?;
-        std::fs::write(dest, bytes)?;
-        Ok(())
+        })
     })
     .await
-    .map_err(|e| Error::msg(format!("writing the PowerPoint file failed: {e}")))?
 }
 
-/// The scene of the deck's shown slides as native elements, read by the page's helper, with
+/// The scene of the slides of `selection` as native elements, read by the page's helper, with
 /// the pictures of what cannot be one.
 async fn read_elements(
     app: &AppHandle,
     file: &Path,
     canvas: (u32, u32),
+    selection: &Selection,
+    job: &Job<'_>,
 ) -> Result<(Scene, HashMap<usize, Vec<u8>>)> {
     let (window, signals) = export_window::open(
         app,
@@ -125,7 +152,7 @@ async fn read_elements(
         Page {
             label: "pptx-export",
             title: "PowerPoint export",
-            query: "static&print",
+            query: selection.query("static&print"),
             script: PPTX_JS,
             signal: SIGNAL_PATH,
             purpose: "export",
@@ -138,18 +165,20 @@ async fn read_elements(
         signals,
         task: TASK,
     };
-    let read = read_scene(&mut helper).await;
+    let read = read_scene(&mut helper, job).await;
     let _ = window.destroy();
     read
 }
 
-/// Each slide's notes; narration stands in for them where there are none, as the words go on
-/// being said.
-fn deck_notes(loaded: &deck::Deck) -> HashMap<String, String> {
+/// The notes of each slide of `selection`; narration stands in for them where there are none,
+/// as the words go on being said.
+fn deck_notes(loaded: &deck::Deck, selection: &Selection) -> HashMap<String, String> {
     loaded
         .slides
         .iter()
-        .filter_map(|s| {
+        .enumerate()
+        .filter(|(index, _)| selection.has(*index))
+        .filter_map(|(_, s)| {
             let text = if s.notes.is_empty() {
                 &s.narration
             } else {
@@ -160,8 +189,8 @@ fn deck_notes(loaded: &deck::Deck) -> HashMap<String, String> {
         .collect()
 }
 
-/// Sections with the first shown slide of each; one with none shown is left out.
-fn deck_sections(loaded: &deck::Deck) -> Vec<(String, String)> {
+/// Sections with the first slide of `selection` in each; one with none of them is left out.
+fn deck_sections(loaded: &deck::Deck, selection: &Selection) -> Vec<(String, String)> {
     loaded
         .sections
         .iter()
@@ -171,30 +200,31 @@ fn deck_sections(loaded: &deck::Deck) -> Vec<(String, String)> {
                 .sections
                 .get(i + 1)
                 .map_or(loaded.slides.len(), |next| next.before);
-            let first = loaded
-                .slides
-                .get(section.before..end)?
-                .iter()
-                .find(|s| !s.hidden)?;
-            Some((section.title.clone(), first.id.clone()))
+            let first = (section.before..end).find(|index| selection.has(*index))?;
+            Some((section.title.clone(), loaded.slides.get(first)?.id.clone()))
         })
         .collect()
 }
 
 /// Reads the scene from the page and captures its pictures.
-async fn read_scene(helper: &mut Helper<'_>) -> Result<(Scene, HashMap<usize, Vec<u8>>)> {
-    let ready = helper.answer("ready").await?;
+async fn read_scene(
+    helper: &mut Helper<'_>,
+    job: &Job<'_>,
+) -> Result<(Scene, HashMap<usize, Vec<u8>>)> {
+    let ready = job.unless_cancelled(helper.answer("ready")).await?;
     let count: usize = ready
         .get("slides")
         .and_then(|n| n.parse().ok())
         .unwrap_or(0);
     if count == 0 {
-        return Err(Error::msg("the deck has no shown slides to export"));
+        return Err(Error::msg(crate::export_job::NO_SHOWN_SLIDES));
     }
     export_window::check_view(&ready)?;
     // A step for each slide: a hidden window's timers stop before a long deck is read through.
     let mut chunks: usize = 0;
     for index in 0..count {
+        job.check()?;
+        job.report(Phase::Slides, index, count);
         let scanned = helper
             .run(&format!("window.__slopPptx.scan({index})"), "scanned")
             .await?;
@@ -203,8 +233,10 @@ async fn read_scene(helper: &mut Helper<'_>) -> Result<(Scene, HashMap<usize, Ve
             .and_then(|n| n.parse().ok())
             .unwrap_or(0);
     }
+    job.report(Phase::Slides, count, count);
     let mut encoded = String::new();
     for index in 0..chunks {
+        job.check()?;
         let answer = helper
             .run(&format!("window.__slopPptx.chunk({index})"), "chunk")
             .await?;
@@ -217,7 +249,10 @@ async fn read_scene(helper: &mut Helper<'_>) -> Result<(Scene, HashMap<usize, Ve
         .map_err(|e| Error::msg(format!("unreadable answer from the deck: {e}")))?;
 
     let mut shots = HashMap::new();
+    let pictures = scene.shots.len();
     for (index, shot) in scene.shots.iter().enumerate() {
+        job.check()?;
+        job.report(Phase::Pictures, index, pictures);
         let png = if shot.opaque {
             capture_shot(helper, index, None).await?
         } else {
@@ -229,6 +264,9 @@ async fn read_scene(helper: &mut Helper<'_>) -> Result<(Scene, HashMap<usize, Ve
             )?)?
         };
         shots.insert(index, png);
+    }
+    if pictures > 0 {
+        job.report(Phase::Pictures, pictures, pictures);
     }
     Ok((scene, shots))
 }
@@ -284,4 +322,56 @@ pub(super) fn matte(white: &Image, black: &Image) -> Result<Image> {
         height: white.height,
         rgba,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::export_job::tests::deck;
+
+    fn ids(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn an_export_is_every_shown_slide_with_notes_unless_asked() {
+        let options = Options::of(Slides::Pictures);
+        assert_eq!(options.content, Slides::Pictures);
+        assert_eq!(options.slides, None);
+        assert!(options.notes);
+    }
+
+    #[test]
+    fn notes_come_for_the_exported_slides_only() {
+        let (_dir, loaded) = deck();
+        let shown = Selection::of(&loaded, None).unwrap();
+        assert_eq!(
+            deck_notes(&loaded, &shown),
+            HashMap::from([("a".to_string(), "Say hello".to_string())])
+        );
+        // A hidden slide that is asked for brings its narration, as it has no notes.
+        let picked = Selection::of(&loaded, Some(&ids(&["b"]))).unwrap();
+        assert_eq!(
+            deck_notes(&loaded, &picked),
+            HashMap::from([("b".to_string(), "Spoken".to_string())])
+        );
+    }
+
+    #[test]
+    fn sections_start_at_their_first_exported_slide() {
+        let (_dir, loaded) = deck();
+        let unnamed = loaded.slides[2].id.clone();
+        let section = |title: &str, id: &str| (title.to_string(), id.to_string());
+        let shown = Selection::of(&loaded, None).unwrap();
+        assert_eq!(
+            deck_sections(&loaded, &shown),
+            [section("Intro", "a"), section("Middle", &unnamed)],
+            "one with only hidden slides is left out"
+        );
+        let picked = Selection::of(&loaded, Some(&ids(&["b", "d"]))).unwrap();
+        assert_eq!(
+            deck_sections(&loaded, &picked),
+            [section("Intro", "b"), section("End", "d")]
+        );
+    }
 }

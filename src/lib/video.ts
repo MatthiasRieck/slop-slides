@@ -1,3 +1,4 @@
+import type { Pixels } from "./slideSize";
 import { loadText, saveJson } from "./storage";
 
 /** How a video export is made (src-tauri/src/video.rs reads the same fields). */
@@ -13,40 +14,37 @@ export interface VideoOptions {
   /** Silence before and after a slide's narration, in seconds. */
   pauseBefore: number;
   pauseAfter: number;
-}
-
-/** Payload of `video-export-progress` events. */
-export interface VideoProgress {
-  /** Speaking narration first (`frame` counts slides), then recording frames. */
-  phase: "narration" | "video";
-  frame: number;
-  frames: number;
-}
-
-/** How far along its phase a video export is, in whole percent. */
-export function videoPercent(progress: VideoProgress): number {
-  if (!(progress.frames > 0)) return 0;
-  return Math.min(100, Math.max(0, Math.floor((progress.frame / progress.frames) * 100)));
-}
-
-/** What a video export is doing, in full: "Generating narration 2 of 4", "Rendering video 42%". */
-export function videoPhase(progress: VideoProgress): string {
-  if (progress.phase === "narration") {
-    return `Generating narration ${Math.min(progress.frame + 1, progress.frames)} of ${progress.frames}`;
-  }
-  return `Rendering video ${videoPercent(progress)}%`;
-}
-
-/** The same in the room of a button: "Narration 2/4", "42%". */
-export function videoPhaseShort(progress: VideoProgress): string {
-  if (progress.phase === "narration") {
-    return `Narration ${Math.min(progress.frame + 1, progress.frames)}/${progress.frames}`;
-  }
-  return `${videoPercent(progress)}%`;
+  /** The video's height in pixels, one of VIDEO_RESOLUTIONS; 0 is the slides' own size (up to 4K). */
+  resolution: VideoResolution;
+  /** How much the encoder spends on the picture: a smaller, quicker file or a sharper one. */
+  quality: VideoQuality;
 }
 
 /** The frame rates the backend encodes. */
 export const FRAME_RATES = [24, 30, 60] as const;
+/** The heights a video can be made at, in pixels; 0 is the slides' own size, up to 4K. */
+export const VIDEO_RESOLUTIONS = [0, 720, 1080, 1440, 2160] as const;
+export type VideoResolution = (typeof VIDEO_RESOLUTIONS)[number];
+/** How good the encoded picture is, from the smallest file to the sharpest. */
+export const VIDEO_QUALITIES = ["draft", "standard", "high"] as const;
+export type VideoQuality = (typeof VIDEO_QUALITIES)[number];
+/** The largest a video is made: 4K. */
+const MAX_VIDEO: Pixels = { width: 3840, height: 2160 };
+
+/**
+ * How large the video of slides with the canvas `canvas` is at `resolution` (see
+ * `video_size` in src-tauri/src/video/mod.rs): as high as the resolution says, or as the slides
+ * are; the width following, within 4K, both in even pixels.
+ */
+export function videoPixels(canvas: Pixels, resolution: VideoResolution): Pixels {
+  const width = Math.max(1, canvas.width);
+  const height = Math.max(1, canvas.height);
+  const wanted = resolution === 0 ? 1 : resolution / height;
+  const scale = Math.min(wanted, MAX_VIDEO.width / width, MAX_VIDEO.height / height);
+  const even = (side: number) => Math.max(2, Math.round((side * scale) / 2) * 2);
+  return { width: even(width), height: even(height) };
+}
+
 /** The shortest and longest time a slide may be shown, in seconds, as the backend allows. */
 export const MIN_SECONDS = 0.5;
 export const MAX_SECONDS = 600;
@@ -60,10 +58,9 @@ export const DEFAULT_VIDEO_OPTIONS: VideoOptions = {
   narration: true,
   pauseBefore: 0.5,
   pauseAfter: 1,
+  resolution: 0,
+  quality: "standard",
 };
-
-/** The backend's error for an export the user cancelled. */
-export const VIDEO_CANCELLED = "the video export was cancelled";
 
 const STORAGE_KEY = "slopslide.video";
 
@@ -146,6 +143,12 @@ function readVideoOptions(stored: unknown): VideoOptions {
     narration: typeof saved.narration === "boolean" ? saved.narration : DEFAULT_VIDEO_OPTIONS.narration,
     pauseBefore: pause(saved.pauseBefore, DEFAULT_VIDEO_OPTIONS.pauseBefore),
     pauseAfter: pause(saved.pauseAfter, DEFAULT_VIDEO_OPTIONS.pauseAfter),
+    resolution: VIDEO_RESOLUTIONS.includes(saved.resolution as VideoResolution)
+      ? (saved.resolution as VideoResolution)
+      : DEFAULT_VIDEO_OPTIONS.resolution,
+    quality: VIDEO_QUALITIES.includes(saved.quality as VideoQuality)
+      ? (saved.quality as VideoQuality)
+      : DEFAULT_VIDEO_OPTIONS.quality,
   };
 }
 

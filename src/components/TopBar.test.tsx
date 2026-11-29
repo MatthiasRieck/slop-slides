@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HistoryEntry } from "../lib/api";
+import { startTracker } from "../lib/export";
 import { useApp } from "../store";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { ask, invoke, open as openDialog, revealItemInDir, save } from "../test/tauri";
@@ -37,7 +38,6 @@ beforeEach(() => {
     running: false,
     messages: [],
     toasts: [],
-    imageExport: null,
     settingsSection: null,
   });
 });
@@ -466,6 +466,23 @@ describe("workspace bar", () => {
     expect(useApp.getState().openedFile).toBeNull();
     expect(useApp.getState().workspace).toEqual(WORKSPACE);
     expect(invoke).not.toHaveBeenCalledWith("close_workspace");
+  });
+
+  it("keeps the progress of a running export in the bar when its deck is closed", () => {
+    useApp.setState({ deck: null, openedFile: null, exportRun: null });
+    const view = render(<TopBar />);
+    expect(screen.queryByRole("button", { name: /Export/ })).toBeNull();
+    act(() =>
+      useApp.setState({
+        exportRun: { kind: "video", dest: "/out/Talk.mp4", startedAt: 0, tracker: startTracker(0) },
+      }),
+    );
+    const button = screen.getByRole("button", { name: "Exporting: Getting ready" });
+    fireEvent.click(button);
+    expect(useApp.getState().exportDialog).toBe("video");
+    act(() => useApp.setState({ exportRun: null, exportDialog: null }));
+    expect(screen.queryByRole("button", { name: /Export/ })).toBeNull();
+    view.unmount();
   });
 
   it("offers the folder's menu with no file open: show it, open another, or close it", async () => {

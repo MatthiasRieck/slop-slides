@@ -46,6 +46,8 @@ export const SECTIONS: ShortcutSection[] = [
       ["{mod+\\}", "Show or hide the sidebar"],
       ["{mod+shift+\\}", "Show or hide the slide list"],
       ["{mod+,}", "Settings"],
+      ["{mod+e}", "Export the deck"],
+      ["{mod+enter} in the export dialog", "Export, asking where to save"],
       ["{escape}", "Close what is open: a menu, a popover, a dialog, a message"],
       ["{up} {down} in a menu", "Go through its choices"],
       ["{left} {right} on a tab", "Go to the tab beside it"],

@@ -12,7 +12,7 @@ use rav1e::data::{FrameType, Packet, Rational};
 use rav1e::prelude::{FrameParameters, FrameTypeOverride};
 use rav1e::{Config, Context, EncoderConfig, EncoderStatus};
 
-use super::TIMESCALE;
+use super::{Quality, TIMESCALE};
 use crate::capture::Image;
 use crate::error::{Error, Result};
 use crate::mp4::{AudioTrack, Mp4Writer};
@@ -23,6 +23,36 @@ const KEYFRAME_SECONDS: u32 = 4;
 const SPEED: u8 = 10;
 /// rav1e's quantizer, 0 (lossless) to 255: low enough to keep small text sharp.
 const QUANTIZER: usize = 80;
+
+/// What the encoder spends on the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Preset {
+    /// rav1e's speed preset, 0 (best) to 10 (fastest).
+    pub speed: u8,
+    /// rav1e's quantizer, 0 (lossless) to 255.
+    pub quantizer: usize,
+}
+
+impl Quality {
+    /// How the encoder is set for it. A draft is coarser, for a smaller file; high quality
+    /// is finer and searches harder, for a larger file that takes longer to make.
+    pub fn preset(self) -> Preset {
+        match self {
+            Quality::Draft => Preset {
+                speed: SPEED,
+                quantizer: 128,
+            },
+            Quality::Standard => Preset {
+                speed: SPEED,
+                quantizer: QUANTIZER,
+            },
+            Quality::High => Preset {
+                speed: 8,
+                quantizer: 48,
+            },
+        }
+    }
+}
 /// The AV1 OBU type that starts each temporal unit.
 const OBU_TEMPORAL_DELIMITER: u8 = 2;
 
@@ -43,7 +73,8 @@ pub struct VideoWriter<W: Write + Seek> {
 }
 
 impl<W: Write + Seek> VideoWriter<W> {
-    pub fn new(out: W, (width, height): (u32, u32), fps: u32) -> Result<Self> {
+    pub fn new(out: W, (width, height): (u32, u32), fps: u32, quality: Quality) -> Result<Self> {
+        let preset = quality.preset();
         if width % 2 != 0 || height % 2 != 0 || width == 0 || height == 0 {
             return Err(Error::msg(format!(
                 "cannot encode a {width}×{height} video"
@@ -64,10 +95,10 @@ impl<W: Write + Seek> VideoWriter<W> {
             // Frames come out as they go in, with no lookahead to wait for.
             low_latency: true,
             max_key_frame_interval: u64::from(fps * KEYFRAME_SECONDS),
-            quantizer: QUANTIZER,
+            quantizer: preset.quantizer,
             // Rows and columns of tiles encode in parallel.
             tiles: ((width * height) / (640 * 360)).clamp(1, 16) as usize,
-            ..EncoderConfig::with_speed_preset(SPEED)
+            ..EncoderConfig::with_speed_preset(preset.speed)
         };
         let encoder = Config::new()
             .with_encoder_config(config)
@@ -317,7 +348,8 @@ mod tests {
     fn benchmark_video_encoding_1080p() {
         use std::time::Instant;
         let mut image = solid(1920, 1080, [24, 32, 28, 255]);
-        let mut video = VideoWriter::new(Cursor::new(Vec::new()), (1920, 1080), 30).unwrap();
+        let mut video =
+            VideoWriter::new(Cursor::new(Vec::new()), (1920, 1080), 30, Quality::Standard).unwrap();
         let start = Instant::now();
         for frame in 0..8 {
             // Small moving detail over a still slide, like a deck's looping decoration.
@@ -382,7 +414,7 @@ mod tests {
     #[test]
     fn writes_av1_frames_into_an_mp4_lasting_as_long_as_they_show() {
         let mut out = Cursor::new(Vec::new());
-        let mut video = VideoWriter::new(&mut out, (64, 36), 30).unwrap();
+        let mut video = VideoWriter::new(&mut out, (64, 36), 30, Quality::Standard).unwrap();
         video.keyframe();
         video.push(&solid(64, 36, [200, 30, 30, 255])).unwrap();
         video.push(&solid(64, 36, [210, 40, 30, 255])).unwrap();
@@ -423,7 +455,7 @@ mod tests {
     #[test]
     fn narrated_videos_carry_an_opus_track() {
         let mut out = Cursor::new(Vec::new());
-        let mut video = VideoWriter::new(&mut out, (64, 36), 30).unwrap();
+        let mut video = VideoWriter::new(&mut out, (64, 36), 30, Quality::Standard).unwrap();
         video.push(&solid(64, 36, [200, 30, 30, 255])).unwrap();
         for _ in 0..29 {
             video.repeat().unwrap();
@@ -436,6 +468,69 @@ mod tests {
         assert_eq!(read.samples.len(), audio.packets.len());
         assert_eq!(read.pre_skip, audio.pre_skip);
         assert_eq!(read.edit.0, 1000, "a second of audio");
+    }
+
+    #[test]
+    fn standard_quality_is_what_videos_have_always_been() {
+        assert_eq!(
+            Quality::Standard.preset(),
+            Preset {
+                speed: 10,
+                quantizer: 80
+            }
+        );
+        let (draft, high) = (Quality::Draft.preset(), Quality::High.preset());
+        let standard = Quality::Standard.preset();
+        // A coarser quantizer is a smaller file; a lower speed searches harder.
+        assert!(draft.quantizer > standard.quantizer);
+        assert!(high.quantizer < standard.quantizer);
+        assert!(draft.speed >= standard.speed);
+        assert!(high.speed <= standard.speed);
+        for quality in Quality::ALL {
+            let preset = quality.preset();
+            assert!(preset.speed <= 10 && (1..=255).contains(&preset.quantizer));
+        }
+    }
+
+    /// A frame with detail that does not compress away: a pattern moved by `shift`.
+    fn busy(width: u32, height: u32, shift: u32) -> Image {
+        let rgba = (0..height)
+            .flat_map(|y| {
+                (0..width).flat_map(move |x| {
+                    let v = ((x * 37 + y * 91 + shift * 13) ^ (x * y + shift)) as u8;
+                    [v, v.wrapping_mul(3), 255 - v, 255]
+                })
+            })
+            .collect();
+        Image {
+            width,
+            height,
+            rgba,
+        }
+    }
+
+    #[test]
+    fn a_higher_quality_keeps_more_of_the_picture() {
+        let size = |quality| {
+            let mut out = Cursor::new(Vec::new());
+            let mut video = VideoWriter::new(&mut out, (128, 72), 30, quality).unwrap();
+            for shift in 0..3 {
+                video.push(&busy(128, 72, shift)).unwrap();
+            }
+            video.finish(None).unwrap();
+            let file = out.into_inner();
+            let track = crate::mp4::read::track(&file);
+            assert_eq!((track.width, track.height), (128, 72));
+            assert_eq!(track.durations.len(), 3);
+            track.samples.iter().map(Vec::len).sum::<usize>()
+        };
+        let (draft, standard, high) = (
+            size(Quality::Draft),
+            size(Quality::Standard),
+            size(Quality::High),
+        );
+        assert!(draft < standard, "{draft} vs {standard}");
+        assert!(standard < high, "{standard} vs {high}");
     }
 
     #[test]
@@ -458,7 +553,9 @@ mod tests {
 
     #[test]
     fn refuses_odd_video_sizes() {
-        assert!(VideoWriter::new(Cursor::new(Vec::new()), (63, 36), 30).is_err());
-        assert!(VideoWriter::new(Cursor::new(Vec::new()), (0, 0), 30).is_err());
+        assert!(
+            VideoWriter::new(Cursor::new(Vec::new()), (63, 36), 30, Quality::Standard).is_err()
+        );
+        assert!(VideoWriter::new(Cursor::new(Vec::new()), (0, 0), 30, Quality::Standard).is_err());
     }
 }

@@ -7,7 +7,6 @@
 //! that image, whatever its scale factor, and crops, downsizes and encodes it.
 
 use std::io::Cursor;
-use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use tauri::Webview;
@@ -87,24 +86,6 @@ pub async fn snapshot_within(
     })
     .await
     .map_err(|e| Error::msg(format!("screenshot failed: {e}")))?
-}
-
-/// Saves `rect` of `webview` (one slide, shown whole) as the `index`th of `total` exported
-/// slide images in `dir`, at most `width` pixels wide (the slides' canvas width; by default
-/// [`SLIDE_WIDTH`]). Returns the image's path.
-pub async fn save_slide_image(
-    webview: &Webview,
-    dir: &Path,
-    index: usize,
-    total: usize,
-    rect: Rect,
-    viewport: Size,
-    width: Option<u32>,
-) -> Result<PathBuf> {
-    let png = snapshot(webview, rect, viewport, slide_image_width(width)).await?;
-    let path = dir.join(crate::files::slide_image_name(index, total));
-    std::fs::write(&path, png)?;
-    Ok(path)
 }
 
 /// The widest a slide image may be: `width`, or [`SLIDE_WIDTH`], within the size limit.
@@ -214,6 +195,46 @@ pub fn downscale(image: &Image, max_width: u32) -> Image {
             }
             let count = u64::from((x1 - x0) * (y1 - y0));
             rgba.extend(sum.iter().map(|s| ((s + count / 2) / count) as u8));
+        }
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
+/// `image` stretched over `width` × `height` pixels, each pixel a blend of the nearest four:
+/// the size asked for where a capture gives no more pixels than the window has, or all but a
+/// few of the slide's shape (made far smaller, it would lose detail). An image of that size, or of none, is returned as it is.
+pub fn stretch(image: &Image, width: u32, height: u32) -> Image {
+    let same = (image.width, image.height) == (width, height);
+    if same || image.width == 0 || image.height == 0 || width == 0 || height == 0 {
+        return image.clone();
+    }
+    let (sx, sy) = (
+        image.width as f32 / width as f32,
+        image.height as f32 / height as f32,
+    );
+    // Where an output pixel's centre lies in the image: the pixels around it and how far
+    // between them.
+    let place = |at: u32, scale: f32, size: u32| {
+        let f = ((at as f32 + 0.5) * scale - 0.5).max(0.0);
+        let low = (f.floor() as u32).min(size - 1);
+        (low, (low + 1).min(size - 1), f - low as f32)
+    };
+    let columns: Vec<(u32, u32, f32)> = (0..width).map(|x| place(x, sx, image.width)).collect();
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for oy in 0..height {
+        let (y0, y1, ty) = place(oy, sy, image.height);
+        for &(x0, x1, tx) in &columns {
+            let (a, b) = (image.pixel(x0, y0), image.pixel(x1, y0));
+            let (c, d) = (image.pixel(x0, y1), image.pixel(x1, y1));
+            for i in 0..4 {
+                let top = f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * tx;
+                let bottom = f32::from(c[i]) + (f32::from(d[i]) - f32::from(c[i])) * tx;
+                rgba.push((top + (bottom - top) * ty).round().clamp(0.0, 255.0) as u8);
+            }
         }
     }
     Image {
@@ -834,6 +855,55 @@ mod tests {
             image.rgba,
             [10, 20, 30, 255, 128, 64, 0, 128, 0, 0, 0, 0, 255, 255, 255, 255]
         );
+    }
+
+    #[test]
+    fn stretching_blends_pixels_up_to_the_size_asked() {
+        // Black on the left, white on the right.
+        let image = Image {
+            width: 2,
+            height: 1,
+            rgba: vec![0, 0, 0, 255, 255, 255, 255, 255],
+        };
+        let wide = stretch(&image, 8, 4);
+        assert_eq!((wide.width, wide.height), (8, 4));
+        assert_eq!(wide.pixel(0, 0), [0, 0, 0, 255]);
+        assert_eq!(wide.pixel(7, 3), [255, 255, 255, 255]);
+        let middle = wide.pixel(3, 2)[0];
+        assert!(middle > 0 && middle < 255, "the edge blends: {middle}");
+        assert!(wide.rgba.chunks(4).all(|p| p[3] == 255));
+        // A flat colour stays what it is.
+        let tall = Image {
+            width: 3,
+            height: 2,
+            rgba: [9, 8, 7, 255].repeat(6),
+        };
+        let stretched = stretch(&tall, 10, 7);
+        assert_eq!((stretched.width, stretched.height), (10, 7));
+        assert!(stretched.rgba.chunks(4).all(|p| p == [9, 8, 7, 255]));
+    }
+
+    #[test]
+    fn stretching_fills_the_size_asked_for_either_way() {
+        // A capture a few pixels short of the slide's shape fills it.
+        let short = gradient(8, 3);
+        let filled = stretch(&short, 8, 4);
+        assert_eq!((filled.width, filled.height), (8, 4));
+        assert_eq!(filled.rgba.len(), 8 * 4 * 4);
+        assert_eq!(filled.pixel(0, 0), short.pixel(0, 0));
+        assert_eq!(filled.pixel(7, 3), short.pixel(7, 2));
+        // One too large comes down to it.
+        let smaller = stretch(&gradient(8, 6), 4, 3);
+        assert_eq!((smaller.width, smaller.height), (4, 3));
+        // The size it has, or no size at all, changes nothing.
+        assert_eq!(stretch(&short, 8, 3), short);
+        assert_eq!(stretch(&short, 0, 3), short);
+        let empty = Image {
+            width: 0,
+            height: 0,
+            rgba: Vec::new(),
+        };
+        assert_eq!(stretch(&empty, 4, 4), empty);
     }
 
     #[test]

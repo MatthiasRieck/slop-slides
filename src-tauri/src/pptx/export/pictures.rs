@@ -8,6 +8,7 @@ use tauri::AppHandle;
 
 use super::{Item, Scene, SceneSlide, ShotInfo, ShotItem};
 use crate::error::{Error, Result};
+use crate::export_job::{Job, Phase};
 use crate::export_window::{self, Helper};
 use crate::render;
 
@@ -46,16 +47,17 @@ pub(super) fn scene(ids: &[String], canvas: (u32, u32)) -> Scene {
     }
 }
 
-/// The scene of the slides `ids` of the deck `file` and a picture of each, every animation
-/// finished.
+/// The scene of the slides `ids` of the deck `file`, hidden or not, and a picture of each, every
+/// animation finished; `job` hears of each picture.
 pub(super) async fn read(
     app: &AppHandle,
     file: &Path,
     ids: &[String],
     canvas: (u32, u32),
+    job: &Job<'_>,
 ) -> Result<(Scene, HashMap<usize, Vec<u8>>)> {
     if ids.is_empty() {
-        return Err(Error::msg("the deck has no shown slides to export"));
+        return Err(Error::msg(crate::export_job::NO_SLIDES));
     }
     let (window, signals) = render::open(app, file, false)?;
     let mut helper = Helper {
@@ -65,9 +67,11 @@ pub(super) async fn read(
     };
     let width = picture_width(canvas.0);
     let shots: Result<HashMap<usize, Vec<u8>>> = async {
-        helper.answer("ready").await?;
+        job.unless_cancelled(helper.answer("ready")).await?;
         let mut shots = HashMap::new();
         for (index, id) in ids.iter().enumerate() {
+            job.check()?;
+            job.report(Phase::Pictures, index, ids.len());
             let shown = render::show(&mut helper, id, None)
                 .await?
                 .ok_or_else(|| Error::msg(format!("the deck has no slide `{id}`")))?;
@@ -77,6 +81,7 @@ pub(super) async fn read(
             let png = export_window::capture(helper.window, rect, viewport, width).await?;
             shots.insert(index, png);
         }
+        job.report(Phase::Pictures, ids.len(), ids.len());
         Ok(shots)
     }
     .await;

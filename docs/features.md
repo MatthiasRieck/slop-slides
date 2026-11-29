@@ -245,33 +245,52 @@ shorter tour with screenshots and clips; "How it works" below refers to
   whatever PowerPoint cannot draw (filters, masks, 3D, canvases, an SVG that uses filters,
   masks, clips, patterns, radial gradients or pictures, or comes from an image file) becomes a
   transparent picture. Web fonts are not embedded, so install them
-  where the file is opened. **PowerPoint, as pictures** writes every slide as one picture
-  instead: it looks exactly as the deck does wherever it is opened, fonts included, and nothing
+  where the file is opened. With **Pictures** picked for what its
+  slides are made of, the export writes every slide as one picture instead: it looks exactly as the deck does wherever it is opened, fonts included, and nothing
   on a slide can be edited; notes and sections stay.
-- **Export:** saves the deck as **one self-contained HTML file** (attached images embedded)
+- **Export:** **Export** in the top bar (or ⌘E) opens a dialog in the look of the settings: the
+  formats on the left (HTML file, PDF, PowerPoint, Images, Video; it opens on the one used last),
+  the picked format's options on the right, and under them a line that says what would be
+  exported (how many slides, the pages' or pictures' size, the video's length) or what keeps it
+  from being exported, beside **Export…**, which asks where to save (⌘↵ does the same from
+  anywhere in the dialog). Every format asks **which slides**: all of them, the current one,
+  those picked in the slide list (while several are), or a range typed as in a print dialog
+  (`1-3, 5, 8-`); and, while the deck has hidden slides, whether they are included (a slide
+  chosen by itself always is). Options are remembered as they are set; which slides is asked
+  anew each time. The **HTML file** is **one self-contained file** (attached images embedded)
   that plays in any browser: →/↓, Space, Page Down, Enter or `N` (or a click) for the next slide,
   ←/↑, Page Up, Backspace, Shift+Space or `P` for the previous one, Home/End, a number then
   Enter for that slide, `B` (or `.`) and `W` to blank the screen to black or white, `F` for
   full screen, `R` for review marks; none of them with ⌘, Ctrl or Alt held, which stay the
   browser's. A small strip of controls (previous, "3 / 12", next, full screen) shows while the
   pointer moves. `#slide-id`
-  links, print to PDF. The same menu saves a **PDF** or **PNG images** (one per slide, in a
-  new folder). Every export ends with a message that the file is saved, with a button to show
-  it in its folder. Hidden slides stay in the HTML file (the show skips them) and are among the
-  PNG images; the PDF, PowerPoint and video leave them out. The PDF has one page per shown slide, sized to the slide canvas, each slide as
+  links, print to PDF. Its speaker notes and narration scripts can be left out of the file.
+  **Images** saves one PNG or JPEG per slide (a JPEG's quality is set with a slider) in a new
+  folder, at half, the same, twice or three times the slides' size, the resulting pixels shown.
+  Hidden slides stay in the HTML file unless told otherwise (the show skips them); the PDF,
+  PowerPoint, images and video leave them out unless they are included. The PDF has one page per shown slide, sized to the slide canvas, each slide as
   it looks once its animations finish, with real, selectable text: the system webview prints
   the deck straight to the file. On Windows and Linux everything in it is vector. macOS
   WebKit cannot print transparency, so there each slide's decor (backgrounds, shapes, images)
   goes in as one image under the text. A **video** export saves an MP4 (AV1, a royalty-free
-  codec; the slide size up to 4K, 24, 30 or 60 fps) with each shown slide on screen for a set
+  codec; at the slide size or 720p, 1080p, 1440p or 4K high, never larger than 4K; 24, 30 or
+  60 fps; in draft, standard or high quality, a sharper picture taking longer to encode) with each shown slide on screen for a set
   number of seconds. Entrance animations, slide fades and hero morphs play as they do when presenting,
   or each slide can be a still of its final frame. The deck plays in a hidden window whose
   animations follow the video's clock, so every frame is exact however long capturing it takes.
   With **Speak narration**, each slide's narration is said over it (an Opus audio track) after
   a short pause, and the slide stays until the narration and a pause after it end; the set
   seconds become the least a slide is shown. Slides timed on the narration timeline keep to
-  that instead. While the video is made the Export button shows how far it has got, and
-  pressing it opens the details, with Cancel.
+  that instead. While an export runs, the dialog shows its progress in place of the options: the
+  file, the step it is at, a bar with the step's percentage (moving by itself while a step's
+  length is not known), the time elapsed and an estimate of the time left, updated every
+  second, with **Cancel export** (a cancelled export leaves no file behind) and **Hide**, which
+  closes the dialog while the export goes on. The Export button then shows how far it has got
+  (such as "Slide 3/12" or the video's percentage), and pressing it brings the progress back.
+  Finished with the dialog open, it says there that the file is saved and how long it took,
+  with a button to show it in its folder, or why it failed; with the dialog closed, a message
+  says so. One export runs at a time. It goes on when its deck is closed: the Export button
+  stays in the top bar while it runs, and it and ⌘E still bring up its progress and Cancel.
 - **View ribbon:** View mode's tools sit in a ribbon like the edit tools', in sections that
   collapse to an icon when the window gets narrow: Mark up, Review, Animations, Timeline and Find. Under
   Animations, **Play** runs a slide's animations whenever it is shown, **Final** shows

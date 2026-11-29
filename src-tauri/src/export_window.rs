@@ -26,8 +26,9 @@ pub(crate) struct Page {
     /// The start of the window's label, which a unique suffix follows.
     pub label: &'static str,
     pub title: &'static str,
-    /// The deck's state, as protocol.rs takes it: `print` or `static&print`.
-    pub query: &'static str,
+    /// The deck's state, as protocol.rs takes it: `print` or `static&print`, with `only=` for
+    /// an export of some of the slides (see [`crate::export_job::Selection::query`]).
+    pub query: String,
     /// The page's helper, run once the page has loaded; it starts by reporting when it is
     /// ready.
     pub script: &'static str,
@@ -51,7 +52,7 @@ pub(crate) fn open(
     let cannot_open = |e: &dyn std::fmt::Display| {
         Error::msg(format!("cannot open the deck for {}: {e}", page.purpose))
     };
-    let url = protocol::file_url(file, page.query)
+    let url = protocol::file_url(file, &page.query)
         .parse()
         .map_err(|e| cannot_open(&e))?;
     let (window_width, window_height) = window_size(canvas, screen_area(app));

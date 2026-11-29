@@ -236,7 +236,7 @@ pub(crate) fn open(
             title: "Slide render",
             // Still, every animation shows its last frame; moving, the helper holds them where
             // asked.
-            query: if moving { "print" } else { "static&print" },
+            query: if moving { "print" } else { "static&print" }.into(),
             script: RENDER_JS,
             signal: SIGNAL_PATH,
             purpose: "rendering",

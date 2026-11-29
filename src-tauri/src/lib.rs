@@ -14,6 +14,7 @@ mod deck_lock;
 mod env;
 mod error;
 mod export;
+mod export_job;
 mod export_smoke;
 mod export_window;
 mod extensions;
@@ -196,12 +197,12 @@ pub fn run() {
             commands::chat::capture_sketch,
             commands::chat::capture_area,
             commands::export::create_image_export_dir,
-            commands::export::export_slide_image,
+            commands::export::export_images,
             commands::export::export_pdf,
             commands::export::export_pptx,
             commands::deck::import_pptx,
             commands::export::export_video,
-            commands::export::cancel_video_export,
+            commands::export::cancel_export,
             commands::chat::load_chat,
             commands::chat::session_provider,
             commands::chat::save_chat,

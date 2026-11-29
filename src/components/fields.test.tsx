@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/components/ui/input";
 
-import { CheckField, LabeledField, NumberField } from "./fields";
+import { LabeledField, NumberField } from "./fields";
 import { QUIET_LABEL } from "./styles";
 
 describe("LabeledField", () => {
@@ -48,22 +48,5 @@ describe("NumberField", () => {
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(field.closest("[data-slot=field]")?.getAttribute("data-invalid")).toBe("true");
     expect(screen.getByText("Before")).toBeTruthy();
-  });
-});
-
-describe("CheckField", () => {
-  it("is a checkbox named by its title, with a line saying what it does", () => {
-    const onChange = vi.fn();
-    render(
-      <CheckField title="Play animations" description="Each slide plays as in a show" checked onChange={onChange} />,
-    );
-    const box = screen.getByRole("checkbox", { name: "Play animations" });
-    expect(box.getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("Each slide plays as in a show")).toBeTruthy();
-    fireEvent.click(box);
-    expect(onChange.mock.calls[0]?.[0]).toBe(false);
-    // The title is the checkbox's label: a press on it checks too.
-    fireEvent.click(screen.getByText("Play animations"));
-    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

@@ -31,7 +31,8 @@ function ProgressIndicator({ className, ...props }: ProgressPrimitive.Indicator.
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("h-full bg-primary transition-all", className)}
+      // Without a value (a step of unknown length) a part of the bar crosses the track instead.
+      className={cn("h-full bg-primary transition-all data-indeterminate:progress-indeterminate", className)}
       {...props}
     />
   );

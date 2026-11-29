@@ -17,7 +17,9 @@
 //! too, to zoom and pan the slide being shown. None of them ever becomes part of the deck file
 //! or an export: the page gets tags that load them from `slop://localhost/.app/<version>/`
 //! (see [`scripts`]). With `?print`, a deck is served with its player runtime brought up to
-//! date, as an export has it, for printing to PDF (see pdf.rs). With `?embed&slide=<id>`, the
+//! date, as an export has it, for printing to PDF (see pdf.rs); with `&only=<places>` too, an
+//! export of some of the slides gets exactly those shown, whether the deck hides them or not
+//! (see [`html::show_only`] and [`crate::export_job::Selection`]). With `?embed&slide=<id>`, the
 //! previews' query, a deck is served cut down to that slide (see [`html::single_slide`]).
 //!
 //! Responses say how they may be kept (see [`cache`]): the webview asks again by entity tag and
@@ -269,11 +271,17 @@ fn content(found: Found, query: Option<&str>, range: Option<&str>) -> Result<Con
 }
 
 /// A page as its frame asked for it: cut down to the one slide a preview shows (`embed` with
-/// `slide`), with its player runtime current for `print`, and with the tags of the app's scripts
-/// for the stage and the show. Without any of those it is the file as it is.
+/// `slide`), showing exactly the slides an export holds (`print` with `only`), with its player
+/// runtime current for `print`, and with the tags of the app's scripts for the stage and the
+/// show. Without any of those it is the file as it is.
 fn page_for(query: Option<&str>, bytes: Vec<u8>) -> Vec<u8> {
     let slide = param(query, "slide").filter(|_| has_param(query, "embed"));
     let print = has_param(query, "print");
+    // Only an export window is shown some of the slides, and anything but a list of them
+    // leaves the deck as it is.
+    let only = param(query, "only")
+        .filter(|_| print)
+        .and_then(|list| html::parse_index_list(&list));
     let added = scripts::for_query(query);
     if slide.is_none() && !print && added.is_empty() {
         return bytes;
@@ -288,6 +296,9 @@ fn page_for(query: Option<&str>, bytes: Vec<u8>) -> Vec<u8> {
         Some(slide) => html::single_slide(&source, slide, others),
         None => Cow::Borrowed(source.as_ref()),
     };
+    if let Some(only) = &only {
+        page = Cow::Owned(html::show_only(&page, only));
+    }
     if print {
         page = Cow::Owned(html::ensure_runtime(&page));
     }

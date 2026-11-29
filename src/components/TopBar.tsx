@@ -52,6 +52,7 @@ import { TitleField } from "./TitleField";
 export function TopBar() {
   const workspace = useApp((s) => s.workspace);
   const hasDeck = useApp((s) => s.deck !== null);
+  const exporting = useApp((s) => s.exportRun !== null);
   const deckTitle = useApp((s) => s.deck?.title ?? null);
   const openedFile = useApp((s) => s.openedFile);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
@@ -89,7 +90,8 @@ export function TopBar() {
         >
           <Settings />
         </Button>
-        {hasDeck && (
+        {/* An export outlives its deck: its progress stays here when that is closed. */}
+        {(hasDeck || exporting) && (
           <div className="mr-2 flex items-center gap-1">
             <DeckActions />
           </div>

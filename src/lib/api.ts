@@ -18,10 +18,62 @@ export interface WorkspaceEntry {
   kind: FileKind;
 }
 
-/** A deck made from a PowerPoint file, and what could not come along. */
-/** What a slide of an exported PowerPoint file is made of. */
-export type PptxSlides = "elements" | "pictures";
+/**
+ * Which slides an export holds: their ids, in any order (the deck's order is used); null for
+ * every slide that is not hidden. A hidden slide that is listed is exported.
+ */
+export type ExportSlides = string[] | null;
 
+/** What a slide of an exported PowerPoint file is made of: editable elements, or one picture. */
+export type PptxContent = "elements" | "pictures";
+
+/** The file format of exported slide images. */
+export type ImageFormat = "png" | "jpeg";
+
+/**
+ * How the deck is saved as one HTML file. Without `slides` it is the whole deck (hidden slides
+ * stay in the file, the show skips them); with them, only those slides stay in it.
+ */
+export interface HtmlExportOptions {
+  slides: ExportSlides;
+  /** Keep speaker notes and narration scripts in the file. */
+  notes: boolean;
+}
+
+export interface PdfExportOptions {
+  slides: ExportSlides;
+}
+
+export interface PptxExportOptions {
+  slides: ExportSlides;
+  content: PptxContent;
+  /** Write the speaker notes into the file. */
+  notes: boolean;
+}
+
+export interface ImageExportOptions {
+  slides: ExportSlides;
+  format: ImageFormat;
+  /** 1 to 100; JPEG only. */
+  quality: number;
+  /** The images are the slides' canvas width times this wide: 0.5, 1, 2 or 3. */
+  scale: number;
+}
+
+/**
+ * Payload of `export-progress` events (see EXPORT_PROGRESS in ./export.ts): the step an export is
+ * at, and how far along it. `narration` counts the slides whose narration is spoken first
+ * (video); `slides` the slides processed; `pictures` the pictures captured (PowerPoint); `video`
+ * the frames recorded; `writing` is the file being printed, packaged or written. A `total` of 0
+ * says the step's length is not known.
+ */
+export interface ExportProgress {
+  phase: "narration" | "slides" | "pictures" | "video" | "writing";
+  done: number;
+  total: number;
+}
+
+/** A deck made from a PowerPoint file, and what could not come along. */
 export interface ImportedPptx {
   deck: Deck;
   skipped: string[];
@@ -600,36 +652,36 @@ export const api = {
   readClipboardText: () => invoke<string>("read_clipboard_text"),
   /** What pasting into deck `id` brings in; pasted images are saved into its assets. */
   pasteFromClipboard: (id: string) => invoke<Pasted>("paste_from_clipboard", { id }),
-  exportDeck: (id: string, dest: string) => invoke<void>("export_deck", { id, dest }),
-  /** Prints the deck to `dest` as a PDF: one page per shown slide, with selectable text. */
-  exportPdf: (id: string, dest: string) => invoke<void>("export_pdf", { id, dest }),
-  /** Writes the deck to `dest` as a PowerPoint file: one editable slide per shown slide. */
+  // The exports tell how far they have got in `export-progress` events (see `ExportProgress`).
+  // One runs at a time: another fails with "an export is already running". One that is cancelled
+  // (see `cancelExport`) fails with EXPORT_CANCELLED and leaves no partial file.
+  /** Writes the deck to `dest` as one self-contained HTML file. */
+  exportDeck: (id: string, dest: string, options: HtmlExportOptions) =>
+    invoke<void>("export_deck", { id, dest, options }),
+  /** Prints the deck to `dest` as a PDF: one page per exported slide, with selectable text. */
+  exportPdf: (id: string, dest: string, options: PdfExportOptions) => invoke<void>("export_pdf", { id, dest, options }),
   /**
    * Writes the deck as a PowerPoint file: of editable `elements`, or with every slide one of
    * `pictures`, which looks the same everywhere and cannot be edited.
    */
-  exportPptx: (id: string, dest: string, slides: PptxSlides) => invoke<void>("export_pptx", { id, dest, slides }),
+  exportPptx: (id: string, dest: string, options: PptxExportOptions) =>
+    invoke<void>("export_pptx", { id, dest, options }),
   /**
-   * Records the deck to `dest` as an MP4, each shown slide on screen for the same time (longer
-   * to fit its narration, with `options.narration`); `video-export-progress` events follow it.
+   * Saves the exported slides as `slide-NN.png` (or `.jpg`) in `dir` (see `createImageExportDir`),
+   * numbered from 1 over them; resolves to how many it saved.
    */
-  exportVideo: (id: string, dest: string, options: VideoOptions) => invoke<void>("export_video", { id, dest, options }),
-  /** Stops the running video export, which then fails with VIDEO_CANCELLED. */
-  cancelVideoExport: () => invoke<void>("cancel_video_export"),
+  exportImages: (id: string, dir: string, options: ImageExportOptions) =>
+    invoke<number>("export_images", { id, dir, options }),
+  /**
+   * Records the deck to `dest` as an MP4, each exported slide on screen for the same time (longer
+   * to fit its narration, with `options.narration`).
+   */
+  exportVideo: (id: string, dest: string, options: VideoOptions, slides: ExportSlides) =>
+    invoke<void>("export_video", { id, dest, options, slides }),
+  /** Stops the export that is running, whichever it is; it then fails with EXPORT_CANCELLED. */
+  cancelExport: () => invoke<void>("cancel_export"),
   /** Creates a new folder named after the deck inside `parent`; returns its path. */
   createImageExportDir: (id: string, parent: string) => invoke<string>("create_image_export_dir", { id, parent }),
-  /**
-   * Screenshots `rect` (one slide, CSS pixels) as `<dir>/slide-NN.png`, at most `width` (the
-   * slides' canvas width) pixels wide; returns its path.
-   */
-  exportSlideImage: (
-    dir: string,
-    index: number,
-    total: number,
-    rect: { x: number; y: number; width: number; height: number },
-    viewport: { width: number; height: number },
-    width: number,
-  ) => invoke<string>("export_slide_image", { dir, index, total, rect, viewport, width }),
   /** Whether the deck is in a git repository, which takes git being installed. */
   deckInRepository: (id: string) => invoke<boolean>("deck_in_repository", { id }),
   /** How the deck differs from the last commit. */

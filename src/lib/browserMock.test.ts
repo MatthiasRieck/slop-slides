@@ -1,8 +1,8 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { emit } from "../test/tauri";
-import { installBrowserMock } from "./browserMock";
+import { installBrowserMock, MOCK_EXPORT_TICK_MS } from "./browserMock";
 import type { ProviderInfo } from "./models";
 import { defaultSettings, SETTINGS_CHANGED } from "./settings";
 
@@ -66,5 +66,75 @@ describe("the browser preview's settings", () => {
       ["codex", true, "unknown"],
       ["copilot", false, "signedIn"],
     ]);
+  });
+});
+
+describe("the browser preview's exports", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    emit.mockClear();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  /** The progress events sent so far, as `[phase, done, total]`. */
+  const sent = () =>
+    emit.mock.calls
+      .filter(([event]) => event === "export-progress")
+      .map(([, p]) => [p.phase, p.done, p.total] as [string, number, number]);
+
+  it("save where the save dialog would have, under the name offered", async () => {
+    expect(await ask("plugin:dialog|save", { options: { defaultPath: "Talk.pdf" } })).toBe("/preview/Talk.pdf");
+    const images = { options: { directory: true, title: "Choose where to save the slide images" } };
+    expect(await ask("plugin:dialog|open", images)).toBe("/preview");
+    // Any other folder asked for is not picked.
+    expect(await ask("plugin:dialog|open", { options: { directory: true } })).toBeNull();
+    expect(await ask("create_image_export_dir", { id: "talk", parent: "/preview" })).toBe("/preview/slides");
+  });
+
+  it("go through their steps with progress events, then are done", async () => {
+    const done = ask("export_video", { id: "talk", dest: "/preview/Talk.mp4" });
+    await vi.runAllTimersAsync();
+    expect(await done).toBeNull();
+    const events = sent();
+    expect(events[0]).toEqual(["narration", 0, 4]);
+    expect([...new Set(events.map(([phase]) => phase))]).toEqual(["narration", "video", "writing"]);
+    expect(events).toContainEqual(["narration", 4, 4]);
+    expect(events).toContainEqual(["video", 1800, 1800]);
+    expect(events.at(-1)).toEqual(["writing", 0, 0]);
+  });
+
+  it("say how many images were saved", async () => {
+    const done = ask("export_images", { id: "talk", dir: "/preview/slides" });
+    await vi.runAllTimersAsync();
+    expect(await done).toBe(12);
+    expect(sent().at(-1)).toEqual(["slides", 12, 12]);
+  });
+
+  it("stop when cancelled, as the backend's do, and leave the next one free to run", async () => {
+    const done = ask("export_pdf", { id: "talk", dest: "/preview/Talk.pdf" });
+    const failed = expect(done).rejects.toThrow("the export was cancelled");
+    await vi.advanceTimersByTimeAsync(MOCK_EXPORT_TICK_MS * 2);
+    await ask("cancel_export");
+    await vi.runAllTimersAsync();
+    await failed;
+    expect(sent().some(([phase]) => phase === "writing")).toBe(false);
+
+    const next = ask("export_deck", { id: "talk", dest: "/preview/Talk.html" });
+    await vi.runAllTimersAsync();
+    expect(await next).toBeNull();
+  });
+
+  it("run one at a time", async () => {
+    const first = ask("export_pdf", { id: "talk", dest: "/preview/Talk.pdf" });
+    await vi.advanceTimersByTimeAsync(MOCK_EXPORT_TICK_MS);
+    await expect(ask("export_deck", { id: "talk", dest: "/preview/Talk.html" })).rejects.toThrow(
+      "an export is already running",
+    );
+    await vi.runAllTimersAsync();
+    await first;
+  });
+
+  it("have nothing to cancel when none runs", async () => {
+    expect(await ask("cancel_export")).toBeNull();
   });
 });

@@ -687,3 +687,29 @@ fn serves_a_template_with_its_runtime_and_a_tag() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[test]
+fn an_export_window_gets_exactly_the_slides_it_exports() {
+    let deck = THREE.replace(
+        "<section class=\"slide\">",
+        "<section class=\"slide\" data-hidden>",
+    );
+    let page = |query: &str| String::from_utf8(page_for(Some(query), deck.clone().into())).unwrap();
+    let hidden = |page: &str| -> Vec<bool> {
+        html::find_slides(page)
+            .iter()
+            .map(|s| s.hidden.is_some())
+            .collect()
+    };
+    assert_eq!(hidden(&page("static&print")), [false, true, false]);
+    assert_eq!(hidden(&page("static&print&only=1-2")), [true, false, false]);
+    assert_eq!(hidden(&page("print&only=1")), [true, false, true]);
+    assert_eq!(hidden(&page("print&only=0%2C2")), [false, true, false]);
+    assert!(page("print&only=1").contains("slopslide:runtime-js"));
+    // Not a list of slides: the deck as it shows itself.
+    assert_eq!(hidden(&page("print&only=b")), [false, true, false]);
+    assert_eq!(page("print&only=b"), page("print"));
+    // Only an export window is shown a selection.
+    assert_eq!(page("only=1&v=1"), deck);
+    assert_eq!(hidden(&page("only=1&v=1&show")), [false, true, false]);
+}

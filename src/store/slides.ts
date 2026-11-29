@@ -25,8 +25,6 @@ export interface SlidesSlice {
   collapsedSections: string[];
   /** Bumped to play the animations of the slide on the stage again (see `replaySlide`). */
   replayRev: number;
-  /** Slides being saved as images into `dir`, one at a time; null when not exporting. */
-  imageExport: { dir: string; slides: string[] } | null;
 
   /**
    * Shows `deck` as the open deck's new state. What did not change in it stays the very objects
@@ -103,8 +101,6 @@ export interface SlidesSlice {
   pasteSlides: () => Promise<boolean>;
   /** Plays the animations of the slide on the stage from their start, turning them on if the stage showed final states. */
   replaySlide: () => void;
-  startImageExport: (dir: string) => void;
-  endImageExport: () => void;
 }
 
 /** The rail's picks when no deck is open. */
@@ -298,7 +294,6 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
   railSelected: [],
   collapsedSections: [],
   replayRev: 0,
-  imageExport: null,
 
   setDeck: (deck) => {
     // Only a deck that changed can have a history that did.
@@ -591,11 +586,4 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
     if (get().finalState) get().setFinalState(false);
     set((s) => ({ replayRev: s.replayRev + 1 }));
   },
-
-  startImageExport: (dir) => {
-    const { deck } = get();
-    if (deck && deck.slides.length > 0) set({ imageExport: { dir, slides: deck.slides.map((s) => s.id) } });
-  },
-
-  endImageExport: () => set({ imageExport: null }),
 });

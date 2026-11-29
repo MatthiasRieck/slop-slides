@@ -90,18 +90,17 @@ where the slides and the presenter view go.
 
 ### Export and PowerPoint
 
-Export saves the deck as one self-contained HTML file that plays in any browser, a PDF, PNG
-images (one per slide), a PowerPoint file of native, editable shapes and text, a PowerPoint
-file with every slide as one picture, or a video. **Import PowerPoint…** turns a `.pptx` into
-a new deck.
+Export (⌘E) opens a dialog that saves the deck as one self-contained HTML file that plays in
+any browser, a PDF, PNG or JPEG images (one per slide, at up to three times the slide size), a
+PowerPoint file of native, editable shapes and text or with every slide as one picture, or a
+video. Each format has its own options, and all of them ask which slides to export: all, the
+current one, the selected ones or a range such as `1-3, 5, 8-`, with or without hidden slides.
+While an export runs, the dialog shows its progress, the time elapsed and the time left, and
+can be hidden or cancelled. **Import PowerPoint…** turns a `.pptx` into a new deck.
 
-<img src="docs/media/export-menu.png" width="760" alt="The Export menu: HTML file, PDF, PowerPoint, PowerPoint as pictures, PNG images and Video">
-
-A video export saves an MP4 (AV1; the slide size up to 4K, 24, 30 or 60 fps). Animations play
-as they do when presenting, or each slide can be a still of its final frame. With **Speak
-narration**, each slide's narration is said over it.
-
-<img src="docs/media/video-export.png" width="760" alt="The Export video options: seconds per slide, frame rate, Play animations, Speak narration and the pauses around narration">
+A video export saves an MP4 (AV1; the slide size or 720p to 4K, 24, 30 or 60 fps, in draft,
+standard or high quality). Animations play as they do when presenting, or each slide can be a
+still of its final frame. With **Speak narration**, each slide's narration is said over it.
 
 ### Review with marks and comments
 

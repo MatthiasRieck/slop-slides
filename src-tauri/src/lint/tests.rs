@@ -764,6 +764,8 @@ fn flags_animations_timed_to_a_slide_that_start_with_the_deck() {
         ".a, .slide.active .b { animation: pop 1s 2s; }",
         "@media (min-width: 1px) { .word { animation-delay: 1500ms; } }",
         ".a { opacity: 0; } .word { animation: spin 2s linear infinite, pop 1s 4s both; }",
+        // The commas of an easing separate no animations.
+        ".word { animation: pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) 3.2s both; }",
         // A font import before the rule does not hide it.
         "@import url(https://fonts.googleapis.com/css2?family=Inter); .word { animation-delay: 2s; }",
     ] {
@@ -777,6 +779,7 @@ fn flags_animations_timed_to_a_slide_that_start_with_the_deck() {
         "@keyframes pop { 0% { opacity: 0; } 100% { opacity: 1; } } .x { color: red; }",
         "/* .word { animation-delay: 3s; } */ .x { color: red; }",
         ".x { transition: opacity 0.3s 2s; }",
+        ".badge { animation: pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }",
         // A var() holding an easing is no delay, set in the styles or inline.
         ":root { --spring: cubic-bezier(.3, 1.4, .5, 1); } .badge { animation: pop .4s var(--spring) both; }",
         ":root { --ease: ease-in-out; } .logo { animation: float 3s var(--ease) infinite; }",
@@ -801,6 +804,9 @@ fn flags_timed_animations_that_leave_an_element_hidden() {
         ".slide.active .hint { animation: out 0.4s ease 6s forwards; }",
         ".slide.active .hint { animation: in 0.4s 1s both, out .4s var(--gone) both; }",
         ".slide.active .hint { animation-name: out; animation-delay: 4s; animation-fill-mode: forwards; }",
+        // The commas of an easing separate no animations.
+        ".slide.active .hint { animation: out 0.6s cubic-bezier(0.5, 0, 0.9, 0.4) var(--t2) forwards; }",
+        ".slide.active .hint { animation: in .4s cubic-bezier(.2, .8, .2, 1) both, out .5s cubic-bezier(.5, 0, 1, 1) 7s both; }",
     ] {
         assert_eq!(with(&format!("{out} {exit}")), ["timed-exit"], "{exit}");
     }

@@ -217,11 +217,11 @@ pub(super) fn timed_exits<'a>(
             };
             let value = value.trim().trim_end_matches("!important").trim();
             match name.trim().to_ascii_lowercase().as_str() {
-                "animation-name" => names.extend(value.split(',').map(str::trim)),
+                "animation-name" => names.extend(css_items(value).into_iter().map(str::trim)),
                 "animation-fill-mode" => kept |= keeps(&css_words(&value.replace(',', " "))),
                 "animation-iteration-count" => forever |= value.contains("infinite"),
                 "animation" => {
-                    for one in value.split(',') {
+                    for one in css_items(value) {
                         let words = css_words(one);
                         let name = words.iter().find_map(|w| hiding.get(w).copied());
                         if let Some(name) = name.filter(|_| {
@@ -272,8 +272,8 @@ fn delays_to_time(declarations: &str, easings: &HashSet<&str>) -> bool {
         };
         let value = value.trim().trim_end_matches("!important").trim();
         match name.trim().to_ascii_lowercase().as_str() {
-            "animation-delay" => value.split(',').any(timed),
-            "animation" => value.split(',').any(|one| {
+            "animation-delay" => css_items(value).into_iter().any(timed),
+            "animation" => css_items(value).into_iter().any(|one| {
                 // The first time is the duration, the second the delay.
                 let times: Vec<&str> = css_words(one)
                     .into_iter()
@@ -318,6 +318,26 @@ pub(super) fn easing_vars(html: &str) -> HashSet<&str> {
         }
     }
     found
+}
+
+/// The items of a comma-separated CSS value: a comma inside a function call (the easing
+/// `cubic-bezier(.2, .8, .2, 1)`) separates none.
+fn css_items(value: &str) -> Vec<&str> {
+    let mut items = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+    for (i, c) in value.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth <= 0 => {
+                items.push(&value[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    items.push(&value[start..]);
+    items
 }
 
 /// The words of a CSS value, a function call with its arguments being one.

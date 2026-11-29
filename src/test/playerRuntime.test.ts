@@ -703,6 +703,31 @@ describe("player: in the presenter", () => {
       for (const left of [entrance, across, old, elsewhere]) expect(state(left!)).toEqual([0, "running"]);
     });
 
+    it("keeps loops staggered by their delays apart, starting them all at once", () => {
+      // Crates on a conveyor, each a second behind the one before, and a loop from before the slide.
+      const crates = (doc: Document) => {
+        const intro = doc.getElementById("intro")!;
+        return [fake(intro, 0, INF), fake(intro, 1000, INF), fake(intro, 3000, INF), fake(intro, 0, INF, 0)];
+      };
+      const { p, set } = shown("", undefined, crates);
+      const [first, second, last, across] = set();
+      p.key("ArrowRight");
+      p.key("ArrowLeft");
+      // Where they are as the last one starts: each as far behind the one before as its delay.
+      expect([first!.currentTime, second!.currentTime, last!.currentTime]).toEqual([3000, 3000, 3000]);
+      expect(across!.currentTime).toBe(0);
+
+      // Loops none of which waits for the narration run as the deck has them.
+      const quick = shown("", undefined, (doc) => {
+        const intro = doc.getElementById("intro")!;
+        return [fake(intro, 0, INF), fake(intro, 400, INF)];
+      });
+      const [a, b] = quick.set();
+      quick.p.key("ArrowRight");
+      quick.p.key("ArrowLeft");
+      expect([a!.currentTime, b!.currentTime]).toEqual([0, 0]);
+    });
+
     it("leaves transitions and what the deck paused alone", () => {
       const { p, set } = shown("", undefined, cast);
       const all = set();

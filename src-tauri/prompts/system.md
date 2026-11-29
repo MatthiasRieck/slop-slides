@@ -269,7 +269,7 @@ overflow. The canvas size in pixels is also available to CSS as `var(--slop-w)` 
   slowly turning shape. Timed animations (delayed by a second or more) only play out while
   the show plays by itself and in video exports. Presented by hand, each slide shows as it
   ends up: every timed animation is on its last frame at once, while entrances and loops
-  that repeat forever still run. So make the end of every timed slide a complete slide, and
+  that repeat forever still run (loops staggered by their delays keep their offsets). So make the end of every timed slide a complete slide, and
   do not time something to go away again unless only the narrated show needs it (lint warns
   with `timed-exit`, as the presenter never sees it): keep it, or put it on a slide of its
   own. Pin `data-duration` and

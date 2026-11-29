@@ -79,9 +79,11 @@
   // only play out while the app plays the show ({ type: "slop:playing", playing }) and in
   // captures, which have a clock; otherwise nobody says the words they wait for. So each is
   // put on its last frame as its slide shows: what came in is there, what left again is gone.
-  // One that repeats forever skips its wait and runs, and so does everything else: entrances,
-  // and loops that carry on across slides. The editor's previews (`embed`) are left to the
-  // editor, and stills and captures to what renders them.
+  // Entrances run, and so do loops that carry on across slides. The slide's own loops (the
+  // ones that repeat forever) run too, without waiting: when one of them is timed, all of them
+  // are put where they are as the last of them starts, so loops staggered by their delays
+  // (crates on a conveyor) stay apart as they are in the playing show. The editor's previews
+  // (`embed`) are left to the editor, and stills and captures to what renders them.
   var TIMED_MS = 1000;
   var playing = false;
   // Animations the narration clock or `settle` took over (see keepTime), the ones resting on
@@ -92,30 +94,46 @@
   function settle() {
     var slide = slides[current];
     if (embed || still || playing || !slide || !driven || !document.getAnimations) return;
+    var loops = [];
+    // When the last of the slide's loops starts, in ms after the slide shows.
+    var latest = 0;
     document.getAnimations().forEach(function (animation) {
       var effect = animation.effect;
       var target = effect && effect.target;
       if (typeof animation.animationName !== "string" || !target || !slide.contains(target)) return;
       // Paused on purpose by the deck's styles.
       if (animation.playState === "paused" && !ended.has(animation) && !held.has(animation)) return;
-      var timing = effect.getComputedTiming();
       if (!driven.has(animation)) {
         var began = animation.startTime;
         if (shownAt !== null && began !== null && began < shownAt - 50) return;
+      }
+      var timing = effect.getComputedTiming();
+      if (timing.endTime === Infinity) {
+        loops.push(animation);
+        latest = Math.max(latest, timing.delay || 0);
+        return;
+      }
+      if (!driven.has(animation)) {
         if (!(timing.delay >= TIMED_MS)) return;
         driven.add(animation);
       }
       ended.delete(animation);
       held.delete(animation);
-      if (timing.endTime === Infinity) {
-        if (!(animation.currentTime >= timing.delay)) animation.currentTime = timing.delay || 0;
-        if (animation.playState === "paused") animation.play();
-        return;
-      }
       try {
         animation.finish();
       } catch (e) {
         // One that cannot end (a playback rate of 0) stays as it is.
+      }
+    });
+    loops.forEach(function (animation) {
+      if (latest >= TIMED_MS && !(animation.currentTime >= latest)) {
+        animation.currentTime = latest;
+        // Its start moved with that: the narration clock still takes it for the slide's.
+        driven.add(animation);
+      }
+      if (held.has(animation)) {
+        held.delete(animation);
+        animation.play();
       }
     });
   }

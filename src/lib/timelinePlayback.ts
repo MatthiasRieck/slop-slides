@@ -1,9 +1,12 @@
 import { type Playback, playNarration } from "./narrationAudio";
-import type { Timeline } from "./timeline";
+import { slideAt, type Timeline } from "./timeline";
 
 /** What a playing timeline tells. */
 export interface TimelineEvents {
-  /** It got to the slide at this index of the timeline's. */
+  /**
+   * It got to the slide at this index of the timeline's. A tick on that slide follows at once, and
+   * none on it comes before, nor one on an earlier slide after.
+   */
   slide: (index: number) => void;
   /** It reached its end. */
   ended: () => void;
@@ -46,9 +49,21 @@ export function playTimeline(deck: string, timeline: Timeline, from: number, on:
   for (const clip of timeline.clips) {
     if (clip.end > from) at(clip.start, () => void say(clip.slide, clip.start));
   }
-  timeline.slides.forEach((slide, index) => {
-    if (slide.start > from) at(slide.start, () => on.slide(index));
-  });
+  // The slide told of last. Timers run late, and a hair early: a tick due first at a slide's start
+  // tells of the slide itself, and one right after it never falls back on the slide before.
+  let reached = slideAt(timeline, from);
+  const tell = (time: number) => {
+    for (let next = reached + 1; next < timeline.slides.length && time >= timeline.slides[next]!.start; next++) {
+      reached = next;
+      on.slide(next);
+      if (stopped) return;
+    }
+    const start = timeline.slides[reached]?.start ?? 0;
+    on.tick?.(Math.min(Math.max(time, start), timeline.end));
+  };
+  for (const slide of timeline.slides) {
+    if (slide.start > from) at(slide.start, () => !stopped && !ended && tell(Math.max(now(), slide.start)));
+  }
   // The last tick is at the end, before it ends; none follows, though one may be due at the
   // same moment: the caller clears what ticks set (the slide clock) as it ends, and stops this
   // only after it rendered again.
@@ -62,7 +77,7 @@ export function playTimeline(deck: string, timeline: Timeline, from: number, on:
   const ticking =
     on.tick &&
     setInterval(() => {
-      if (!stopped && !ended) on.tick?.(Math.min(now(), timeline.end));
+      if (!stopped && !ended) tell(now());
     }, TICK);
   on.tick?.(from);
   return () => {

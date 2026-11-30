@@ -1457,6 +1457,43 @@ describe("Stage", () => {
       toggleEditing();
     });
 
+    it.each(["view", "edit"] as const)("plays from slide to slide with nothing else between, in %s", async (mode) => {
+      const { container } = render(<Stage />);
+      act(() => useApp.getState().setMode(mode));
+      act(() => useApp.setState({ finalState: true }));
+      act(() => setSlideClock({ slide: "intro", at: 1 }));
+      for (const frame of container.querySelectorAll("iframe")) fireEvent.load(frame);
+      const old = stageFrame(container);
+      expect(old.getAttribute("src")).not.toContain("static");
+      act(() => {
+        useApp.getState().select("outro");
+        setSlideClock({ slide: "outro", at: 0 });
+      });
+      // The one played stays over the next, untouched, which loads as it plays and as nothing else.
+      const frames = [...container.querySelectorAll("iframe")];
+      expect(frames).toHaveLength(2);
+      expect(frames[0]).toBe(old);
+      expect(old.getAttribute("src")).not.toContain("static");
+      expect(old.closest("[data-stage-leaving]")).not.toBeNull();
+      const next = frames[1]!;
+      expect(next.getAttribute("src")).toContain("slide=outro");
+      expect(next.getAttribute("src")).not.toMatch(/static|edit=/);
+      // What it loads itself meanwhile does not uncover the next.
+      const settle = () => act(() => new Promise((done) => setTimeout(done, 80)));
+      fireEvent.load(old);
+      await settle();
+      expect(old.isConnected).toBe(true);
+      fireEvent.load(next);
+      expect(old.isConnected).toBe(true);
+      await settle();
+      expect([...container.querySelectorAll("iframe")]).toEqual([next]);
+      // Going to a slide oneself leaves nothing behind.
+      act(() => setSlideClock(null));
+      act(() => useApp.getState().select("intro"));
+      expect(container.querySelector("[data-stage-leaving]")).toBeNull();
+      act(() => useApp.getState().setMode("view"));
+    });
+
     it("loads what the agent writes of the slide shown as stills, and plays it when the user comes or asks", () => {
       const { container } = render(<Stage />);
       const shown = () => [...container.querySelectorAll("iframe")].at(-1)!.getAttribute("src") ?? "";

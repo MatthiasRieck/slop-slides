@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Slide } from "../../lib/api";
 import { getSlideClock, onSlideClock, postSlideClock } from "../../lib/slideClock";
@@ -25,6 +25,8 @@ export function CurrentSlide(props: {
   editing: boolean;
   /** Whether this is the slide worked on, not one of those shown beside it; true unless given. */
   active?: boolean;
+  /** Whether it only covers the slide that comes after it until that has loaded: it stays just as it is. */
+  leaving?: boolean;
   /** The panel around the slide; its colors frame the slide and dim what lies outside it in the editor. */
   canvas: RefObject<HTMLElement | null>;
   arena?: { width: number; height: number };
@@ -67,25 +69,35 @@ export function CurrentSlide(props: {
   const version = replay > 0 ? `${loaded}.r${replay}` : loaded;
   const agentStill = useAgentStill(`${id}.${replay}`, loaded);
   return (
-    <SlideFrame
-      deckId={props.deckId}
-      slideId={id}
-      version={version}
-      editKey={editing && !played ? String(editReload) : undefined}
-      still={!active || ((finalState || agentStill) && !played)}
-      arena={active ? props.arena : undefined}
-      size={props.size}
-      onFrameReady={(loaded) => {
-        const pasteboard = isPasteboardUrl(loaded.getAttribute("src") ?? "");
-        if (pasteboard) board.current = loaded;
-        // A still beside the active slide is not the stage's preview, and neither is the still a
-        // slide showed before it became the active one, should that load only now.
-        if (!active || (props.arena && !pasteboard)) return;
-        announce(loaded);
-      }}
-    />
+    <Held hold={!!props.leaving}>
+      <SlideFrame
+        deckId={props.deckId}
+        slideId={id}
+        version={version}
+        editKey={editing && !played ? String(editReload) : undefined}
+        still={!active || ((finalState || agentStill) && !played)}
+        arena={active ? props.arena : undefined}
+        size={props.size}
+        onFrameReady={(loaded) => {
+          const pasteboard = isPasteboardUrl(loaded.getAttribute("src") ?? "");
+          if (pasteboard) board.current = loaded;
+          // A still beside the active slide is not the stage's preview, and neither is the still a
+          // slide showed before it became the active one, should that load only now.
+          if (!active || (props.arena && !pasteboard)) return;
+          announce(loaded);
+        }}
+      />
+    </Held>
   );
 }
+
+/** Shows its children, but on `hold` goes on showing the ones it has. */
+const Held = memo(
+  function Held(props: { hold: boolean; children: ReactNode }) {
+    return props.children;
+  },
+  (_, next) => next.hold,
+);
 
 /**
  * The version of `slide` the preview loads (see `useSlideVersion`). A version the slide editor

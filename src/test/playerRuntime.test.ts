@@ -461,6 +461,36 @@ describe("player: in the presenter", () => {
     expect(p.active()).toBe(1);
   });
 
+  it("ends a preview's fade from black once the app's clock drives it, and leaves the show its crossfade", () => {
+    for (const [at, ends] of [
+      ["?embed&slide=intro", true],
+      ["?show", false],
+    ] as const) {
+      const transition = (target: Element, transitionProperty: string) => ({
+        transitionProperty,
+        effect: { target },
+        playState: "running",
+        finish: vi.fn(),
+      });
+      let animations: ReturnType<typeof transition>[] = [];
+      const p = player({
+        at,
+        parent: { postMessage: vi.fn() },
+        setup: (window) => {
+          Object.assign(window.document, { timeline: { currentTime: 0 }, getAnimations: () => animations });
+        },
+      });
+      const intro = p.doc.getElementById("intro")!;
+      const fade = transition(intro, "opacity");
+      const others = [transition(intro, "color"), transition(intro.querySelector("button")!, "opacity")];
+      animations = [fade, ...others];
+      const data = { type: "slop:clock", slide: "intro", at: 0 };
+      p.window.dispatchEvent(new p.window.MessageEvent("message", { data }));
+      expect(fade.finish).toHaveBeenCalledTimes(ends ? 1 : 0);
+      for (const other of others) expect(other.finish).not.toHaveBeenCalled();
+    }
+  });
+
   it("keeps the animations that began with the slide to the app's narration clock", () => {
     // jsdom runs no animations: fake them, and the document's clock, as a browser has them.
     const timeline = { currentTime: 1000 };

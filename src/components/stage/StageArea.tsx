@@ -1,8 +1,9 @@
 import { EyeOff, Lock } from "lucide-react";
-import { type ReactNode, type RefObject, useLayoutEffect } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useContentSize } from "../../hooks/useContentSize";
 import type { Slide } from "../../lib/api";
+import { getSlideClock } from "../../lib/slideClock";
 import type { Pixels } from "../../lib/slideSize";
 import { cn } from "../../lib/utils";
 import { SKETCH_TARGET_ATTR, useApp } from "../../store";
@@ -37,6 +38,9 @@ const NO_NEIGHBORS: Neighbor[] = [];
  * screenshots are taken of. Its pasteboard still covers the whole area, so it lies over the
  * others, which are stills: what is dragged off the slide shows over them, and a press on one of
  * them is the pasteboard's to report (`onNeighbors` says where they are in it).
+ *
+ * As the timeline plays from one slide to the next, the one before stays over the next until that
+ * has loaded (see `useLeaving`), so nothing empty shows between them.
  *
  * Whatever depends on the size of the area is in here, and nothing else: as the area resizes
  * (a panel's separator dragged) this renders, and the stage around it, with its toolbars, does
@@ -79,6 +83,9 @@ export function StageArea(props: {
   useLayoutEffect(() => {
     if (useStageView.getState().fitScale !== fitScale) useStageView.setState({ fitScale });
   }, [fitScale]);
+
+  const { leaving, onReady } = useLeaving(grid ? undefined : slide);
+  const cells = grid ? slides : [leaving, slide].flatMap((each) => (each ? [{ slide: each, number: 0 }] : []));
 
   // The pasteboard of the slide worked on reaches over the others: the slide is in its middle,
   // so it is as much larger than the area as the slide is off the area's middle.
@@ -123,15 +130,27 @@ export function StageArea(props: {
           className={grid ? "relative isolate shrink-0" : "contents"}
           style={grid ? { width: grid.width, height: grid.height } : undefined}
         >
-          {(grid ? slides : [{ slide, number: 0 }]).map((cell, i) => {
-            const active = !grid || i === at;
+          {cells.map((cell, i) => {
+            const left = !grid && cell.slide.id !== slide.id;
+            const active = grid ? i === at : !left;
             return (
               <div
                 key={cell.slide.id}
                 data-stage-cell={grid ? cell.slide.id : undefined}
-                style={grid ? { left: grid.cells[i]!.x, top: grid.cells[i]!.y, width } : { width }}
+                data-stage-leaving={left || undefined}
+                style={
+                  grid
+                    ? { left: grid.cells[i]!.x, top: grid.cells[i]!.y, width }
+                    : left
+                      ? { left: `calc(50% - ${width / 2}px)`, top: `calc(50% - ${width / aspect / 2}px)`, width }
+                      : { width }
+                }
                 {...(active ? { [SKETCH_TARGET_ATTR]: "", "data-editing": props.editing || undefined } : {})}
-                className={cn(grid ? "absolute" : "relative", grid && active && "z-10")}
+                className={cn(
+                  grid || left ? "absolute" : "relative",
+                  grid && active && "z-10",
+                  left && "pointer-events-none z-10",
+                )}
               >
                 {grid && <CellLabel cell={cell} active={active} />}
                 <CurrentSlide
@@ -139,10 +158,14 @@ export function StageArea(props: {
                   slide={cell.slide}
                   size={size}
                   editing={props.editing}
-                  active={active}
+                  active={active || left}
+                  leaving={left}
                   arena={arena}
                   canvas={areaRef}
-                  onFrameReady={props.onFrameReady}
+                  onFrameReady={(frame) => {
+                    // A slide being left is not the stage's preview, though a load of it may only end now.
+                    if (onReady(cell.slide.id)) props.onFrameReady(frame);
+                  }}
                 />
                 {active && (
                   <InkBox ref={props.inkRef} scale={fitScale}>
@@ -158,6 +181,50 @@ export function StageArea(props: {
       {props.children}
     </div>
   );
+}
+
+/**
+ * The slide the timeline just played on from, to stay over `slide` until that says it is ready.
+ * Only while it plays: going to a slide oneself shows that one right away. Should the next slide
+ * come before `slide` was ready, the one that has been on show all along stays.
+ *
+ * `onReady` takes the slide whose preview loaded, and gives back whether that is the stage's.
+ * The one left goes two frames later, when the new one has painted, at the moment it is told it is at.
+ */
+function useLeaving(slide: Slide | undefined) {
+  const [state, setState] = useState<{ slide?: Slide; leaving?: Slide }>({ slide });
+  let shown = state;
+  if (state.slide !== slide) {
+    let leaving = state.leaving;
+    if (state.slide?.id !== slide?.id) {
+      const clock = getSlideClock();
+      const playing = clock !== null && !clock.paused;
+      leaving = slide && playing ? (state.leaving ?? state.slide) : undefined;
+      if (leaving?.id === slide?.id) leaving = undefined;
+    }
+    shown = { slide, leaving };
+    setState(shown);
+  }
+  const id = slide?.id;
+  const current = useRef(id);
+  useLayoutEffect(() => {
+    current.current = id;
+  }, [id]);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const onReady = useCallback((ready: string) => {
+    // In a grid any slide says so, and the active one alone is handed on (see `CurrentSlide`).
+    if (current.current === undefined) return true;
+    if (ready !== current.current) return false;
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      frame.current = requestAnimationFrame(() => {
+        if (current.current === ready) setState((s) => (s.leaving ? { ...s, leaving: undefined } : s));
+      });
+    });
+    return true;
+  }, []);
+  return { leaving: shown.leaving, onReady };
 }
 
 /** Over a slide shown beside others: its number in the deck, and whether it is locked or hidden. */

@@ -690,7 +690,9 @@ fn serves_a_template_with_its_runtime_and_a_tag() {
 
 #[test]
 fn an_export_window_is_served_its_snapshot_not_the_file() {
-    let root = TempDir::canonical("proto");
+    // Not a canonical folder: on Windows that has a verbatim prefix, which no URL carries
+    // (see `file_url`).
+    let root = TempDir::new("proto");
     let file = root.write("talk/deck.html", THREE);
     let url_file = url_path(&file);
     let page = "<html><body><main class=\"deck\"><section class=\"slide\" id=\"only\">Snapshot</section></main></body></html>";
@@ -732,7 +734,9 @@ fn an_export_window_is_served_its_snapshot_not_the_file() {
 
 #[test]
 fn a_running_export_keeps_its_assets_when_the_workspace_is_closed() {
-    let root = TempDir::canonical("proto");
+    // Not a canonical folder: on Windows that has a verbatim prefix, which no URL carries
+    // (see `file_url`).
+    let root = TempDir::new("proto");
     let file = root.write("ws/talk/deck.html", THREE);
     let asset = root.write("ws/talk/assets/a.svg", "<svg/>");
     let shared = root.write("ws/shared/b.svg", "<svg/>");

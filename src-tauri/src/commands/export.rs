@@ -268,6 +268,9 @@ mod tests {
         assert!(done.is_dir());
     }
 
+    // Tauri's mock app is not built on Windows (see Cargo.toml); the export smoke run covers
+    // the same wiring there, in the real app.
+    #[cfg(not(windows))]
     #[test]
     fn a_run_tells_its_own_window_by_name_and_ends_when_that_window_lets_go() {
         use std::sync::{Arc, Mutex};

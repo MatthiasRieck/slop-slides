@@ -86,8 +86,6 @@ gtk = "0.18"
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 
 [dev-dependencies]
-# test: an app without a webview, for the commands that go by the window that called them.
-tauri = { version = "2", features = ["test"] }
 ctor = "1.0.13"
 jsonschema = { version = "0.33.0", default-features = false }
 
@@ -136,3 +134,9 @@ opt-level = 3
 
 [profile.dev.package.v_frame]
 opt-level = 3
+
+# test: an app without a webview, for the commands that go by the window that called them.
+# Not on Windows, where a test binary built with it does not start (it needs the common
+# controls manifest only the app itself has).
+[target.'cfg(not(windows))'.dev-dependencies]
+tauri = { version = "2", features = ["test"] }

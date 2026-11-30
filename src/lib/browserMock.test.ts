@@ -91,8 +91,8 @@ describe("the browser preview's exports", () => {
     expect(await ask("create_image_export_dir", { id: "talk", parent: "/preview" })).toBe("/preview/slides");
   });
 
-  it("go through their steps with progress events, then are done", async () => {
-    const done = ask("export_video", { id: "talk", dest: "/preview/Talk.mp4" });
+  it("go through their steps with progress events that name the run, then are done", async () => {
+    const done = ask("export_video", { run: "r1", id: "talk", dest: "/preview/Talk.mp4" });
     await vi.runAllTimersAsync();
     expect(await done).toBeNull();
     const events = sent();
@@ -101,40 +101,74 @@ describe("the browser preview's exports", () => {
     expect(events).toContainEqual(["narration", 4, 4]);
     expect(events).toContainEqual(["video", 1800, 1800]);
     expect(events.at(-1)).toEqual(["writing", 0, 0]);
+    const runs = emit.mock.calls.filter(([event]) => event === "export-progress").map(([, p]) => p.run);
+    expect([...new Set(runs)]).toEqual(["r1"]);
   });
 
   it("say how many images were saved", async () => {
-    const done = ask("export_images", { id: "talk", dir: "/preview/slides" });
+    const done = ask("export_images", { run: "r1", id: "talk", dir: "/preview/slides" });
     await vi.runAllTimersAsync();
     expect(await done).toBe(12);
     expect(sent().at(-1)).toEqual(["slides", 12, 12]);
   });
 
   it("stop when cancelled, as the backend's do, and leave the next one free to run", async () => {
-    const done = ask("export_pdf", { id: "talk", dest: "/preview/Talk.pdf" });
+    const done = ask("export_pdf", { run: "r1", id: "talk", dest: "/preview/Talk.pdf" });
     const failed = expect(done).rejects.toThrow("the export was cancelled");
     await vi.advanceTimersByTimeAsync(MOCK_EXPORT_TICK_MS * 2);
-    await ask("cancel_export");
+    await ask("cancel_export", { run: "r1" });
     await vi.runAllTimersAsync();
     await failed;
     expect(sent().some(([phase]) => phase === "writing")).toBe(false);
 
-    const next = ask("export_deck", { id: "talk", dest: "/preview/Talk.html" });
+    const next = ask("export_deck", { run: "r2", id: "talk", dest: "/preview/Talk.html" });
+    await vi.runAllTimersAsync();
+    expect(await next).toBeNull();
+  });
+
+  it("are not stopped by the cancel of another run", async () => {
+    const done = ask("export_pdf", { run: "r1", id: "talk", dest: "/preview/Talk.pdf" });
+    await vi.advanceTimersByTimeAsync(MOCK_EXPORT_TICK_MS);
+    await ask("cancel_export", { run: "other" });
+    await vi.runAllTimersAsync();
+    expect(await done).toBeNull();
+  });
+
+  it("fail as cancelled from the start when the cancel came first", async () => {
+    await ask("cancel_export", { run: "early" });
+    await expect(ask("export_pdf", { run: "early", id: "talk", dest: "/preview/Talk.pdf" })).rejects.toThrow(
+      "the export was cancelled",
+    );
+    expect(sent()).toEqual([]);
+    // Once only: the slot is free, and the cancel is spent.
+    const next = ask("export_deck", { run: "r2", id: "talk", dest: "/preview/Talk.html" });
+    await vi.runAllTimersAsync();
+    expect(await next).toBeNull();
+  });
+
+  it("are all stopped when the page abandons them, as it does when it loads", async () => {
+    const done = ask("export_video", { run: "r1", id: "talk", dest: "/preview/Talk.mp4" });
+    const failed = expect(done).rejects.toThrow("the export was cancelled");
+    await vi.advanceTimersByTimeAsync(MOCK_EXPORT_TICK_MS);
+    expect(await ask("abandon_exports")).toBeNull();
+    await vi.runAllTimersAsync();
+    await failed;
+    const next = ask("export_deck", { run: "r2", id: "talk", dest: "/preview/Talk.html" });
     await vi.runAllTimersAsync();
     expect(await next).toBeNull();
   });
 
   it("run one at a time", async () => {
-    const first = ask("export_pdf", { id: "talk", dest: "/preview/Talk.pdf" });
+    const first = ask("export_pdf", { run: "r1", id: "talk", dest: "/preview/Talk.pdf" });
     await vi.advanceTimersByTimeAsync(MOCK_EXPORT_TICK_MS);
-    await expect(ask("export_deck", { id: "talk", dest: "/preview/Talk.html" })).rejects.toThrow(
+    await expect(ask("export_deck", { run: "r2", id: "talk", dest: "/preview/Talk.html" })).rejects.toThrow(
       "an export is already running",
     );
     await vi.runAllTimersAsync();
     await first;
   });
 
-  it("have nothing to cancel when none runs", async () => {
-    expect(await ask("cancel_export")).toBeNull();
+  it("have nothing to abandon when none runs", async () => {
+    expect(await ask("abandon_exports")).toBeNull();
   });
 });

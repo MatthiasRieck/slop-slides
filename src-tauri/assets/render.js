@@ -66,30 +66,52 @@
       var slide = all.filter(function (el) {
         return el.id === id;
       })[0];
-      var name = "shown=" + encodeURIComponent(id);
-      if (!slide) {
-        signal(name + "&missing=1");
-        return;
-      }
-      all.forEach(function (el) {
-        el.classList.toggle("active", el === slide);
-      });
-      if (typeof at === "number" && at >= 0) hold(slide, at);
-      // The window may be smaller than asked (macOS keeps windows within the screen); have
-      // the player fit the slide to it, so all of it is on screen to capture.
-      window.dispatchEvent(new Event("resize"));
-      setTimeout(function () {
-        var r = slide.getBoundingClientRect();
-        var findings = window.__slopOverflow.find(slide).map(window.__slopOverflow.describe);
-        signal(
-          name +
-            "&rect=" + [r.left, r.top, r.width, r.height].join(",") +
-            "&view=" + [window.innerWidth, window.innerHeight].join(",") +
-            "&overflow=" + encodeURIComponent(JSON.stringify(findings.slice(0, MAX_FINDINGS))),
-        );
-      }, 150);
+      present(all, slide, "shown=" + encodeURIComponent(id), at);
+    },
+
+    /** Shows the slide at the place `index` of the deck, like `show`: an export names its
+        slides by their place, as a slide may have no id, or share one with another. The page
+        an export loads has each slide say its place (`data-slopslide-place`, written by the
+        app, which counts the slides its own way); a page without that has them in order. */
+    showAt: function (index, at) {
+      var all = slides();
+      var placed = document.querySelectorAll("[data-slopslide-place]");
+      var slide = placed.length
+        ? Array.prototype.filter.call(placed, function (el) {
+            return el.getAttribute("data-slopslide-place") === String(index);
+          })[0]
+        : all[index];
+      present(all, slide, "shown=" + index, at);
     },
   };
+
+  /** Shows `slide` of `all` the slides (see `show`) and answers as `name`; `missing=1` when
+      there is no such slide. */
+  function present(all, slide, name, at) {
+    if (!slide) {
+      signal(name + "&missing=1");
+      return;
+    }
+    all.forEach(function (el) {
+      el.classList.toggle("active", el === slide);
+    });
+    // A slide the app placed is shown wherever in the page it is.
+    slide.classList.add("active");
+    if (typeof at === "number" && at >= 0) hold(slide, at);
+    // The window may be smaller than asked (macOS keeps windows within the screen); have
+    // the player fit the slide to it, so all of it is on screen to capture.
+    window.dispatchEvent(new Event("resize"));
+    setTimeout(function () {
+      var r = slide.getBoundingClientRect();
+      var findings = window.__slopOverflow.find(slide).map(window.__slopOverflow.describe);
+      signal(
+        name +
+          "&rect=" + [r.left, r.top, r.width, r.height].join(",") +
+          "&view=" + [window.innerWidth, window.innerHeight].join(",") +
+          "&overflow=" + encodeURIComponent(JSON.stringify(findings.slice(0, MAX_FINDINGS))),
+      );
+    }, 150);
+  }
 
   window.__slopRender.ready();
 })();

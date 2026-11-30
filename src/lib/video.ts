@@ -32,6 +32,18 @@ export type VideoQuality = (typeof VIDEO_QUALITIES)[number];
 const MAX_VIDEO: Pixels = { width: 3840, height: 2160 };
 
 /**
+ * What the dialog says of a video's resolution. The macOS app draws each frame at the video's
+ * size; on Windows and Linux a frame is taken from a window no larger than the screen and scaled
+ * to size, so a video larger than that has more pixels and need not show more detail.
+ */
+export function videoSizeHint(mac: boolean): string {
+  const size = "The video's height; its width follows the slides' shape. Never larger than 4K.";
+  return mac
+    ? size
+    : `${size} A video larger than the slides are shown on this screen is scaled up, so it may not show more detail.`;
+}
+
+/**
  * How large the video of slides with the canvas `canvas` is at `resolution` (see
  * `video_size` in src-tauri/src/video/mod.rs): as high as the resolution says, or as the slides
  * are; the width following, within 4K, both in even pixels.

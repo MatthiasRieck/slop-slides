@@ -44,31 +44,40 @@ export function installBrowserMock() {
   };
   /** The app's settings, kept while the page is open: the preview has no file to keep them in. */
   let settings = defaultSettings();
-  /** Stops the pretended export that is running; null when none is. */
-  let stopExport: (() => void) | null = null;
+  /** The pretended export that is running (its run id, and what stops it); null when none is. */
+  let exporting: { run: string; stop: () => void } | null = null;
+  const running = () => exporting;
+  /** The runs cancelled before they started: they fail as cancelled as soon as they do. */
+  const cancelled = new Set<string>();
   /**
    * Pretends to export: nothing is written, but the steps of `command` go by with their progress
    * events, a few seconds each, until done or cancelled, so the preview shows an export running.
+   * As the backend's, it is known by its `run`: its events name it, and only its own cancel stops it.
    */
-  const pretendExport = async (command: string) => {
-    if (stopExport) throw new Error("an export is already running");
+  const pretendExport = async (command: string, run: string) => {
+    if (cancelled.delete(run)) throw new Error(EXPORT_CANCELLED);
+    if (exporting) throw new Error("an export is already running");
     let stopped = false;
-    stopExport = () => {
-      stopped = true;
+    const job = {
+      run,
+      stop: () => {
+        stopped = true;
+      },
     };
+    exporting = job;
     try {
       for (const [phase, total] of MOCK_EXPORTS[command] ?? []) {
         for (let tick = 0; tick <= (total > 0 ? MOCK_EXPORT_TICKS : 1); tick++) {
           if (stopped) throw new Error(EXPORT_CANCELLED);
           const done = Math.round((total * tick) / MOCK_EXPORT_TICKS);
-          void emit(EXPORT_PROGRESS, { phase, done, total } satisfies ExportProgress);
+          void emit(EXPORT_PROGRESS, { run, phase, done, total } satisfies ExportProgress);
           await new Promise((resolve) => setTimeout(resolve, MOCK_EXPORT_TICK_MS));
         }
       }
       if (stopped) throw new Error(EXPORT_CANCELLED);
       return command === "export_images" ? 12 : null;
     } finally {
-      stopExport = null;
+      if (exporting === job) exporting = null;
     }
   };
   mockIPC(
@@ -200,9 +209,16 @@ export function installBrowserMock() {
         case "export_pptx":
         case "export_images":
         case "export_video":
-          return pretendExport(cmd);
+          return pretendExport(cmd, String(a.run));
         case "cancel_export":
-          stopExport?.();
+          // That run only; one not started yet is remembered.
+          if (running()?.run === a.run) running()?.stop();
+          else cancelled.add(String(a.run));
+          return null;
+        case "abandon_exports":
+          // The preview is one window: whatever runs is its own.
+          running()?.stop();
+          cancelled.clear();
           return null;
         case "save_asset":
           return `assets/${String(a.name)}`;

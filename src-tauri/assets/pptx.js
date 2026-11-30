@@ -2375,7 +2375,10 @@
         delete entry.item.z;
         return entry.item;
       });
-    return { id: slide.id, background: background, items: items };
+    // Its place in the deck, as the app wrote it on the export's page: the notes and sections
+    // of the slide are found by it.
+    var place = parseInt(slide.getAttribute("data-slopslide-place"), 10);
+    return { id: slide.id, place: isNaN(place) ? null : place, background: background, items: items };
   }
 
   function show(index) {

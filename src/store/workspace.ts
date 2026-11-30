@@ -210,6 +210,7 @@ const NO_DECK = {
   comments: {},
   commentsHeld: {},
   exportDialog: null,
+  exportChosen: null,
   exportResult: null,
   editing: false,
   slideMode: "view" as const,

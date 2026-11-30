@@ -729,7 +729,7 @@ pub(in crate::pptx) fn package<F: Fn(&str) -> Option<Vec<u8>>>(
         writer
             .rels
             .add("slideLayout", "../slideLayouts/slideLayout1.xml", false);
-        if let Some(text) = meta.notes.get(&slide.id) {
+        if let Some(text) = meta.notes.get(&index) {
             writer.rels.add(
                 "notesSlide",
                 &format!("../notesSlides/notesSlide{number}.xml"),
@@ -871,17 +871,17 @@ pub(in crate::pptx) fn package<F: Fn(&str) -> Option<Vec<u8>>>(
 /// `<p:extLst>` listing the sections, with slides before the first in one of their own:
 /// PowerPoint wants every slide in a section.
 fn sections_xml(scene: &Scene, meta: &Meta) -> String {
-    let starts: HashMap<&str, &str> = meta
+    let starts: HashMap<usize, &str> = meta
         .sections
         .iter()
-        .map(|(name, slide)| (slide.as_str(), name.as_str()))
+        .map(|(name, slide)| (*slide, name.as_str()))
         .collect();
     if starts.is_empty() {
         return String::new();
     }
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
-    for (index, slide) in scene.slides.iter().enumerate() {
-        match starts.get(slide.id.as_str()) {
+    for index in 0..scene.slides.len() {
+        match starts.get(&index) {
             Some(name) => groups.push(((*name).to_string(), vec![index])),
             None => match groups.last_mut() {
                 Some(group) => group.1.push(index),

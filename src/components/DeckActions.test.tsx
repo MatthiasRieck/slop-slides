@@ -376,7 +376,17 @@ describe("deck actions", () => {
     /** An export of `kind` under way, its last progress event being `progress`. */
     const running = (kind: ExportKind, progress?: ExportProgress) => {
       const tracker = progress ? trackProgress(startTracker(0), progress, 1000) : startTracker(0);
-      act(() => useApp.setState({ exportRun: { kind, dest: "/out/Talk.mp4", startedAt: 0, tracker } }));
+      act(() =>
+        useApp.setState({
+          exportRun: {
+            run: "r1",
+            deck: { id: "/decks/talk/deck.html", title: "Talk" },
+            kind,
+            dest: "/out/Talk.mp4",
+            tracker,
+          },
+        }),
+      );
     };
 
     it("opens the export dialog on the format exported last, and says its keys", () => {
@@ -407,15 +417,15 @@ describe("deck actions", () => {
       expect(exportButton().getAttribute("aria-label")).toBe("Exporting: Getting ready");
       expect(exportButton().querySelector(".animate-spin")).toBeTruthy();
       expect(tooltipOf(exportButton())).toBe("Show the export's progressCtrl+E");
-      running("pdf", { phase: "slides", done: 2, total: 12 });
+      running("pdf", { run: "r1", phase: "slides", done: 2, total: 12 });
       expect(exportButton().textContent).toBe("Slide 3/12");
       expect(exportButton().getAttribute("aria-label")).toBe("Exporting: Rendering slide 3 of 12");
-      running("video", { phase: "narration", done: 1, total: 4 });
+      running("video", { run: "r1", phase: "narration", done: 1, total: 4 });
       expect(exportButton().textContent).toBe("Narration 2/4");
-      running("video", { phase: "video", done: 45, total: 100 });
+      running("video", { run: "r1", phase: "video", done: 45, total: 100 });
       expect(exportButton().textContent).toBe("45%");
       expect(exportButton().getAttribute("aria-label")).toBe("Exporting: Recording video");
-      running("video", { phase: "writing", done: 0, total: 0 });
+      running("video", { run: "r1", phase: "writing", done: 0, total: 0 });
       expect(exportButton().textContent).toBe("Writing…");
       // Once it has ended, the button is as it was.
       act(() => useApp.setState({ exportRun: null }));
@@ -426,7 +436,7 @@ describe("deck actions", () => {
     it("brings the dialog back on the export that runs, whichever format was used last", () => {
       saveExportOptions({ ...DEFAULT_EXPORT_OPTIONS, kind: "pdf" });
       render(<DeckActions />);
-      running("video", { phase: "video", done: 45, total: 100 });
+      running("video", { run: "r1", phase: "video", done: 45, total: 100 });
       // It stays pressable while the export runs: that is how its progress is shown again.
       expect(exportButton().disabled).toBe(false);
       fireEvent.click(exportButton());
@@ -437,9 +447,18 @@ describe("deck actions", () => {
 
   it("keeps the progress of an export whose deck was closed, as the way to see and cancel it", () => {
     render(<DeckActions />);
-    const tracker = trackProgress(startTracker(0), { phase: "video", done: 45, total: 100 }, 0);
+    const tracker = trackProgress(startTracker(0), { run: "r1", phase: "video", done: 45, total: 100 }, 0);
     act(() =>
-      useApp.setState({ deck: null, exportRun: { kind: "video", dest: "/out/Talk.mp4", startedAt: 0, tracker } }),
+      useApp.setState({
+        deck: null,
+        exportRun: {
+          run: "r1",
+          deck: { id: "/decks/talk/deck.html", title: "Talk" },
+          kind: "video",
+          dest: "/out/Talk.mp4",
+          tracker,
+        },
+      }),
     );
     expect(exportButton().textContent).toBe("45%");
     expect(exportButton().disabled).toBe(false);
@@ -455,7 +474,13 @@ describe("deck actions", () => {
   it("shows a running export over a deck with no slide too", () => {
     useApp.setState({
       deck: { ...deckFor(DECK_HTML), slides: [] },
-      exportRun: { kind: "pdf", dest: "/out/Talk.pdf", startedAt: 0, tracker: startTracker(0) },
+      exportRun: {
+        run: "r1",
+        deck: { id: "/decks/talk/deck.html", title: "Talk" },
+        kind: "pdf",
+        dest: "/out/Talk.pdf",
+        tracker: startTracker(0),
+      },
     });
     render(<DeckActions />);
     expect(exportButton().getAttribute("aria-disabled")).not.toBe("true");

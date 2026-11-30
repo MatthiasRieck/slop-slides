@@ -13,9 +13,15 @@
 //! capturing more. A hidden page skips view transitions, so the helper plays hero morphs
 //! itself, with animations that follow the same clock. Without animations (`?static&print`) each slide is captured once.
 //!
-//! The video is the slides' own size or a set height ([`Options::resolution`]), the slides
-//! drawn at that size, and the encoder spends as much on the picture as [`Quality`] says.
-//! Only the slides asked for play (see [`Selection`]), with their narration.
+//! The video is the slides' own size or a set height ([`Options::resolution`]), and the encoder
+//! spends as much on the picture as [`Quality`] says. On macOS each frame is drawn at that size;
+//! on Windows and Linux it is a snapshot of the window, which is no larger than the screen, and
+//! is scaled to size (see [`export_window::capture`]), so a video larger than that has more
+//! pixels and no more detail, as the dialog says there.
+//! Only the slides asked for play, with their narration: the export works from one snapshot of
+//! the deck (see [`crate::export_snapshot`]), taken before any narration is said, and the page
+//! that plays, the narration and its timing all come from it. A deck that is changed while its
+//! narration is said (which can take minutes) is still shown and said as it was started.
 //!
 //! Frames are encoded on a thread of their own as AV1, a royalty-free codec, with rav1e
 //! (written in Rust, so every platform encodes the same way), and written to the MP4 (see
@@ -36,11 +42,12 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::capture::decode_png;
 use crate::error::{Error, Result};
-use crate::export_job::{Job, PartFile, Phase, Selection};
+use crate::export_job::{Job, PartFile, Phase};
+use crate::export_snapshot::Snapshot;
 use crate::export_window::{self, Helper, Page};
 use crate::mp4::AudioTrack;
 use crate::narration::{self, Narration};
-use crate::{deck, html, pdf, sound};
+use crate::{deck, pdf, sound};
 pub use encoder::VideoWriter;
 
 /// Where the page's helper answers; the navigation is caught, never made.
@@ -268,25 +275,23 @@ pub fn video_size(width: u32, height: u32, resolution: u32) -> (u32, u32) {
     (even(w), even(h))
 }
 
-/// Records the deck `file` (in the open workspace) to `dest` as an MP4 of the slides `slides`
-/// names (see [`Selection::of`]), telling `job` how far it is after each frame. A failed or
-/// cancelled export leaves no file behind, and a file at `dest` as it was.
+/// Records the slides of `snapshot` (the deck as the export holds it, see
+/// [`crate::export_snapshot`]) to `dest` as an MP4, telling `job` how far it is after each
+/// frame. A failed or cancelled export leaves no file behind, and a file at `dest` as it was.
 pub async fn export(
     app: &AppHandle,
-    file: &Path,
+    snapshot: &Snapshot,
     dest: &Path,
     options: Options,
-    slides: Option<&[String]>,
     job: &Job<'_>,
 ) -> Result<()> {
     options.check()?;
-    let selection = Selection::of(&deck::load(file)?, slides)?;
-    let _recording = crate::export_job::recording()?;
+    let _recording = crate::export_job::recording(job).await?;
     let cues = match options.narration {
-        true => narrate(app, file, &selection, job).await?,
+        true => narrate(app, snapshot, job).await?,
         false => Vec::new(),
     };
-    let canvas = html::slide_size(&deck::read_html(file)?).pixels();
+    let canvas = snapshot.canvas();
     let dest = pdf::absolute_dest(dest)?;
     job.check()?;
     let part = PartFile::new(&dest);
@@ -295,14 +300,16 @@ pub async fn export(
     } else {
         "static&print"
     };
+    // The page of the same snapshot the cues are of: its slides that show are the export's, in
+    // the same order, so each plays with its own narration.
+    let served = snapshot.serve();
     let (window, signals) = export_window::open(
         app,
-        file,
+        &served.url(state),
         canvas,
         Page {
             label: "video-export",
             title: "Video export",
-            query: selection.query(state),
             script: VIDEO_JS,
             signal: SIGNAL_PATH,
             purpose: "recording",
@@ -329,44 +336,41 @@ pub async fn export(
     part.commit()
 }
 
-/// Says the narration of the slides of `selection` that has no up-to-date audio yet, then gives
-/// each of those slides' narration audio and timing, in order.
-async fn narrate(
-    app: &AppHandle,
-    file: &Path,
-    selection: &Selection,
-    job: &Job<'_>,
-) -> Result<Vec<Cue>> {
+/// Says the narration of the slides of `snapshot` that has no up-to-date audio yet, then gives
+/// each of those slides' narration audio and timing, in order. What is said is the snapshot's
+/// narration, and each slide gets the audio that is its own, whatever the deck file has become
+/// while it was said.
+async fn narrate(app: &AppHandle, snapshot: &Snapshot, job: &Job<'_>) -> Result<Vec<Cue>> {
     use tauri::Manager;
     let home = crate::files::app_home()?;
-    let render = app
-        .state::<Narration>()
-        .inner()
-        .render(&home, file, Some(&selection.ids), |p| {
-            job.report(Phase::Narration, p.done, p.total)
-        });
+    let (file, deck) = (snapshot.file(), snapshot.deck());
+    let render =
+        app.state::<Narration>()
+            .inner()
+            .render_of(&home, file, deck, snapshot.indexes(), |p| {
+                job.report(Phase::Narration, p.done, p.total)
+            });
     job.unless_cancelled(async {
         render.await?;
         Ok(())
     })
     .await?;
-    let deck = deck::load(file)?;
-    let mut ready = narration::ready_audio(file, &deck);
-    Ok(cues(&deck, selection, |id| ready.remove(id)))
+    let mut ready = narration::ready_audio(file, deck, snapshot.indexes());
+    Ok(cues(snapshot, |place, _| ready.remove(&place)))
 }
 
-/// The slides of `selection` as the export gets them, in order; `audio` gives a slide's
-/// narration audio and its sample rate.
+/// The slides of `snapshot` as the export gets them, in order; `audio` gives the narration
+/// audio and its sample rate of the slide at a place in the deck.
 fn cues(
-    deck: &deck::Deck,
-    selection: &Selection,
-    mut audio: impl FnMut(&str) -> Option<(Vec<f32>, u32)>,
+    snapshot: &Snapshot,
+    mut audio: impl FnMut(usize, &deck::Slide) -> Option<(Vec<f32>, u32)>,
 ) -> Vec<Cue> {
-    deck.slides
+    snapshot
+        .indexes()
         .iter()
-        .filter(|s| selection.ids.contains(&s.id))
-        .map(|s| Cue {
-            clip: audio(&s.id).map(|(samples, rate)| match rate {
+        .zip(snapshot.slides())
+        .map(|(place, s)| Cue {
+            clip: audio(*place, s).map(|(samples, rate)| match rate {
                 narration::audio::RATE => samples,
                 rate => sound::resample(&samples, rate, narration::audio::RATE),
             }),
@@ -438,6 +442,7 @@ async fn record(
     if slides == 0 {
         return Err(Error::msg(crate::export_job::NO_SHOWN_SLIDES));
     }
+    same_slides(cues.len(), slides as usize)?;
     let (rect, viewport) = export_window::geometry(&ready)?;
     let rect = export_window::inside_whole_points(rect);
     let timings: Vec<Timing> = (0..slides as usize)
@@ -501,6 +506,21 @@ async fn record(
     // Closing the queue lets the encoder finish the file (or stop, after a failure).
     drop(jobs);
     finish(job, played, encoded).await
+}
+
+/// Whether the page plays as many slides as the export has `cues` for (none without
+/// narration, which pairs nothing). Both come from the one snapshot and so agree, unless its
+/// markup is read differently by the webview than by the app (slides inside slides, say): then
+/// no slide's voice can be told from another's, and the export fails rather than have a slide
+/// speak with the wrong one.
+fn same_slides(cues: usize, played: usize) -> Result<()> {
+    if cues == 0 || cues == played {
+        return Ok(());
+    }
+    Err(Error::msg(format!(
+        "the deck plays {played} slides where {cues} were to be narrated, so their narration \
+         cannot be matched; export the video without narration"
+    )))
 }
 
 fn encoder_gone() -> Error {
@@ -1059,28 +1079,118 @@ mod tests {
         );
     }
 
+    use crate::export_snapshot::tests::{chosen, file_of, snapshot, DECK};
+
+    #[test]
+    fn narration_is_only_paired_with_a_page_that_plays_the_same_slides() {
+        assert!(same_slides(3, 3).is_ok());
+        // Without narration nothing is paired, whatever the page plays.
+        assert!(same_slides(0, 4).is_ok());
+        let error = same_slides(3, 4).unwrap_err().to_string();
+        assert!(
+            error.starts_with("the deck plays 4 slides where 3 were to be narrated"),
+            "{error}"
+        );
+        assert!(same_slides(3, 2).is_err());
+    }
+    use crate::export_snapshot::Pick;
+
     #[test]
     fn the_video_has_a_cue_for_each_exported_slide_in_order() {
-        let (_dir, deck) = crate::export_job::tests::deck();
         let rate = narration::audio::RATE;
-        let shown = Selection::of(&deck, None).unwrap();
-        let made = cues(&deck, &shown, |id| {
-            (id == "a").then(|| (vec![0.5; 4], rate))
+        let shown = snapshot(DECK, Pick::Shown);
+        let made = cues(&shown, |_, slide| {
+            (slide.id == "a").then(|| (vec![0.5; 4], rate))
         });
         assert_eq!(made.len(), 2);
         assert_eq!(made[0].clip.as_deref(), Some(&[0.5_f32; 4][..]));
         assert!(made[1].clip.is_none());
 
         // A hidden slide that is asked for is in the video, with its narration.
-        let picked = Selection::of(&deck, Some(&["d".to_string(), "b".to_string()])).unwrap();
+        let picked = chosen(shown.deck(), &[1, 3]);
+        let picked = snapshot(DECK, Pick::Listed(&picked));
         let mut asked = Vec::new();
-        let made = cues(&deck, &picked, |id| {
-            asked.push(id.to_string());
-            (id == "b").then(|| (vec![0.25; 8], rate * 2))
+        let made = cues(&picked, |place, slide| {
+            asked.push((place, slide.id.clone()));
+            (slide.id == "b").then(|| (vec![0.25; 8], rate * 2))
         });
-        assert_eq!(asked, ["b", "d"]);
+        assert_eq!(asked, [(1, "b".to_string()), (3, "d".to_string())]);
         assert_eq!(made.len(), 2);
         assert_eq!(made[0].clip.as_ref().map(Vec::len), Some(4), "resampled");
         assert!(made[1].clip.is_none());
+    }
+
+    /// The ids of the slides `page` shows, in order: the ones a hidden window plays.
+    fn played(page: &str) -> Vec<String> {
+        crate::html::find_slides(page)
+            .into_iter()
+            .filter(|s| s.hidden.is_none())
+            .map(|s| s.id.unwrap_or_default())
+            .collect()
+    }
+
+    fn narrated(id: &str, seconds: f64) -> String {
+        format!(
+            "<section class=\"slide\" id=\"{id}\" data-duration=\"{seconds}\">{id}<aside class=\"narration\">Say {id}.</aside></section>"
+        )
+    }
+
+    #[test]
+    fn a_slide_added_during_narration_does_not_shift_voices_or_pictures() {
+        // The deck a, b, c, each with its narration and a length of its own.
+        let deck = |slides: &[String]| format!("<main class=\"deck\">{}</main>", slides.join(""));
+        let abc = [narrated("a", 1.0), narrated("b", 2.0), narrated("c", 3.0)];
+        let (_dir, file) = file_of(&deck(&abc));
+        let loaded = crate::deck::load(&file).unwrap();
+        let every = chosen(&loaded, &[0, 1, 2]);
+        let only_b = chosen(&loaded, &[1]);
+        let all = Snapshot::take(&file, Pick::Listed(&every)).unwrap();
+        let one = Snapshot::take(&file, Pick::Listed(&only_b)).unwrap();
+
+        // While the narration is said, which takes minutes, a slide goes in at the front.
+        let mut changed = vec![narrated("n", 9.0)];
+        changed.extend(abc.iter().cloned());
+        std::fs::write(&file, deck(&changed)).unwrap();
+        assert_eq!(crate::deck::load(&file).unwrap().slides[0].id, "n");
+
+        // Each slide's audio is as long as its place in the old deck says, so a voice that
+        // went to another slide would show.
+        let voice = |place: usize, slide: &deck::Slide| {
+            assert_eq!(slide.narration, format!("Say {}.", slide.id));
+            Some((vec![0.0; (place + 1) * 10], narration::audio::RATE))
+        };
+        let lengths = |made: &[Cue]| -> Vec<(usize, Option<f64>)> {
+            made.iter()
+                .map(|cue| (cue.clip.as_ref().map_or(0, Vec::len), cue.duration))
+                .collect()
+        };
+
+        // All slides: the pictures are a, b, c and so are the voices and timings; n is not in.
+        assert_eq!(played(&all.page()), ["a", "b", "c"]);
+        assert_eq!(all.ids(), ["a", "b", "c"]);
+        assert_eq!(
+            lengths(&cues(&all, voice)),
+            [(10, Some(1.0)), (20, Some(2.0)), (30, Some(3.0))]
+        );
+        // Only b: the picture is b, not the a that is now second, and the voice is b's.
+        assert_eq!(played(&one.page()), ["b"]);
+        assert_eq!(lengths(&cues(&one, voice)), [(20, Some(2.0))]);
+        // The narration that is said is the snapshot's as well.
+        assert_eq!(one.deck().slides.len(), 3);
+        assert_eq!(one.deck().slides[1].narration, "Say b.");
+    }
+
+    #[test]
+    fn slides_that_share_an_id_each_get_their_own_voice() {
+        let twins = "<main class=\"deck\"><section class=\"slide\" id=\"twin\">One<aside class=\"narration\">First.</aside></section><section class=\"slide\" id=\"twin\">Two<aside class=\"narration\">Second.</aside></section><section class=\"slide\">Three</section></main>";
+        let all = snapshot(twins, Pick::Shown);
+        // The audio is asked for by the slide's place, which tells the twins apart.
+        let made = cues(&all, |place, _| {
+            (place == 1).then(|| (vec![0.5; 6], narration::audio::RATE))
+        });
+        assert_eq!(made.len(), 3);
+        assert!(made[0].clip.is_none(), "not its twin's voice");
+        assert_eq!(made[1].clip.as_ref().map(Vec::len), Some(6));
+        assert!(made[2].clip.is_none());
     }
 }

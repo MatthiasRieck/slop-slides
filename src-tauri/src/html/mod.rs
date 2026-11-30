@@ -69,7 +69,9 @@ pub use runtime::{ensure_runtime, without_runtime};
 pub(crate) use runtime::{CSS_START, JS_START};
 pub(crate) use scan::{find_ci, has_class, parse_tag, Attr, Tag, VOID_ELEMENTS};
 pub use sections::{add_section, delete_section, rename_section};
-pub use select::{index_list, keep_slides, parse_index_list, show_only, without_notes};
+#[cfg(test)]
+pub use select::PLACE_ATTR;
+pub use select::{keep_slides, show_all, show_only, with_places, without_notes};
 pub use single::{single_slide, Others};
 pub use slide_attrs::{is_locked, parse_duration, parse_narration_start, parse_time, set_time};
 #[cfg(test)]

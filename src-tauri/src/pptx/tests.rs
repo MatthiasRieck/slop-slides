@@ -511,6 +511,7 @@ fn scene() -> Scene {
         slides: vec![
             SceneSlide {
                 id: "one".into(),
+                place: Some(0),
                 background: Background {
                     color: Some([1.0, 2.0, 3.0, 1.0]),
                     ..Background::default()
@@ -659,6 +660,7 @@ fn scene() -> Scene {
             },
             SceneSlide {
                 id: "two".into(),
+                place: Some(1),
                 background: Background {
                     shot: Some(1),
                     ..Background::default()
@@ -673,8 +675,8 @@ fn meta() -> Meta {
     Meta {
         title: "Q3 & beyond".into(),
         canvas: (1920, 1080),
-        notes: HashMap::from([("one".to_string(), "Line one\n\nLine <two>".to_string())]),
-        sections: vec![("Wrap up".to_string(), "two".to_string())],
+        notes: HashMap::from([(0, "Line one\n\nLine <two>".to_string())]),
+        sections: vec![("Wrap up".to_string(), 1)],
     }
 }
 

@@ -17,7 +17,8 @@ use tokio::sync::mpsc;
 use crate::error::{Error, Result};
 use crate::export_window::{self, Helper, Page};
 use crate::inbox::{Inbox, Serving};
-use crate::{deck, html};
+use crate::protocol::snapshots::Served;
+use crate::{deck, html, protocol};
 
 /// The most slides one call renders; every image costs the agent context.
 pub const MAX_SLIDES: usize = 6;
@@ -227,22 +228,30 @@ pub(crate) fn open(
     moving: bool,
 ) -> Result<(WebviewWindow, mpsc::UnboundedReceiver<Url>)> {
     let canvas = html::slide_size(&deck::read_html(file)?).pixels();
-    export_window::open(
-        app,
-        file,
-        canvas,
-        Page {
-            label: "slide-render",
-            title: "Slide render",
-            // Still, every animation shows its last frame; moving, the helper holds them where
-            // asked.
-            query: if moving { "print" } else { "static&print" }.into(),
-            script: RENDER_JS,
-            signal: SIGNAL_PATH,
-            purpose: "rendering",
-            out_of_sight: true,
-        },
-    )
+    // Still, every animation shows its last frame; moving, the helper holds them where asked.
+    let state = if moving { "print" } else { "static&print" };
+    export_window::open(app, &protocol::file_url(file, state), canvas, page())
+}
+
+/// A window like [`open`]'s, still, showing the page `served` of an export's snapshot, its
+/// slides `canvas` pixels: the export's slides are shown by their place ([`show_at`]).
+pub(crate) fn open_served(
+    app: &AppHandle,
+    served: &Served,
+    canvas: (u32, u32),
+) -> Result<(WebviewWindow, mpsc::UnboundedReceiver<Url>)> {
+    export_window::open(app, &served.url("static&print"), canvas, page())
+}
+
+fn page() -> Page {
+    Page {
+        label: "slide-render",
+        title: "Slide render",
+        script: RENDER_JS,
+        signal: SIGNAL_PATH,
+        purpose: "rendering",
+        out_of_sight: true,
+    }
 }
 
 /// Shows the slide `id` in a window from [`open`]: its answer (`rect`, `view`, `overflow`),
@@ -263,6 +272,30 @@ pub(crate) async fn show(
     }
     export_window::check_view(&shown)?;
     Ok(Some(shown))
+}
+
+/// Shows the slide at the place `index` of the deck (from 0), every animation finished: its
+/// answer, like [`show`]'s. An export names its slides so, as a slide may have no id, or share
+/// one, and its page has each slide say its place ([`crate::html::with_places`]), so the slide
+/// shown is the one the app means. The page is the export's snapshot, so a slide that is not
+/// there is an error.
+pub(crate) async fn show_at(
+    helper: &mut Helper<'_>,
+    index: usize,
+) -> Result<HashMap<String, String>> {
+    let shown = helper.run(&show_at_script(index), "shown").await?;
+    if shown.contains_key("missing") {
+        return Err(Error::msg(format!(
+            "the deck does not show its slide {}",
+            index + 1
+        )));
+    }
+    export_window::check_view(&shown)?;
+    Ok(shown)
+}
+
+fn show_at_script(index: usize) -> String {
+    format!("window.__slopRender.showAt({index}, null)")
 }
 
 async fn capture_slides(
@@ -384,6 +417,15 @@ mod tests {
         // Requests from before the moment read as every animation finished.
         let old: Request = serde_json::from_str(r#"{"path":"a.html","slides":["a"]}"#).unwrap();
         assert_eq!(old.at, None);
+    }
+
+    #[test]
+    fn an_export_shows_its_slides_by_their_place_not_their_id() {
+        assert_eq!(show_at_script(2), "window.__slopRender.showAt(2, null)");
+        assert!(RENDER_JS.contains("showAt: function (index, at)"));
+        // By the place the app wrote on the slide, not by counting what the page has.
+        assert!(RENDER_JS.contains(&format!("[{}]", crate::html::PLACE_ATTR)));
+        assert!(RENDER_JS.contains(&format!("location.origin + \"{SIGNAL_PATH}?\"")));
     }
 
     #[test]

@@ -16,6 +16,7 @@ mod error;
 mod export;
 mod export_job;
 mod export_smoke;
+mod export_snapshot;
 mod export_window;
 mod extensions;
 mod files;
@@ -111,6 +112,8 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            // An export a destroyed window started has nobody left to wait for it.
+            export_job::window_event(window.label(), event);
             if let tauri::WindowEvent::Destroyed = event {
                 windows::closed(window);
                 window.state::<voice::Voice>().window_closed(window.label());
@@ -203,6 +206,7 @@ pub fn run() {
             commands::deck::import_pptx,
             commands::export::export_video,
             commands::export::cancel_export,
+            commands::export::abandon_exports,
             commands::chat::load_chat,
             commands::chat::session_provider,
             commands::chat::save_chat,

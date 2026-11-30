@@ -15,6 +15,7 @@ import {
   VIDEO_RESOLUTIONS,
   type VideoOptions,
   videoPixels,
+  videoSizeHint,
 } from "./video";
 
 const options = (overrides: Partial<VideoOptions> = {}): VideoOptions => ({ ...DEFAULT_VIDEO_OPTIONS, ...overrides });
@@ -161,6 +162,14 @@ describe("videoPixels", () => {
     expect(videoPixels({ width: 1920, height: 1080 }, 2160)).toEqual({ width: 3840, height: 2160 });
     expect(videoPixels({ width: 1440, height: 1080 }, 1440)).toEqual({ width: 1920, height: 1440 });
     expect(videoPixels({ width: 1080, height: 1920 }, 1080)).toEqual({ width: 608, height: 1080 });
+  });
+
+  it("promises a video's size in detail only on macOS, which draws each frame at that size", () => {
+    expect(videoSizeHint(true)).toBe("The video's height; its width follows the slides' shape. Never larger than 4K.");
+    expect(videoSizeHint(false)).toMatch(
+      /^The video's height; .* Never larger than 4K\. A video larger .* is scaled up/,
+    );
+    expect(videoSizeHint(false)).toMatch(/may not show more detail/);
   });
 
   it("stays within 4K however wide the slides are", () => {

@@ -86,6 +86,8 @@ gtk = "0.18"
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 
 [dev-dependencies]
+# test: an app without a webview, for the commands that go by the window that called them.
+tauri = { version = "2", features = ["test"] }
 ctor = "1.0.13"
 jsonschema = { version = "0.33.0", default-features = false }
 

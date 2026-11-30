@@ -3,7 +3,7 @@
 //! asks the app, the same way, for images of slides (see render.rs). set_narration_audio
 //! makes an audio file the narration of a slide and times its words, and
 //! generate_narration_audio has the deck's voice say slides' narration scripts. export_deck
-//! exports a deck as the Export menu does (see export.rs).
+//! exports a deck as the export dialog does (see export.rs).
 //! Started as `slopslide --lint-mcp [workspace root] [session folder]`. This file speaks the protocol; the
 //! tools are in `mcp/tools.rs` and `mcp/narration_tools.rs`.
 

@@ -25,6 +25,10 @@ pub(in crate::pptx) struct ShotInfo {
 #[serde(rename_all = "camelCase", default)]
 pub(in crate::pptx) struct SceneSlide {
     pub id: String,
+    /// Its place in the deck, from 0, as the export's page said it (see
+    /// [`crate::html::with_places`]); None for an element the page shows as a slide and the app
+    /// does not take for one.
+    pub place: Option<usize>,
     pub background: Background,
     pub items: Vec<Item>,
 }
@@ -264,8 +268,9 @@ pub(in crate::pptx) struct GroupItem {
 pub(in crate::pptx) struct Meta {
     pub title: String,
     pub canvas: (u32, u32),
-    /// Speaker notes by slide id.
-    pub notes: HashMap<String, String>,
-    /// A section's name and the id of the slide it starts with.
-    pub sections: Vec<(String, String)>,
+    /// Speaker notes by the slide's place among the file's slides, from 0: a slide needs no id
+    /// for them, and two with the same id each get their own.
+    pub notes: HashMap<usize, String>,
+    /// A section's name and the place of the slide it starts with.
+    pub sections: Vec<(String, usize)>,
 }

@@ -2,13 +2,13 @@
 //! deck does wherever it is opened, fonts included, and nothing on a slide can be edited.
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use tauri::AppHandle;
 
 use super::{Item, Scene, SceneSlide, ShotInfo, ShotItem};
 use crate::error::{Error, Result};
 use crate::export_job::{Job, Phase};
+use crate::export_snapshot::Snapshot;
 use crate::export_window::{self, Helper};
 use crate::render;
 
@@ -47,46 +47,52 @@ pub(super) fn scene(ids: &[String], canvas: (u32, u32)) -> Scene {
     }
 }
 
-/// The scene of the slides `ids` of the deck `file`, hidden or not, and a picture of each, every
-/// animation finished; `job` hears of each picture.
+/// The scene of the slides of `snapshot`, hidden in the deck or not, and a picture of each,
+/// every animation finished; `job` hears of each picture. The slides are shown by their place
+/// in the deck, which the snapshot's page has each slide say (see
+/// [`Snapshot::served_page`]), so one without an id, or with the id of another, has its
+/// picture like any other, and it is the picture of that slide whatever else the page shows.
 pub(super) async fn read(
     app: &AppHandle,
-    file: &Path,
-    ids: &[String],
-    canvas: (u32, u32),
+    snapshot: &Snapshot,
     job: &Job<'_>,
 ) -> Result<(Scene, HashMap<usize, Vec<u8>>)> {
-    if ids.is_empty() {
+    if snapshot.is_empty() {
         return Err(Error::msg(crate::export_job::NO_SLIDES));
     }
-    let (window, signals) = render::open(app, file, false)?;
+    let canvas = snapshot.canvas();
+    let served = snapshot.serve();
+    let (window, signals) = render::open_served(app, &served, canvas)?;
     let mut helper = Helper {
         window: &window,
         signals,
         task: super::TASK,
     };
     let width = picture_width(canvas.0);
+    let count = snapshot.len();
     let shots: Result<HashMap<usize, Vec<u8>>> = async {
         job.unless_cancelled(helper.answer("ready")).await?;
         let mut shots = HashMap::new();
-        for (index, id) in ids.iter().enumerate() {
+        for (shot, index) in snapshot.indexes().iter().enumerate() {
             job.check()?;
-            job.report(Phase::Pictures, index, ids.len());
-            let shown = render::show(&mut helper, id, None)
-                .await?
-                .ok_or_else(|| Error::msg(format!("the deck has no slide `{id}`")))?;
+            job.report(Phase::Pictures, shot, count);
+            let shown = render::show_at(&mut helper, *index).await?;
             let (rect, viewport) = export_window::geometry(&shown)?;
             // The fitted slide sits at a fraction of a pixel; keep its edge out of the picture.
             let rect = export_window::inside_whole_points(rect);
             let png = export_window::capture(helper.window, rect, viewport, width).await?;
-            shots.insert(index, png);
+            shots.insert(shot, png);
         }
-        job.report(Phase::Pictures, ids.len(), ids.len());
+        job.report(Phase::Pictures, count, count);
         Ok(shots)
     }
     .await;
     let _ = window.destroy();
-    Ok((scene(ids, canvas), shots?))
+    let mut scene = scene(&snapshot.ids(), canvas);
+    for (slide, place) in scene.slides.iter_mut().zip(snapshot.indexes()) {
+        slide.place = Some(*place);
+    }
+    Ok((scene, shots?))
 }
 
 #[cfg(test)]
@@ -130,7 +136,7 @@ mod tests {
         let meta = Meta {
             title: "Talk".into(),
             canvas: (1920, 1080),
-            notes: HashMap::from([("two".to_string(), "Say this".to_string())]),
+            notes: HashMap::from([(1, "Say this".to_string())]),
             sections: Vec::new(),
         };
         let bytes = package(&scene(&ids, meta.canvas), &meta, &shots, |_| None).unwrap();
@@ -154,6 +160,33 @@ mod tests {
             })
             .count();
         assert_eq!(media, 2);
+    }
+
+    #[test]
+    fn slides_that_share_an_id_or_have_none_each_keep_their_notes() {
+        // As the deck names them: two with one id, and one named by its place.
+        let ids = vec!["twin".to_string(), "twin".to_string(), "#3".to_string()];
+        let shots = HashMap::from([(0, b"a".to_vec()), (1, b"b".to_vec()), (2, b"c".to_vec())]);
+        let meta = Meta {
+            title: "Talk".into(),
+            canvas: (1920, 1080),
+            notes: HashMap::from([
+                (0, "For the first".to_string()),
+                (1, "For the second".to_string()),
+                (2, "For the third".to_string()),
+            ]),
+            sections: vec![("Twins".to_string(), 0), ("Last".to_string(), 2)],
+        };
+        let bytes = package(&scene(&ids, meta.canvas), &meta, &shots, |_| None).unwrap();
+        for (number, text) in [(1, "first"), (2, "second"), (3, "third")] {
+            let notes = part(&bytes, &format!("ppt/notesSlides/notesSlide{number}.xml"));
+            assert!(notes.contains(&format!("For the {text}")), "{notes}");
+        }
+        let presentation = part(&bytes, "ppt/presentation.xml");
+        assert_eq!(presentation.matches("<p14:section ").count(), 2);
+        let twins = presentation.split("name=\"Twins\"").nth(1).unwrap();
+        let twins = twins.split("</p14:section>").next().unwrap();
+        assert_eq!(twins.matches("<p14:sldId id=").count(), 2, "{presentation}");
     }
 
     #[test]

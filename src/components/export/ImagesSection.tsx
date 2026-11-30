@@ -4,11 +4,18 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemSeparator, ItemTit
 import { Slider } from "@/components/ui/slider";
 
 import type { ImageFormat } from "../../lib/api";
-import { IMAGE_SCALES, type ImageScale, imagePixels, MAX_IMAGE_QUALITY, MIN_IMAGE_QUALITY } from "../../lib/export";
+import {
+  IMAGE_SCALES,
+  type ImageScale,
+  imagePixels,
+  imageSizeHint,
+  MAX_IMAGE_QUALITY,
+  MIN_IMAGE_QUALITY,
+} from "../../lib/export";
 import { pixelsOf } from "../../lib/slideSize";
-import { plural } from "../../lib/utils";
+import { isMac, plural } from "../../lib/utils";
 import { type Choice, ChoiceItem, ExportPane, type SectionProps, SelectItem } from "./parts";
-import { SlidesBlock, useChosenSlides } from "./SlidesBlock";
+import { useChosenSlides } from "./SlideSelector";
 
 const FORMATS: Choice<ImageFormat>[] = [
   ["png", "PNG"],
@@ -17,11 +24,12 @@ const FORMATS: Choice<ImageFormat>[] = [
 const FORMAT_NAMES: Record<ImageFormat, string> = { png: "PNG", jpeg: "JPEG" };
 
 /**
- * Exporting an image per slide into a new folder: PNG or JPEG (and how good a JPEG), how large
- * they are next to the slides' own size, and which slides.
+ * Exporting an image per slide chosen into a new folder: PNG or JPEG (and how good a JPEG), and
+ * how large they are next to the slides' own size (which is more detail only on macOS, see
+ * `imageSizeHint`).
  */
-export function ImagesSection({ deck, options, onOptions, pick, onPick }: SectionProps<"images">) {
-  const chosen = useChosenSlides(deck, "images", pick, options.hidden);
+export function ImagesSection({ deck, options, onOptions }: SectionProps<"images">) {
+  const chosen = useChosenSlides(deck);
   const id = useId();
   const canvas = pixelsOf(deck);
   const sized = (scale: ImageScale) => {
@@ -32,13 +40,12 @@ export function ImagesSection({ deck, options, onOptions, pick, onPick }: Sectio
   return (
     <ExportPane
       kind="images"
-      deck={deck}
       description="One image per slide, in a new folder named after the deck."
       problem={chosen.problem}
-      summary={`${chosen.summary} · ${plural(count, `${FORMAT_NAMES[options.format]} image`)} of ${sized(options.scale)}`}
+      summary={`${plural(count, "slide")} · ${plural(count, `${FORMAT_NAMES[options.format]} image`)} of ${sized(options.scale)}`}
       plan={() => ({
         kind: "images",
-        options: { slides: chosen.exported, format: options.format, quality: options.quality, scale: options.scale },
+        options: { format: options.format, quality: options.quality, scale: options.scale },
       })}
     >
       <ChoiceItem
@@ -82,20 +89,10 @@ export function ImagesSection({ deck, options, onOptions, pick, onPick }: Sectio
       <ItemSeparator className="my-0" />
       <SelectItem
         title="Size"
-        description={`The slides are ${canvas.width} × ${canvas.height} px; larger images stay sharp on dense screens and in print.`}
+        description={`The slides are ${canvas.width} × ${canvas.height} px. ${imageSizeHint(isMac)}`}
         value={options.scale}
         options={IMAGE_SCALES.map((scale) => [scale, `${scale}× (${sized(scale)})`] as const)}
         onChange={(scale) => onOptions({ scale })}
-      />
-      <ItemSeparator className="my-0" />
-      <SlidesBlock
-        deck={deck}
-        kind="images"
-        pick={pick}
-        onPick={onPick}
-        hidden={options.hidden}
-        onHidden={(hidden) => onOptions({ hidden })}
-        problem={chosen.problem}
       />
     </ExportPane>
   );

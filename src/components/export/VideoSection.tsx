@@ -3,10 +3,11 @@ import { useEffect, useState } from "react";
 import { Item, ItemContent, ItemDescription, ItemFooter, ItemSeparator, ItemTitle } from "@/components/ui/item";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
+import type { Deck } from "../../lib/api";
 import { formatDuration } from "../../lib/narrationAudio";
 import { pixelsOf } from "../../lib/slideSize";
 import { layoutTimeline, spokenSeconds } from "../../lib/timeline";
-import { plural } from "../../lib/utils";
+import { isMac, plural } from "../../lib/utils";
 import {
   FRAME_RATES,
   loadVideoOptions,
@@ -21,12 +22,13 @@ import {
   type VideoQuality,
   type VideoResolution,
   videoPixels,
+  videoSizeHint,
 } from "../../lib/video";
 import { canSpeakWith, deckProvider, useNarration } from "../../narrationStore";
 import { LabeledField, NumberField } from "../fields";
 import { useDeckAudio } from "../narration/useDeckAudio";
-import { type Choice, ChoiceItem, ExportPane, type SectionProps, SelectItem, SwitchItem } from "./parts";
-import { SlidesBlock, useChosenSlides } from "./SlidesBlock";
+import { type Choice, ChoiceItem, ExportPane, SelectItem, SwitchItem } from "./parts";
+import { useChosenSlides } from "./SlideSelector";
 
 /** What each height is called; the slides' own size is the first. */
 const RESOLUTION_NAMES: Record<VideoResolution, string> = {
@@ -44,15 +46,15 @@ const QUALITIES: Choice<VideoQuality>[] = [
 ];
 
 /**
- * Exporting a video: how long each slide is shown, the frame rate, whether animations play or
+ * Exporting a video of the slides chosen: how long each slide is shown, the frame rate, whether animations play or
  * each slide is a still, whether the narration is spoken (each slide then staying until its
  * narration and the pauses around it end), how large the picture is and how much the encoder
- * spends on it, and which slides. The choice is remembered as it is made, each time it is one
+ * spends on it. The choice is remembered as it is made, each time it is one
  * the backend takes: the timeline under the slide and the show's Play lay the deck out with the
  * same times (see `TimingSettings`, which sets them there).
  */
-export function VideoSection({ deck, options: kept, onOptions, pick, onPick }: SectionProps<"video">) {
-  const chosen = useChosenSlides(deck, "video", pick, kept.hidden);
+export function VideoSection({ deck }: { deck: Deck }) {
+  const chosen = useChosenSlides(deck);
   const { slides } = chosen;
   const [initial] = useState(loadVideoOptions);
   const [seconds, setSeconds] = useState(String(initial.secondsPerSlide));
@@ -115,11 +117,10 @@ export function VideoSection({ deck, options: kept, onOptions, pick, onPick }: S
   return (
     <ExportPane
       kind="video"
-      deck={deck}
       description="An MP4 that plays the slides one after another, with their animations and narration."
       problem={problem}
-      summary={`${chosen.summary} · ${estimated ? "about " : ""}${length} long · ${sized(resolution)}, ${fps} fps`}
-      plan={() => ({ kind: "video", options: options(), slides: chosen.exported })}
+      summary={`${plural(slides.length, "slide")} · ${estimated ? "about " : ""}${length} long · ${sized(resolution)}, ${fps} fps`}
+      plan={() => ({ kind: "video", options: options() })}
     >
       <Item>
         <ItemContent>
@@ -201,7 +202,7 @@ export function VideoSection({ deck, options: kept, onOptions, pick, onPick }: S
       <ItemSeparator className="my-0" />
       <SelectItem
         title="Resolution"
-        description="The video's height; its width follows the slides' shape. Never larger than 4K."
+        description={videoSizeHint(isMac)}
         value={resolution}
         options={VIDEO_RESOLUTIONS.map((height) => [height, `${RESOLUTION_NAMES[height]} (${sized(height)})`] as const)}
         onChange={setResolution}
@@ -213,16 +214,6 @@ export function VideoSection({ deck, options: kept, onOptions, pick, onPick }: S
         value={quality}
         choices={QUALITIES}
         onChange={setQuality}
-      />
-      <ItemSeparator className="my-0" />
-      <SlidesBlock
-        deck={deck}
-        kind="video"
-        pick={pick}
-        onPick={onPick}
-        hidden={kept.hidden}
-        onHidden={(hidden) => onOptions({ hidden })}
-        problem={chosen.problem}
       />
     </ExportPane>
   );

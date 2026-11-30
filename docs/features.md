@@ -253,28 +253,45 @@ shorter tour with screenshots and clips; "How it works" below refers to
   the picked format's options on the right, and under them a line that says what would be
   exported (how many slides, the pages' or pictures' size, the video's length) or what keeps it
   from being exported, beside **Export…**, which asks where to save (⌘↵ does the same from
-  anywhere in the dialog). Every format asks **which slides**: all of them, the current one,
-  those picked in the slide list (while several are), or a range typed as in a print dialog
-  (`1-3, 5, 8-`); and, while the deck has hidden slides, whether they are included (a slide
-  chosen by itself always is). Options are remembered as they are set; which slides is asked
-  anew each time. The **HTML file** is **one self-contained file** (attached images embedded)
+  anywhere in the dialog). **Which slides** are exported is one choice for every format, under
+  the list of formats: **Slides** says how many are chosen ("11 of 12 slides") and, pressed,
+  shows the deck's slides as thumbnails in place of the options, each with its number and name.
+  A press on a thumbnail takes the slide in or out (⇧ takes every slide from the last one
+  pressed); the arrows, Home and End move among them, Space chooses, ⌘A takes all. Over them,
+  **All**, **Not hidden** (while some are hidden), **None**, **Current slide**, the slides
+  picked in the slide list (while several are), and a field for numbers typed as in a print
+  dialog (`1-3, 5, 8-`; `1 2` is slides 1 and 2), chosen on Enter or when the field or the
+  slides are left. **Done**, the arrow beside
+  the title, the selector itself or Escape go back to the options. To begin with, every slide
+  that is not hidden is chosen. A hidden slide is marked **Hidden** on its thumbnail, its
+  picture as clear as any; chosen, it is exported as a showing slide in every format (the deck
+  itself stays as it is). The choice holds from one format to the next and is asked anew each
+  time the dialog opens; with no slide chosen, **Export…** is off and says why. The export is
+  of the deck and the slides as they were when **Export…** was pressed, whatever is opened or
+  changed while it asks where to save or runs. Options are remembered as they are set. The
+  **HTML file** is **one self-contained file** (attached images embedded)
   that plays in any browser: →/↓, Space, Page Down, Enter or `N` (or a click) for the next slide,
   ←/↑, Page Up, Backspace, Shift+Space or `P` for the previous one, Home/End, a number then
   Enter for that slide, `B` (or `.`) and `W` to blank the screen to black or white, `F` for
   full screen, `R` for review marks; none of them with ⌘, Ctrl or Alt held, which stay the
   browser's. A small strip of controls (previous, "3 / 12", next, full screen) shows while the
   pointer moves. `#slide-id`
-  links, print to PDF. Its speaker notes and narration scripts can be left out of the file.
+  links, print to PDF. Its speaker notes and narration scripts can be left out of the file;
+  comments and review marks are never in it.
   **Images** saves one PNG or JPEG per slide (a JPEG's quality is set with a slider) in a new
   folder, at half, the same, twice or three times the slides' size, the resulting pixels shown.
-  Hidden slides stay in the HTML file unless told otherwise (the show skips them); the PDF,
-  PowerPoint, images and video leave them out unless they are included. The PDF has one page per shown slide, sized to the slide canvas, each slide as
+  On macOS a larger image is rendered at that size, with more detail; on Windows and Linux the
+  picture is taken from a window no larger than the screen and scaled to size, so a larger
+  image has more pixels but need not show more detail, and the dialog says so there.
+  The PDF has one page per exported slide, sized to the slide canvas, each slide as
   it looks once its animations finish, with real, selectable text: the system webview prints
   the deck straight to the file. On Windows and Linux everything in it is vector. macOS
   WebKit cannot print transparency, so there each slide's decor (backgrounds, shapes, images)
   goes in as one image under the text. A **video** export saves an MP4 (AV1, a royalty-free
-  codec; at the slide size or 720p, 1080p, 1440p or 4K high, never larger than 4K; 24, 30 or
-  60 fps; in draft, standard or high quality, a sharper picture taking longer to encode) with each shown slide on screen for a set
+  codec; at the slide size or 720p, 1080p, 1440p or 4K high, never larger than 4K, each frame
+  drawn at that size on macOS and, on Windows and Linux, taken from a window no larger than the
+  screen and scaled to size, so that a larger video need not show more detail, which the dialog says there; 24, 30 or
+  60 fps; in draft, standard or high quality, a sharper picture taking longer to encode) with each exported slide on screen for a set
   number of seconds. Entrance animations, slide fades and hero morphs play as they do when presenting,
   or each slide can be a still of its final frame. The deck plays in a hidden window whose
   animations follow the video's clock, so every frame is exact however long capturing it takes.
@@ -282,9 +299,10 @@ shorter tour with screenshots and clips; "How it works" below refers to
   a short pause, and the slide stays until the narration and a pause after it end; the set
   seconds become the least a slide is shown. Slides timed on the narration timeline keep to
   that instead. While an export runs, the dialog shows its progress in place of the options: the
-  file, the step it is at, a bar with the step's percentage (moving by itself while a step's
+  deck exported and its file, the step it is at, a bar with the step's percentage (moving by itself while a step's
   length is not known), the time elapsed and an estimate of the time left, updated every
-  second, with **Cancel export** (a cancelled export leaves no file behind) and **Hide**, which
+  second, with **Cancel export** (a cancelled export leaves nothing behind: no partial file, and none of
+  the images it had saved) and **Hide**, which
   closes the dialog while the export goes on. The Export button then shows how far it has got
   (such as "Slide 3/12" or the video's percentage), and pressing it brings the progress back.
   Finished with the dialog open, it says there that the file is saved and how long it took,

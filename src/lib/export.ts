@@ -3,18 +3,17 @@
 // export has got and how long it still takes. All of it pure: the time is passed in.
 import type {
   ExportProgress,
-  ExportSlides,
+  ExportSlide,
   HtmlExportOptions,
   ImageExportOptions,
   ImageFormat,
-  PdfExportOptions,
   PptxContent,
   PptxExportOptions,
   Slide,
 } from "./api";
 import { MAX_PX, type Pixels } from "./slideSize";
 import { loadJson, saveJson } from "./storage";
-import { basename } from "./utils";
+import { basename, plural } from "./utils";
 import type { VideoOptions } from "./video";
 
 /** The formats the deck is exported as, in the order they are offered. */
@@ -101,16 +100,16 @@ export function saveDialogOptions(
 }
 
 /**
- * An export to run (see `runExport` in ../store/export.ts): the format, where it goes, and how
- * it is made. `dest` is the file to write; for images, the folder the user picked, in which a new
- * folder named after the deck is made for them.
+ * An export as the dialog asks for it (see `startExport` in ../store/export.ts): the format and
+ * how it is made. Neither the deck, nor its slides, nor where it goes are in it: the store takes
+ * the open deck and the slides chosen at that moment, and then asks where to save.
  */
-export type ExportRequest =
-  | { kind: "html"; dest: string; options: HtmlExportOptions }
-  | { kind: "pdf"; dest: string; options: PdfExportOptions }
-  | { kind: "pptx"; dest: string; options: PptxExportOptions }
-  | { kind: "images"; dest: string; options: ImageExportOptions }
-  | { kind: "video"; dest: string; options: VideoOptions; slides: ExportSlides };
+export type ExportPlan =
+  | { kind: "html"; options: Omit<HtmlExportOptions, "slides"> }
+  | { kind: "pdf" }
+  | { kind: "pptx"; options: Omit<PptxExportOptions, "slides"> }
+  | { kind: "images"; options: Omit<ImageExportOptions, "slides"> }
+  | { kind: "video"; options: VideoOptions };
 
 /** What the user is told once an export is saved at `dest`: "Saved Talk.pdf", "Saved 3 slide images in Talk". */
 export function savedText(dest: string, images?: number): string {
@@ -119,32 +118,137 @@ export function savedText(dest: string, images?: number): string {
 }
 
 // Which slides
+//
+// One choice of slides for every format, made in the export dialog and held by the store while
+// the dialog is open (`exportChosen`). Slides are told apart by where they are and what is in
+// them, not by their ids alone: a deck may have slides without an id, or several with the same.
 
-/** Which slides an export takes: all of them, the one shown, those picked in the rail, or numbered ones. */
-export const SLIDE_CHOICES = ["all", "current", "selection", "range"] as const;
-export type SlideWhich = (typeof SLIDE_CHOICES)[number];
+/** What of a slide the choice goes by. */
+export type ChoosableSlide = Pick<Slide, "id" | "hash" | "hidden">;
 
-export interface SlideChoice {
-  which: SlideWhich;
-  /** The slide numbers of `range`, as typed: "1-3, 5, 8-". */
-  range: string;
-  /** Hidden slides among the chosen ones are exported too. A single slide chosen by itself always is. */
-  hidden: boolean;
+/**
+ * The slides chosen for an export: each as the deck had it when it was chosen (see `ExportSlide`),
+ * or null while nothing was chosen by hand, which is every slide that is not hidden. Read it with
+ * `chosenIndexes`, which finds the slides again in the deck as it is now.
+ */
+export type SlideSelection = ExportSlide[] | null;
+
+/** An id the backend gave a slide that has none: its number, which another slide has after an edit. */
+const isPositional = (id: string) => /^#\d+$/.test(id);
+
+const chosenAt = (slides: readonly ChoosableSlide[], indexes: Iterable<number>): ExportSlide[] =>
+  [...new Set(indexes)]
+    .sort((a, b) => a - b)
+    .flatMap((index) => {
+      const slide = slides[index];
+      return slide ? [{ id: slide.id, index, hash: slide.hash }] : [];
+    });
+
+/**
+ * Where in `slides` (from 0, ascending) the slides of `chosen` are. One chosen before the deck
+ * changed is found as the backend finds it: in its place with the same content; else by its
+ * content (of several alike, the one with its id, or the nearest); else, when its content changed
+ * too, by its id, if that is one of the deck file and only one slide has it. One that is gone is
+ * left out.
+ */
+export function chosenIndexes(slides: readonly ChoosableSlide[], chosen: SlideSelection): number[] {
+  if (chosen === null) return slides.flatMap((slide, index) => (slide.hidden ? [] : [index]));
+  const found = new Set<number>();
+  const later: ExportSlide[] = [];
+  for (const entry of chosen) {
+    if (slides[entry.index]?.hash === entry.hash) found.add(entry.index);
+    else later.push(entry);
+  }
+  for (const entry of later) {
+    const alike = slides.flatMap((slide, index) => (slide.hash === entry.hash && !found.has(index) ? [index] : []));
+    const named = alike.filter((index) => slides[index]?.id === entry.id);
+    const near = (named.length > 0 ? named : alike).sort(
+      (a, b) => Math.abs(a - entry.index) - Math.abs(b - entry.index),
+    )[0];
+    if (near !== undefined) {
+      found.add(near);
+      continue;
+    }
+    if (isPositional(entry.id)) continue;
+    const same = slides.flatMap((slide, index) => (slide.id === entry.id ? [index] : []));
+    if (same.length === 1 && same[0] !== undefined) found.add(same[0]);
+  }
+  return [...found].sort((a, b) => a - b);
 }
 
-/** The slides an export takes, by id in deck order; or why it can take none, to show the user. */
-export type ResolvedSlides = { ids: string[] } | { problem: string };
+/**
+ * `chosen` as the deck is now (`slides`): the same slides, each as it is found there, without
+ * those that are gone. The store does this whenever the deck changes while the dialog is open.
+ */
+export function reconcileChosen(slides: readonly ChoosableSlide[], chosen: SlideSelection): SlideSelection {
+  return chosen === null ? null : chosenAt(slides, chosenIndexes(slides, chosen));
+}
+
+/** The slides of `deck` that `chosen` exports, as the backend takes them: in deck order. */
+export function toExportSlides(deck: { slides: readonly ChoosableSlide[] }, chosen: SlideSelection): ExportSlide[] {
+  return chosenAt(deck.slides, chosenIndexes(deck.slides, chosen));
+}
+
+/** Every slide, hidden ones too. (Every slide that is not hidden is the choice `null`.) */
+export function selectAll(slides: readonly ChoosableSlide[]): ExportSlide[] {
+  return chosenAt(
+    slides,
+    slides.map((_, index) => index),
+  );
+}
+
+/** No slide: what is chosen next starts from nothing. */
+export function selectNone(): ExportSlide[] {
+  return [];
+}
+
+/** The slides at `indexes` (from 0), whatever was chosen before. */
+export function selectIndexes(slides: readonly ChoosableSlide[], indexes: Iterable<number>): ExportSlide[] {
+  return chosenAt(slides, indexes);
+}
+
+/** Only the slide on the stage (`current`, its id); none when there is none. */
+export function selectCurrent(slides: readonly ChoosableSlide[], current: string | null): ExportSlide[] {
+  const index = slides.findIndex((slide) => slide.id === current);
+  return index < 0 ? [] : chosenAt(slides, [index]);
+}
+
+/**
+ * Only the slides picked in the rail (`ids`, see `railSelection`). Of slides that share an id, the
+ * first is the one the id names, as everywhere in the app: as many are chosen as were picked.
+ */
+export function selectRail(slides: readonly ChoosableSlide[], ids: readonly string[]): ExportSlide[] {
+  return chosenAt(
+    slides,
+    ids.map((id) => slides.findIndex((slide) => slide.id === id)).filter((index) => index >= 0),
+  );
+}
+
+/** `chosen` with the slide at `index` in it or not (`on`; the other way round when left out). */
+export function toggleChosen(
+  slides: readonly ChoosableSlide[],
+  chosen: SlideSelection,
+  index: number,
+  on?: boolean,
+): ExportSlide[] {
+  const indexes = new Set(chosenIndexes(slides, chosen));
+  if (on ?? !indexes.has(index)) indexes.add(index);
+  else indexes.delete(index);
+  return chosenAt(slides, indexes);
+}
 
 /**
  * The slide numbers `text` names, as a print dialog reads them: numbers and ranges separated by
- * commas, "1-3, 5, 8-" ("8-" runs to the last slide, "-3" from the first). Numbers are the
- * rail's: from 1, counting hidden slides, of a deck with `count` slides. They come back in
- * ascending order, each once; or what is wrong with `text`.
+ * commas or spaces, "1-3, 5, 8-" ("8-" runs to the last slide, "-3" from the first; "1 2" is the
+ * slides 1 and 2, never slide 12). Numbers are the rail's: from 1, counting hidden slides, of a
+ * deck with `count` slides. They come back in ascending order, each once; or what is wrong with
+ * `text`.
  */
 export function parseSlideRange(text: string, count: number): { numbers: number[] } | { problem: string } {
   const parts = text
-    .split(/[,;]/)
-    .map((part) => part.replace(/\s+/g, ""))
+    // The spaces around a dash belong to its range: "1 - 3". Any others separate numbers.
+    .replace(/\s*([-–—])\s*/g, "$1")
+    .split(/[,;\s]+/)
     .filter((part) => part !== "");
   if (parts.length === 0) return { problem: "Enter slide numbers or ranges, such as 1-3, 5." };
   const picked = new Set<number>();
@@ -166,61 +270,49 @@ export function parseSlideRange(text: string, count: number): { numbers: number[
   return { numbers: [...picked].sort((a, b) => a - b) };
 }
 
-/**
- * The slides of the deck (`slides`) that `choice` exports. `current` is the slide on the stage
- * and `selection` the slides picked in the rail (see `railSelection`). Hidden slides among the
- * chosen ones are left out unless `choice.hidden`; a slide chosen by itself (the current one, a
- * selection or a range of one) is exported even when it is hidden, as it was asked for by name.
- */
-export function resolveSlides(
-  slides: Pick<Slide, "id" | "hidden">[],
-  choice: SlideChoice,
-  current: string | null,
-  selection: string[],
-): ResolvedSlides {
-  if (slides.length === 0) return { problem: "The deck has no slides to export." };
-  let chosen: Pick<Slide, "id" | "hidden">[];
-  switch (choice.which) {
-    case "all":
-      chosen = slides;
-      break;
-    case "current":
-      chosen = slides.filter((s) => s.id === current);
-      if (chosen.length === 0) return { problem: "No slide is shown to export." };
-      return { ids: chosen.map((s) => s.id) };
-    case "selection":
-      chosen = slides.filter((s) => selection.includes(s.id));
-      if (chosen.length === 0) return { problem: "No slides are selected in the slide list." };
-      break;
-    case "range": {
-      const range = parseSlideRange(choice.range, slides.length);
-      if ("problem" in range) return range;
-      chosen = slides.filter((_, index) => range.numbers.includes(index + 1));
-      break;
-    }
-  }
-  const [only] = chosen;
-  if (choice.which !== "all" && chosen.length === 1 && only) return { ids: [only.id] };
-  const kept = choice.hidden ? chosen : chosen.filter((s) => !s.hidden);
-  if (kept.length > 0) return { ids: kept.map((s) => s.id) };
+/** Only the slides `text` numbers (see `parseSlideRange`), hidden ones among them too; or what is wrong with it. */
+export function selectRange(
+  slides: readonly ChoosableSlide[],
+  text: string,
+): { chosen: ExportSlide[] } | { problem: string } {
+  const range = parseSlideRange(text, slides.length);
+  if ("problem" in range) return range;
   return {
-    problem:
-      choice.which === "all"
-        ? "Every slide is hidden; include hidden slides, or show one."
-        : "The chosen slides are all hidden; include hidden slides to export them.",
+    chosen: chosenAt(
+      slides,
+      range.numbers.map((n) => n - 1),
+    ),
   };
 }
 
-/**
- * The resolved slides (`ids`) as the backend takes them for `kind`: null when they are what it
- * exports by itself, so that the usual export stays the one it always was. That is every slide
- * that is not hidden; for the HTML file, the whole deck (hidden slides stay in it, and the show
- * skips them).
- */
-export function exportSlides(kind: ExportKind, slides: Pick<Slide, "id" | "hidden">[], ids: string[]): ExportSlides {
-  const usual = (kind === "html" ? slides : slides.filter((s) => !s.hidden)).map((s) => s.id);
-  const same = usual.length === ids.length && usual.every((id) => ids.includes(id));
-  return same ? null : ids;
+/** How many of the deck's slides are chosen: "11 of 12 slides". */
+export function slidesSummary(slides: readonly ChoosableSlide[], chosen: SlideSelection): string {
+  return `${chosenIndexes(slides, chosen).length} of ${plural(slides.length, "slide")}`;
+}
+
+/** What a slide is called beside its number: its id in the deck file; null for a slide that has none. */
+export function slideName(slide: Pick<Slide, "id">): string | null {
+  return isPositional(slide.id) ? null : slide.id;
+}
+
+/** What a screen reader says of a slide to choose: "Slide 3: outro, hidden". Whether it is chosen is its state. */
+export function chooseLabel(index: number, slide: Pick<Slide, "id" | "hidden">): string {
+  const name = slideName(slide);
+  return `Slide ${index + 1}${name ? `: ${name}` : ""}${slide.hidden ? ", hidden" : ""}`;
+}
+
+/** What the selector says is chosen: "11 of 12 slides", or that none is. */
+export function chosenText(slides: readonly ChoosableSlide[], chosen: SlideSelection): string {
+  return chosenIndexes(slides, chosen).length === 0 ? "No slides chosen" : slidesSummary(slides, chosen);
+}
+
+/** Why nothing can be exported as the slides are chosen; null when something can. */
+export function slidesProblem(slides: readonly ChoosableSlide[], chosen: SlideSelection): string | null {
+  if (slides.length === 0) return "The deck has no slides to export.";
+  if (chosenIndexes(slides, chosen).length > 0) return null;
+  return chosen === null
+    ? "Every slide is hidden; choose the slides to export."
+    : "Choose at least one slide to export.";
 }
 
 // The options remembered
@@ -244,28 +336,33 @@ export function imagePixels(canvas: Pixels, scale: number): Pixels {
 }
 
 /**
- * What the export dialog remembers between exports: the format used last, and each format's
- * options. `hidden` is whether hidden slides are exported (see `SlideChoice.hidden`); which
- * slides are exported is asked every time. The video's own options are in ./video.ts, which the
- * timeline and the show's Play read too.
+ * What larger images are good for, where the app runs (`mac`). Only macOS renders a slide at the
+ * size asked for; elsewhere the picture is taken from a window no larger than the screen and
+ * scaled to size, so a larger image has more pixels, not more detail.
+ */
+export function imageSizeHint(mac: boolean): string {
+  return mac
+    ? "Larger images are rendered in more detail, and stay sharp on dense screens and in print."
+    : "Larger images have more pixels, but are scaled up from what the screen can show, so they may not show more detail.";
+}
+
+/**
+ * What the export dialog remembers between exports: the format used last, and the options of the
+ * formats that have some. Which slides are exported is asked every time (see `SlideSelection`).
+ * The video's own options are in ./video.ts, which the timeline and the show's Play read too.
  */
 export interface ExportOptions {
   kind: ExportKind;
-  html: { notes: boolean; hidden: boolean };
-  pdf: { hidden: boolean };
-  pptx: { content: PptxContent; notes: boolean; hidden: boolean };
-  images: { format: ImageFormat; quality: number; scale: ImageScale; hidden: boolean };
-  video: { hidden: boolean };
+  html: { notes: boolean };
+  pptx: { content: PptxContent; notes: boolean };
+  images: { format: ImageFormat; quality: number; scale: ImageScale };
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   kind: "html",
-  // Hidden slides stay in the HTML file, where the show skips them.
-  html: { notes: true, hidden: true },
-  pdf: { hidden: false },
-  pptx: { content: "elements", notes: true, hidden: false },
-  images: { format: "png", quality: 90, scale: 1, hidden: false },
-  video: { hidden: false },
+  html: { notes: true },
+  pptx: { content: "elements", notes: true },
+  images: { format: "png", quality: 90, scale: 1 },
 };
 
 const STORAGE_KEY = "slopslide.export";
@@ -284,6 +381,10 @@ export function saveExportOptions(options: ExportOptions): void {
   }
 }
 
+/**
+ * Reads what was stored. What an older version kept beside these (whether each format took hidden
+ * slides, which the choice of slides now says) is left behind.
+ */
 function readExportOptions(stored: unknown): ExportOptions {
   const d = DEFAULT_EXPORT_OPTIONS;
   if (!stored || typeof stored !== "object") return d;
@@ -293,16 +394,14 @@ function readExportOptions(stored: unknown): ExportOptions {
     return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   };
   const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
-  const [html, pdf, pptx, images, video] = [part("html"), part("pdf"), part("pptx"), part("images"), part("video")];
+  const [html, pptx, images] = [part("html"), part("pptx"), part("images")];
   const quality = Number(images.quality);
   return {
     kind: isExportKind(saved.kind) ? saved.kind : d.kind,
-    html: { notes: flag(html.notes, d.html.notes), hidden: flag(html.hidden, d.html.hidden) },
-    pdf: { hidden: flag(pdf.hidden, d.pdf.hidden) },
+    html: { notes: flag(html.notes, d.html.notes) },
     pptx: {
       content: PPTX_CONTENTS.includes(pptx.content as PptxContent) ? (pptx.content as PptxContent) : d.pptx.content,
       notes: flag(pptx.notes, d.pptx.notes),
-      hidden: flag(pptx.hidden, d.pptx.hidden),
     },
     images: {
       format: IMAGE_FORMATS.includes(images.format as ImageFormat) ? (images.format as ImageFormat) : d.images.format,
@@ -311,9 +410,7 @@ function readExportOptions(stored: unknown): ExportOptions {
           ? Math.round(quality)
           : d.images.quality,
       scale: IMAGE_SCALES.includes(images.scale as ImageScale) ? (images.scale as ImageScale) : d.images.scale,
-      hidden: flag(images.hidden, d.images.hidden),
     },
-    video: { hidden: flag(video.hidden, d.video.hidden) },
   };
 }
 

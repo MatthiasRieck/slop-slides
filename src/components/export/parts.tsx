@@ -1,8 +1,7 @@
 // What the sections of the export dialog are made of: the pane every format's options sit in,
 // with the line under them that says what is exported and the button that exports it, and the
 // rows of options, in the look of the settings.
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { createContext, type ReactNode, type RefObject, useContext, useEffect, useId, useRef } from "react";
+import { createContext, type ReactNode, type RefObject, useContext, useEffect, useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -20,31 +19,22 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 
 import type { Deck } from "../../lib/api";
-import {
-  EXPORT_FILES,
-  type ExportKind,
-  type ExportOptions,
-  type ExportRequest,
-  type SlideChoice,
-  saveDialogOptions,
-} from "../../lib/export";
-import { showError, useApp } from "../../store";
+import type { ExportKind, ExportOptions, ExportPlan } from "../../lib/export";
+import { useApp } from "../../store";
 
-/** Which slides are asked for, apart from what becomes of hidden ones, which each format remembers. */
-export type SlidePick = Pick<SlideChoice, "which" | "range">;
+/** The formats with options the dialog remembers. */
+export type OptionKind = Exclude<keyof ExportOptions, "kind">;
 
-/** What a format's section is given: the deck, the format's remembered options, and the slides asked for. */
-export interface SectionProps<K extends ExportKind> {
+/**
+ * What a format's section is given: the deck and the format's remembered options. Which slides
+ * are exported is the dialog's (see ./SlideSelector.tsx), the same for every format.
+ */
+export interface SectionProps<K extends OptionKind> {
   deck: Deck;
   options: ExportOptions[K];
   /** Changes some of the options, which are remembered at once. */
   onOptions: (patch: Partial<ExportOptions[K]>) => void;
-  pick: SlidePick;
-  onPick: (pick: SlidePick) => void;
 }
-
-/** An export as its section makes it: all but where it goes, which is asked for last. */
-export type ExportPlan = ExportRequest extends infer R ? (R extends ExportRequest ? Omit<R, "dest"> : never) : never;
 
 /**
  * Where the pane shown puts its way to start the export, for the dialog's ⌘↵, which works
@@ -55,12 +45,12 @@ export const ExportStart = createContext<RefObject<(() => void) | null> | null>(
 /**
  * The pane of a format: what it is for, its options (`children`), and under them the line that
  * says what would be exported (`summary`), or what keeps it from being exported (`problem`),
- * beside the button that exports. The button asks where to save (a file; for images, the folder
- * theirs is made in) and then starts the export, which the dialog goes on to show.
+ * beside the button that exports. The button has the store take the deck and the slides chosen as
+ * they are at the press, ask where to save, and export (see `startExport`); the dialog goes on to
+ * show it.
  */
 export function ExportPane(props: {
   kind: ExportKind;
-  deck: Deck;
   description: string;
   summary: string;
   problem: string | null;
@@ -68,24 +58,10 @@ export function ExportPane(props: {
   plan: () => ExportPlan;
   children: ReactNode;
 }) {
-  const { kind, deck, problem } = props;
-  /** The save dialog is open: a second press does not open another. */
-  const asking = useRef(false);
+  const { problem } = props;
+  // While the save dialog is open, a second press does not open another: the store sees to that.
   const start = async () => {
-    if (problem || asking.current) return;
-    asking.current = true;
-    let dest: string | string[] | null;
-    try {
-      const file = saveDialogOptions(kind, deck.title);
-      dest = file ? await save(file) : await open({ directory: true, title: EXPORT_FILES[kind].title });
-    } catch (error) {
-      showError(error);
-      return;
-    } finally {
-      asking.current = false;
-    }
-    if (!dest || Array.isArray(dest)) return;
-    await useApp.getState().runExport({ ...props.plan(), dest } as ExportRequest);
+    if (!problem) await useApp.getState().startExport(props.plan());
   };
   const shared = useContext(ExportStart);
   useEffect(() => {

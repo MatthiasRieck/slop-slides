@@ -91,15 +91,28 @@ where the slides and the presenter view go.
 ### Export and PowerPoint
 
 Export (⌘E) opens a dialog that saves the deck as one self-contained HTML file that plays in
-any browser, a PDF, PNG or JPEG images (one per slide, at up to three times the slide size), a
-PowerPoint file of native, editable shapes and text or with every slide as one picture, or a
-video. Each format has its own options, and all of them ask which slides to export: all, the
-current one, the selected ones or a range such as `1-3, 5, 8-`, with or without hidden slides.
-While an export runs, the dialog shows its progress, the time elapsed and the time left, and
-can be hidden or cancelled. **Import PowerPoint…** turns a `.pptx` into a new deck.
+any browser, a PDF, PNG or JPEG images (one per slide, at up to three times the slide size in
+pixels; rendered in that detail on macOS, scaled up on Windows and Linux), a PowerPoint file of
+native, editable shapes and text or with every slide as one picture, or a video. Each format
+has its own options, and all of them share one choice of slides: **Slides** under the formats
+shows the deck as thumbnails to pick from, with all, none, the current slide, the selected ones
+or a range such as `1-3, 5, 8-` as shortcuts. Every slide that is not hidden is chosen to begin
+with; a hidden slide that is chosen is exported as a showing slide. Comments and review marks
+are never in an exported HTML file. While an export runs, the dialog shows its progress, the
+time elapsed and the time left, and can be hidden or cancelled, which leaves no files behind. **Import PowerPoint…** turns a `.pptx` into a new deck.
+
+![The export dialog showing the deck's twelve slides as thumbnails, nine of them chosen, one of those marked Hidden](docs/media/export-slides.png)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/media/export-options.png" alt="The export dialog on Video: timing, animations, narration, resolution and quality, with Slides under the list of formats"><br><b>Options per format.</b> The formats on the left, the options of the one picked beside them, and under the formats the slides that every format exports.</td>
+<td width="50%"><img src="docs/media/export-progress.png" alt="A video export at 42 percent: the file and the deck, the time elapsed and the time left, with Hide and Cancel export"><br><b>Progress.</b> What the export is doing, how far it is, and how long it still takes. Hide lets it go on in the background.</td>
+</tr>
+</table>
 
 A video export saves an MP4 (AV1; the slide size or 720p to 4K, 24, 30 or 60 fps, in draft,
-standard or high quality). Animations play as they do when presenting, or each slide can be a
+standard or high quality; drawn in that detail on macOS, scaled up from what the screen shows
+on Windows and Linux). Animations play as they do when presenting, or each slide can be a
 still of its final frame. With **Speak narration**, each slide's narration is said over it.
 
 ### Review with marks and comments

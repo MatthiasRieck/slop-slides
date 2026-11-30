@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::assets::{bring_assets, mime_for};
+use crate::assets::bring_assets;
 use crate::comments::{self, Comments};
 use crate::deck_cache::{self, Cached};
 use crate::error::{Error, Result};
@@ -914,45 +914,18 @@ fn same_text(a: &str, b: &str) -> bool {
     a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 }
 
-/// Writes a standalone copy of the deck with attached assets embedded as data URIs. With
-/// `slides`, only the slides it names are in the copy, hidden ones as hidden as they are, and
-/// naming none the deck has is an error; without, the whole deck is. Without `notes`, the
-/// slides lose their speaker notes and narration scripts.
-pub fn export(file: &Path, dest: &Path, slides: Option<&[String]>, notes: bool) -> Result<()> {
+/// Writes a standalone copy of the whole deck to `dest`, as it is, with attached assets
+/// embedded as data URIs and the player runtime current. An export of some of the slides, or
+/// without the notes, is made from an export's snapshot (see [`crate::export_snapshot`]), as
+/// this one is.
+pub fn export(file: &Path, dest: &Path) -> Result<()> {
+    use crate::export_snapshot::{Pick, Snapshot};
     let part = crate::export_job::PartFile::new(dest);
-    fs::write(part.path(), standalone(file, slides, notes)?)?;
+    fs::write(
+        part.path(),
+        Snapshot::take(file, Pick::Whole)?.standalone(true),
+    )?;
     part.commit()
-}
-
-/// The deck `file` as one file that stands on its own (see [`export`]).
-pub fn standalone(file: &Path, slides: Option<&[String]>, notes: bool) -> Result<String> {
-    let source = standalone_source(&read_html(file)?, &load(file)?, slides, notes)?;
-    let source = html::ensure_runtime(&source);
-    Ok(html::inline_assets(&source, |rel| {
-        let path = resolve_in_deck(folder(file), rel).ok()?;
-        Some((mime_for(rel).to_string(), fs::read(path).ok()?))
-    }))
-}
-
-/// The deck's `source` as a standalone copy starts from: with only the slides `slides` names,
-/// and without the notes unless `notes` (see [`export`]).
-fn standalone_source(
-    source: &str,
-    deck: &Deck,
-    slides: Option<&[String]>,
-    notes: bool,
-) -> Result<String> {
-    let mut out = match slides {
-        Some(_) => {
-            let selection = crate::export_job::Selection::of(deck, slides)?;
-            html::keep_slides(source, &selection.indexes)
-        }
-        None => source.to_string(),
-    };
-    if !notes {
-        out = html::without_notes(&out);
-    }
-    Ok(out)
 }
 
 /// Lints the deck file; asset references are checked against the files next to it, and during
@@ -2055,7 +2028,7 @@ mod tests {
         fs::create_dir_all(deck.0.join("assets")).unwrap();
         fs::write(deck.0.join("assets/dot.png"), [0x89, b'P', b'N', b'G']).unwrap();
         let dest = deck.0.join("motion.html");
-        export(&deck.file(), &dest, None, true).unwrap();
+        export(&deck.file(), &dest).unwrap();
         let out = fs::read_to_string(dest).unwrap();
         assert_eq!(out.matches(r#"data-morph="hero""#).count(), 2);
         assert_eq!(out.matches("src=\"data:image/png;base64,").count(), 2);
@@ -2072,7 +2045,7 @@ mod tests {
         fs::create_dir_all(deck.0.join("assets")).unwrap();
         fs::write(deck.0.join("assets/dot.png"), [0x89, b'P', b'N', b'G']).unwrap();
         let dest = deck.0.join("out.html");
-        export(&deck.file(), &dest, None, true).unwrap();
+        export(&deck.file(), &dest).unwrap();
         let out = fs::read_to_string(&dest).unwrap();
         assert!(
             out.contains("src=\"data:image/png;base64,iVBORw==\""),
@@ -2170,70 +2143,31 @@ mod tests {
     }
 
     #[test]
-    fn export_of_some_slides_holds_only_those_as_they_are() {
-        let deck = TempDeck::new(crate::export_job::tests::DECK);
-        let dest = deck.0.join("some.html");
-        let picked = ["d".to_string(), "b".to_string(), "gone".to_string()];
-        export(&deck.file(), &dest, Some(&picked), true).unwrap();
-        let out = fs::read_to_string(&dest).unwrap();
-        let slides = html::find_slides(&out);
-        let ids: Vec<&str> = slides.iter().filter_map(|s| s.id.as_deref()).collect();
-        assert_eq!(ids, ["b", "d"]);
-        assert!(
-            slides.iter().all(|s| s.hidden.is_some()),
-            "hidden slides stay hidden"
-        );
-        let sections: Vec<String> = html::find_sections(&out)
-            .into_iter()
-            .map(|s| s.title)
-            .collect();
-        assert_eq!(sections, ["Intro", "End"], "a section left empty goes");
-        assert!(out.contains("<aside class=\"narration\">Spoken</aside>"));
-        assert!(out.contains("slopslide:runtime-js"));
-
+    fn export_holds_the_whole_deck_as_it_is() {
+        let deck = TempDeck::new(crate::export_snapshot::tests::DECK);
         let whole = deck.0.join("whole.html");
-        export(&deck.file(), &whole, None, true).unwrap();
+        export(&deck.file(), &whole).unwrap();
         let out = fs::read_to_string(&whole).unwrap();
-        assert_eq!(html::find_slides(&out).len(), 4, "hidden slides too");
-        assert_eq!(html::find_sections(&out).len(), 3);
-    }
-
-    #[test]
-    fn export_without_notes_strips_notes_and_narration() {
-        let deck = TempDeck::new(crate::export_job::tests::DECK);
-        let dest = deck.0.join("bare.html");
-        export(&deck.file(), &dest, None, false).unwrap();
-        let out = fs::read_to_string(&dest).unwrap();
-        assert!(
-            !out.contains("Say hello") && !out.contains("Spoken"),
-            "{out}"
+        let slides = html::find_slides(&out);
+        assert_eq!(slides.len(), 4, "hidden slides too");
+        assert_eq!(
+            slides.iter().filter(|s| s.hidden.is_some()).count(),
+            2,
+            "as hidden as they are"
         );
-        assert!(!out.contains("<aside"));
-        assert_eq!(html::find_slides(&out).len(), 4);
-
-        let picked = ["a".to_string()];
-        export(&deck.file(), &dest, Some(&picked), false).unwrap();
-        let out = fs::read_to_string(&dest).unwrap();
-        assert_eq!(html::find_slides(&out).len(), 1);
-        assert!(out.contains("<section class=\"slide\" id=\"a\">A</section>"));
-    }
-
-    #[test]
-    fn export_of_no_slides_fails_and_writes_nothing() {
-        let deck = TempDeck::new(crate::export_job::tests::DECK);
-        let dest = deck.0.join("none.html");
-        for picked in [vec![], vec!["gone".to_string()]] {
-            let err = export(&deck.file(), &dest, Some(&picked), true).unwrap_err();
-            assert_eq!(err.to_string(), "no slides to export");
-            assert!(!dest.exists());
-        }
+        assert_eq!(html::find_sections(&out).len(), 3);
+        assert!(out.contains("<aside class=\"narration\">Spoken</aside>"));
+        assert_eq!(
+            out,
+            html::ensure_runtime(crate::export_snapshot::tests::DECK)
+        );
     }
 
     #[test]
     fn export_keeps_section_markers_for_the_player_to_hide() {
         let deck = TempDeck::new(SECTIONED);
         let dest = deck.0.join("out.html");
-        export(&deck.file(), &dest, None, true).unwrap();
+        export(&deck.file(), &dest).unwrap();
         let exported = fs::read_to_string(dest).unwrap();
         assert!(exported.contains("data-title=\"Part two\""));
         assert!(exported.contains(".deck > .deck-section"));

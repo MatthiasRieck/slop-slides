@@ -1,8 +1,9 @@
 import { ItemSeparator } from "@/components/ui/item";
 
 import type { PptxContent } from "../../lib/api";
+import { plural } from "../../lib/utils";
 import { type Choice, ChoiceItem, ExportPane, type SectionProps, SwitchItem } from "./parts";
-import { SlidesBlock, useChosenSlides } from "./SlidesBlock";
+import { useChosenSlides } from "./SlideSelector";
 
 /** What a PowerPoint slide can be made of, and what each means for the file. */
 const CONTENTS: Choice<PptxContent>[] = [
@@ -15,21 +16,20 @@ const CONTENTS: Choice<PptxContent>[] = [
 ];
 
 /**
- * Exporting a PowerPoint file: whether its slides are editable elements or one picture each,
- * which slides it holds, and whether the speaker notes go with them.
+ * Exporting a PowerPoint file of the slides chosen: whether they are editable elements or one
+ * picture each, and whether the speaker notes go with them.
  */
-export function PptxSection({ deck, options, onOptions, pick, onPick }: SectionProps<"pptx">) {
-  const chosen = useChosenSlides(deck, "pptx", pick, options.hidden);
+export function PptxSection({ deck, options, onOptions }: SectionProps<"pptx">) {
+  const chosen = useChosenSlides(deck);
   return (
     <ExportPane
       kind="pptx"
-      deck={deck}
       description="A PowerPoint file, to go on working in PowerPoint, Keynote or Google Slides."
       problem={chosen.problem}
-      summary={`${chosen.summary} · ${options.content === "elements" ? "editable" : "as pictures"}${options.notes ? ", with notes" : ""}`}
+      summary={`${plural(chosen.slides.length, "slide")} · ${options.content === "elements" ? "editable" : "as pictures"}${options.notes ? ", with notes" : ""}`}
       plan={() => ({
         kind: "pptx",
-        options: { slides: chosen.exported, content: options.content, notes: options.notes },
+        options: { content: options.content, notes: options.notes },
       })}
     >
       <ChoiceItem
@@ -38,16 +38,6 @@ export function PptxSection({ deck, options, onOptions, pick, onPick }: SectionP
         value={options.content}
         choices={CONTENTS}
         onChange={(content) => onOptions({ content })}
-      />
-      <ItemSeparator className="my-0" />
-      <SlidesBlock
-        deck={deck}
-        kind="pptx"
-        pick={pick}
-        onPick={onPick}
-        hidden={options.hidden}
-        onHidden={(hidden) => onOptions({ hidden })}
-        problem={chosen.problem}
       />
       <ItemSeparator className="my-0" />
       <SwitchItem

@@ -18,6 +18,7 @@ interface Helper {
 type Item = Record<string, unknown> & { kind: string };
 interface Slide {
   id: string;
+  place: number | null;
   background: Record<string, unknown>;
   items: Item[];
 }
@@ -154,6 +155,19 @@ describe("PowerPoint helper", () => {
       `<section class="slide" id="a"></section><section class="slide" id="b" data-hidden></section>`,
     ).scan();
     expect(scene.slides.map((s) => s.id)).toEqual(["a"]);
+  });
+
+  it("says each slide's place in the deck as the app wrote it, for its notes to find it", async () => {
+    // The app wrote the places (see html::with_places): the hidden slide has one too, and the
+    // element the app does not count as a slide has none.
+    const scene = await helper(
+      `<div class="slide" id="x"></div><section class="slide" id="a" data-slopslide-place="0"></section><section class="slide" id="a" data-slopslide-place="1" data-hidden></section><section class="slide" data-slopslide-place="2"></section>`,
+    ).scan();
+    expect(scene.slides.map((s) => [s.id, s.place])).toEqual([
+      ["x", null],
+      ["a", 0],
+      ["", 2],
+    ]);
   });
 
   it("reads a box's transparency, border, radius and shadow as native effects", async () => {

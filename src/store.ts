@@ -8,7 +8,7 @@ import { createComposerSlice } from "./store/composer";
 import { createEditingSlice } from "./store/editing";
 import { reportingErrorsIn, showErrorIn, showInfoIn, showSuccessIn } from "./store/errors";
 import { initEventBridge as bridgeEvents } from "./store/events";
-import { createExportSlice, revealSavedIn, showSavedIn } from "./store/export";
+import { createExportSlice, revealSavedIn } from "./store/export";
 import { createHistorySlice, undoNewest } from "./store/history";
 import { createLintSlice } from "./store/lint";
 import { createModelsSlice } from "./store/models";
@@ -28,7 +28,7 @@ export { COMPACT_COMMAND } from "./store/chat";
 export { type DeckMode, deckMode, editedSlidesOf, editingSlide } from "./store/editing";
 export { editsSaved } from "./store/editQueue";
 export { lastError, toastTexts } from "./store/errors";
-export type { ExportResult, ExportRun } from "./store/export";
+export type { ExportAsking, ExportDeck, ExportResult, ExportRun } from "./store/export";
 export { lintKey } from "./store/lint";
 export type {
   AssistantMessage,
@@ -135,12 +135,6 @@ export const openExport = (kind?: ExportKind) => useApp.getState().openExport(ki
  * as that, never as a failure to save: the file is there.
  */
 export const revealSaved = (path: string) => revealSavedIn(useApp, path);
-
-/**
- * Says that an export is saved at `path` (as `text`, or "Saved deck.pdf"), with a button that
- * shows it in its folder: the file manager opens when asked for, not by itself.
- */
-export const showSaved = (path: string, text?: string) => showSavedIn(useApp, path, text);
 
 /** Runs `action`, showing what goes wrong in the app's toasts; undefined when it failed. */
 export const reportingErrors = <T>(action: () => Promise<T>, prefix = "") => reportingErrorsIn(useApp, action, prefix);

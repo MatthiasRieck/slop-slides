@@ -22,11 +22,12 @@ function useNow(): number {
 }
 
 /**
- * An export under way, in place of the options: the file it writes, what it is doing, how far
+ * An export under way, in place of the options: the deck exported (as it was called when Export…
+ * was pressed, whatever is open now) and the file it writes, what it is doing, how far
  * along that step is (a bar and its percentage; a step of unknown length has neither, and the
  * bar keeps moving), how long it has run and how long it still takes, told every second. Cancel
- * stops it, leaving no file; Hide closes the dialog, the export going on with the Export button
- * showing how far it is.
+ * stops it, leaving nothing behind (no partial file, none of the images it had saved); Hide
+ * closes the dialog, the export going on with the Export button showing how far it is.
  */
 export function ExportProgressView({ run }: { run: ExportRun }) {
   const now = useNow();
@@ -49,6 +50,9 @@ export function ExportProgressView({ run }: { run: ExportRun }) {
           <ProgressLabel className="min-w-0 basis-full truncate" title={run.dest}>
             {name}
           </ProgressLabel>
+          <span data-testid="export-deck" title={run.deck.id} className="-mt-1 min-w-0 basis-full truncate text-xs">
+            {run.deck.title}
+          </span>
           <span data-testid="export-phase" className="min-w-0 flex-1 self-end pb-1 text-xs text-muted-foreground">
             {phaseLabel}
           </span>
@@ -97,8 +101,9 @@ export function ExportProgressView({ run }: { run: ExportRun }) {
 }
 
 /**
- * How the export ended, in place of the options: saved (what, where, and how long it took), with
- * a way to the file and one back to the options for another export; or what went wrong.
+ * How the export ended, in place of the options: saved (which deck, what, where, and how long it
+ * took), with a way to the file and one back to the options for another export; or what went
+ * wrong, and with which deck.
  */
 export function ExportResultView({ result }: { result: ExportResult }) {
   const app = useApp.getState();
@@ -107,7 +112,7 @@ export function ExportResultView({ result }: { result: ExportResult }) {
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-10 py-5 text-center">
           <CircleAlert aria-hidden="true" className="size-10 text-destructive" />
-          <div className="text-sm font-medium">The export failed</div>
+          <div className="text-sm font-medium">The export of {result.deck.title} failed</div>
           <p role="alert" className="selectable max-w-full text-xs break-words text-muted-foreground">
             {result.error}
           </p>
@@ -128,7 +133,9 @@ export function ExportResultView({ result }: { result: ExportResult }) {
           {savedText(result.dest, result.images)}
         </div>
         <p className="max-w-full text-xs text-muted-foreground">
-          <span className="tabular-nums">Took {formatElapsed(result.tookMs)}</span>
+          <span className="tabular-nums">
+            {result.deck.title} · took {formatElapsed(result.tookMs)}
+          </span>
           <span title={result.dest} className="selectable mt-1 block truncate font-mono text-2xs">
             {result.dest}
           </span>

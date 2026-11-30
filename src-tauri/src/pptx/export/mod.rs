@@ -11,8 +11,8 @@
 //! Asked for [`Slides::Pictures`], every slide is one picture instead (see [`pictures`]):
 //! faithful everywhere, and not editable.
 //!
-//! An export holds the slides its [`Options`] name, with or without their speaker notes, and
-//! only the sections that have one of those slides.
+//! An export holds the slides of its snapshot (see [`crate::export_snapshot`]), with or without
+//! their speaker notes, and only the sections that have one of those slides.
 
 mod pictures;
 mod scene;
@@ -26,10 +26,11 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::capture::{self, Image};
+use crate::deck;
 use crate::error::{Error, Result};
-use crate::export_job::{self, Job, Phase, Selection};
+use crate::export_job::{self, Job, Phase};
+use crate::export_snapshot::Snapshot;
 use crate::export_window::{self, Helper, Page};
-use crate::{deck, html};
 pub(super) use scene::*;
 pub(super) use write::package;
 
@@ -75,58 +76,44 @@ impl Slides {
     }
 }
 
-/// What a PowerPoint export holds.
+/// What a PowerPoint export holds of its slides.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Options<'a> {
+pub struct Options {
     /// What its slides are made of.
     pub content: Slides,
-    /// The slides it holds (see [`Selection::of`]).
-    pub slides: Option<&'a [String]>,
     /// Whether each slide comes with its speaker notes.
     pub notes: bool,
 }
 
-impl Options<'_> {
-    /// Every shown slide with its notes, made of `content`: what the export has always been.
-    pub fn of(content: Slides) -> Options<'static> {
+impl Options {
+    /// Slides made of `content` with their notes: what the export has always been.
+    pub fn of(content: Slides) -> Options {
         Options {
             content,
-            slides: None,
             notes: true,
         }
     }
 }
 
-/// Exports the deck `file` (in the open workspace) to `dest` as a PowerPoint file, as `options`
-/// say, telling `job` how far it is. A failed or cancelled export leaves no file behind, and a
-/// file at `dest` as it was.
+/// Exports the slides of `snapshot` (the deck as the export holds it, see
+/// [`crate::export_snapshot`]) to `dest` as a PowerPoint file, as `options` say, telling `job`
+/// how far it is. The page that is read, the notes and the sections all come from the one
+/// snapshot. A failed or cancelled export leaves no file behind, and a file at `dest` as it
+/// was.
 pub async fn export(
     app: &AppHandle,
-    file: &Path,
+    snapshot: &Snapshot,
     dest: &Path,
-    options: Options<'_>,
+    options: Options,
     job: &Job<'_>,
 ) -> Result<()> {
-    let loaded = deck::load(file)?;
-    let selection = Selection::of(&loaded, options.slides)?;
-    let canvas = html::slide_size(&deck::read_html(file)?).pixels();
     job.check()?;
     let (scene, shots) = match options.content {
-        Slides::Elements => read_elements(app, file, canvas, &selection, job).await?,
-        Slides::Pictures => pictures::read(app, file, &selection.ids, canvas, job).await?,
+        Slides::Elements => read_elements(app, snapshot, job).await?,
+        Slides::Pictures => pictures::read(app, snapshot, job).await?,
     };
-    let notes = match options.notes {
-        true => deck_notes(&loaded, &selection),
-        false => HashMap::new(),
-    };
-    let sections = deck_sections(&loaded, &selection);
-    let meta = Meta {
-        title: loaded.title.clone(),
-        canvas,
-        notes,
-        sections,
-    };
-    let folder = deck::folder(file).to_path_buf();
+    let meta = meta(snapshot, options, &scene);
+    let folder = deck::folder(snapshot.file()).to_path_buf();
     export_job::write_file(dest, job, move || {
         package(&scene, &meta, &shots, |src| {
             let path = deck::resolve_in_deck(&folder, src).ok()?;
@@ -136,23 +123,61 @@ pub async fn export(
     .await
 }
 
-/// The scene of the slides of `selection` as native elements, read by the page's helper, with
-/// the pictures of what cannot be one.
+/// What the file says besides its slides: the deck's title and canvas, and the notes and
+/// sections of the snapshot's slides. Each goes to the slide of `scene` that is at its place in
+/// the deck, which the export's page has every slide say (see
+/// [`crate::html::with_places`]), so a note is never another slide's, also where the webview
+/// shows other slides than the app counts (an element that is no `<section>` with the slide
+/// class, say): such a slide has no notes, and the others keep theirs.
+fn meta(snapshot: &Snapshot, options: Options, scene: &Scene) -> Meta {
+    // Where in the scene the export's slide `nth` is.
+    let read = |nth: usize| {
+        let place = snapshot.indexes().get(nth)?;
+        scene.slides.iter().position(|s| s.place == Some(*place))
+    };
+    let notes = match options.notes {
+        true => snapshot
+            .notes()
+            .into_iter()
+            .filter_map(|(nth, text)| Some((read(nth)?, text)))
+            .collect(),
+        false => HashMap::new(),
+    };
+    // A section starts at the first of its slides that was read.
+    let all = snapshot.sections();
+    let sections = all
+        .iter()
+        .enumerate()
+        .filter_map(|(n, (title, first))| {
+            let end = all.get(n + 1).map_or(snapshot.len(), |next| next.1);
+            let at = (*first..end).find_map(read)?;
+            Some((title.clone(), at))
+        })
+        .collect();
+    Meta {
+        title: snapshot.deck().title.clone(),
+        canvas: snapshot.canvas(),
+        notes,
+        sections,
+    }
+}
+
+/// The scene of the slides of `snapshot` as native elements, read by the page's helper from
+/// the snapshot's page, which shows exactly those slides, with the pictures of what cannot be
+/// an element.
 async fn read_elements(
     app: &AppHandle,
-    file: &Path,
-    canvas: (u32, u32),
-    selection: &Selection,
+    snapshot: &Snapshot,
     job: &Job<'_>,
 ) -> Result<(Scene, HashMap<usize, Vec<u8>>)> {
+    let served = snapshot.serve();
     let (window, signals) = export_window::open(
         app,
-        file,
-        canvas,
+        &served.url("static&print"),
+        snapshot.canvas(),
         Page {
             label: "pptx-export",
             title: "PowerPoint export",
-            query: selection.query("static&print"),
             script: PPTX_JS,
             signal: SIGNAL_PATH,
             purpose: "export",
@@ -168,42 +193,6 @@ async fn read_elements(
     let read = read_scene(&mut helper, job).await;
     let _ = window.destroy();
     read
-}
-
-/// The notes of each slide of `selection`; narration stands in for them where there are none,
-/// as the words go on being said.
-fn deck_notes(loaded: &deck::Deck, selection: &Selection) -> HashMap<String, String> {
-    loaded
-        .slides
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| selection.has(*index))
-        .filter_map(|(_, s)| {
-            let text = if s.notes.is_empty() {
-                &s.narration
-            } else {
-                &s.notes
-            };
-            (!text.is_empty()).then(|| (s.id.clone(), text.clone()))
-        })
-        .collect()
-}
-
-/// Sections with the first slide of `selection` in each; one with none of them is left out.
-fn deck_sections(loaded: &deck::Deck, selection: &Selection) -> Vec<(String, String)> {
-    loaded
-        .sections
-        .iter()
-        .enumerate()
-        .filter_map(|(i, section)| {
-            let end = loaded
-                .sections
-                .get(i + 1)
-                .map_or(loaded.slides.len(), |next| next.before);
-            let first = (section.before..end).find(|index| selection.has(*index))?;
-            Some((section.title.clone(), loaded.slides.get(first)?.id.clone()))
-        })
-        .collect()
 }
 
 /// Reads the scene from the page and captures its pictures.
@@ -327,51 +316,80 @@ pub(super) fn matte(white: &Image, black: &Image) -> Result<Image> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::export_job::tests::deck;
-
-    fn ids(names: &[&str]) -> Vec<String> {
-        names.iter().map(|n| n.to_string()).collect()
-    }
 
     #[test]
-    fn an_export_is_every_shown_slide_with_notes_unless_asked() {
+    fn an_export_has_its_notes_unless_asked() {
         let options = Options::of(Slides::Pictures);
         assert_eq!(options.content, Slides::Pictures);
-        assert_eq!(options.slides, None);
         assert!(options.notes);
+        assert_eq!(Options::of(Slides::default()).content, Slides::Elements);
+    }
+
+    /// A scene of slides at these places of the deck; None for one the app does not count.
+    fn scene_of(places: &[Option<usize>]) -> Scene {
+        Scene {
+            slides: places
+                .iter()
+                .map(|place| SceneSlide {
+                    place: *place,
+                    ..SceneSlide::default()
+                })
+                .collect(),
+            shots: Vec::new(),
+        }
     }
 
     #[test]
-    fn notes_come_for_the_exported_slides_only() {
-        let (_dir, loaded) = deck();
-        let shown = Selection::of(&loaded, None).unwrap();
+    fn notes_and_sections_are_only_paired_with_the_slides_they_are_of() {
+        use crate::export_snapshot::tests::{snapshot, DECK};
+        use crate::export_snapshot::Pick;
+        // The slides a (with notes, in Intro) and the third (in Middle) show.
+        let shown = snapshot(DECK, Pick::Shown);
+        assert_eq!(shown.indexes(), [0, 2]);
+        let with_notes = Options::of(Slides::Elements);
+        let read = meta(&shown, with_notes, &scene_of(&[Some(0), Some(2)]));
+        assert_eq!(read.title, "Talk");
+        assert_eq!(read.canvas, shown.canvas());
+        assert_eq!(read.notes, shown.notes());
+        assert_eq!(read.sections, shown.sections());
+        assert!(!read.notes.is_empty() && !read.sections.is_empty());
+        let without = Options {
+            notes: false,
+            ..with_notes
+        };
+        assert!(meta(&shown, without, &scene_of(&[Some(0), Some(2)]))
+            .notes
+            .is_empty());
+
+        // The page shows a slide more than the app counts, before the others: each note and
+        // section still goes to its own slide, and the extra one has none.
+        let extra = meta(&shown, with_notes, &scene_of(&[None, Some(0), Some(2)]));
+        assert_eq!(extra.notes, HashMap::from([(1, "Say hello".to_string())]));
         assert_eq!(
-            deck_notes(&loaded, &shown),
-            HashMap::from([("a".to_string(), "Say hello".to_string())])
+            extra.sections,
+            [("Intro".to_string(), 1), ("Middle".to_string(), 2)]
         );
-        // A hidden slide that is asked for brings its narration, as it has no notes.
-        let picked = Selection::of(&loaded, Some(&ids(&["b"]))).unwrap();
-        assert_eq!(
-            deck_notes(&loaded, &picked),
-            HashMap::from([("b".to_string(), "Spoken".to_string())])
-        );
+        // A slide the page does not show takes its notes with it, and a section none of whose
+        // slides is read is not in the file.
+        let fewer = meta(&shown, with_notes, &scene_of(&[Some(2)]));
+        assert!(fewer.notes.is_empty());
+        assert_eq!(fewer.sections, [("Middle".to_string(), 0)]);
+        // A page whose slides say no place pairs nothing.
+        let unplaced = meta(&shown, with_notes, &scene_of(&[None, None]));
+        assert!(unplaced.notes.is_empty() && unplaced.sections.is_empty());
+        assert_eq!(unplaced.title, "Talk");
     }
 
     #[test]
-    fn sections_start_at_their_first_exported_slide() {
-        let (_dir, loaded) = deck();
-        let unnamed = loaded.slides[2].id.clone();
-        let section = |title: &str, id: &str| (title.to_string(), id.to_string());
-        let shown = Selection::of(&loaded, None).unwrap();
-        assert_eq!(
-            deck_sections(&loaded, &shown),
-            [section("Intro", "a"), section("Middle", &unnamed)],
-            "one with only hidden slides is left out"
-        );
-        let picked = Selection::of(&loaded, Some(&ids(&["b", "d"]))).unwrap();
-        assert_eq!(
-            deck_sections(&loaded, &picked),
-            [section("Intro", "b"), section("End", "d")]
-        );
+    fn the_helper_reads_the_slides_the_page_shows() {
+        // The snapshot's page shows exactly the export's slides (see export_snapshot.rs), and
+        // the helper goes through those, by their place.
+        assert!(PPTX_JS.contains(".deck > .slide:not([data-hidden])"));
+        // Each slide it reads says which slide of the deck it is.
+        assert!(PPTX_JS.contains(&format!(
+            "slide.getAttribute(\"{}\")",
+            crate::html::PLACE_ATTR
+        )));
+        assert!(PPTX_JS.contains(&format!("location.origin + \"{SIGNAL_PATH}?\"")));
     }
 }

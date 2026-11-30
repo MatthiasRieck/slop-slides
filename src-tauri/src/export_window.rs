@@ -1,11 +1,11 @@
 //! The hidden windows the exports and slide renders drive (pdf.rs, video.rs, render.rs,
-//! pptx/export.rs): each loads the deck in a state of the runtime's (see protocol.rs), runs a
+//! pptx/export.rs): each loads the deck in a state of the runtime's (see protocol.rs; an
+//! export loads the snapshot it works from, see export_snapshot.rs), runs a
 //! helper script of its own in the page, and hears the helper's answers as navigations to its
 //! signal path, which are caught, never made. Slides are captured from the window as the
 //! platform allows.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::Duration;
 
 use tauri::webview::PageLoadEvent;
@@ -14,9 +14,9 @@ use tokio::sync::mpsc;
 
 use crate::capture::{Rect, Size};
 use crate::error::{Error, Result};
-use crate::protocol;
 
-/// Longest wait for the deck to load, or for a step of the helper.
+/// Longest wait for the deck to load, for a step of the helper, or for a capture: a page or a
+/// webview that is stuck ends its export with an error, and never holds it up for good.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 /// Where a Linux export window goes: far off every screen.
 const OFFSCREEN: f64 = -32_000.0;
@@ -26,9 +26,6 @@ pub(crate) struct Page {
     /// The start of the window's label, which a unique suffix follows.
     pub label: &'static str,
     pub title: &'static str,
-    /// The deck's state, as protocol.rs takes it: `print` or `static&print`, with `only=` for
-    /// an export of some of the slides (see [`crate::export_job::Selection::query`]).
-    pub query: String,
     /// The page's helper, run once the page has loaded; it starts by reporting when it is
     /// ready.
     pub script: &'static str,
@@ -41,20 +38,19 @@ pub(crate) struct Page {
     pub out_of_sight: bool,
 }
 
-/// A hidden window showing the deck `file` (in the open workspace), its slides `canvas` pixels,
-/// as `page` says, with the helper's answers coming in on the returned channel.
+/// A hidden window showing the deck at `url` (a `slop://` address of protocol.rs: the deck
+/// file in a state of the runtime's, or the snapshot an export works from), its slides `canvas`
+/// pixels, as `page` says, with the helper's answers coming in on the returned channel.
 pub(crate) fn open(
     app: &AppHandle,
-    file: &Path,
+    url: &str,
     canvas: (u32, u32),
     page: Page,
 ) -> Result<(WebviewWindow, mpsc::UnboundedReceiver<Url>)> {
     let cannot_open = |e: &dyn std::fmt::Display| {
         Error::msg(format!("cannot open the deck for {}: {e}", page.purpose))
     };
-    let url = protocol::file_url(file, &page.query)
-        .parse()
-        .map_err(|e| cannot_open(&e))?;
+    let url = url.parse().map_err(|e| cannot_open(&e))?;
     let (window_width, window_height) = window_size(canvas, screen_area(app));
     let (signal_tx, signals) = mpsc::unbounded_channel::<Url>();
     let label = format!("{}-{}", page.label, uuid::Uuid::new_v4().simple());
@@ -232,7 +228,8 @@ pub(crate) fn js_string(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
 }
 
-/// A PNG of `rect` of the window, `width` pixels wide.
+/// A PNG of `rect` of the window, `width` pixels wide. A webview that never answers fails the
+/// capture after [`TIMEOUT`].
 pub(crate) async fn capture(
     window: &WebviewWindow,
     rect: Rect,
@@ -240,9 +237,20 @@ pub(crate) async fn capture(
     width: u32,
 ) -> Result<Vec<u8>> {
     #[cfg(target_os = "macos")]
-    return crate::capture::render_region(window.as_ref(), rect, viewport, width).await;
+    let captured = crate::capture::render_region(window.as_ref(), rect, viewport, width);
     #[cfg(not(target_os = "macos"))]
-    return crate::capture::snapshot(window.as_ref(), rect, viewport, width).await;
+    let captured = crate::capture::snapshot(window.as_ref(), rect, viewport, width);
+    within(TIMEOUT, captured).await
+}
+
+/// What `capture` gives, or an error once it has taken longer than `limit`.
+async fn within<T>(
+    limit: Duration,
+    capture: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::time::timeout(limit, capture)
+        .await
+        .unwrap_or_else(|_| Err(Error::msg("capturing the slide took too long")))
 }
 
 #[cfg(test)]
@@ -349,6 +357,26 @@ mod tests {
         assert!(geometry(&answer("shown=0")).is_err());
         assert!(geometry(&answer("shown=0&rect=1,2,3&view=4,5")).is_err());
         assert!(geometry(&answer("shown=0&rect=1,2,x,4&view=4,5")).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_capture_that_never_answers_fails_in_time() {
+        let stuck = within(
+            Duration::from_millis(20),
+            std::future::pending::<Result<Vec<u8>>>(),
+        )
+        .await;
+        assert_eq!(
+            stuck.unwrap_err().to_string(),
+            "capturing the slide took too long"
+        );
+        let done = within(Duration::from_secs(5), async { Ok(7) }).await;
+        assert_eq!(done.unwrap(), 7);
+        let failed = within(Duration::from_secs(5), async {
+            Err::<(), _>(Error::msg("no webview"))
+        })
+        .await;
+        assert_eq!(failed.unwrap_err().to_string(), "no webview");
     }
 
     #[test]

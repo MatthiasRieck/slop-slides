@@ -12,9 +12,15 @@ import { invoke, listen, open as openDialog, revealItemInDir, save } from "../..
 import { isOff, tooltipOf } from "../../test/ui";
 import { DeckActions } from "../DeckActions";
 import { ExportDialog } from "./ExportDialog";
+import { PICKER_COLUMNS } from "./SlidePicker";
 
 const DECK = deckFor(DECK_HTML);
 const ID = "/decks/talk/deck.html";
+const TALK = { id: ID, title: "Talk" };
+/** The deck's slides as an export is given them. */
+const SLIDES = DECK.slides.map((s, index) => ({ id: s.id, index, hash: s.hash }));
+/** What every export command is given first: its run and its deck. */
+const OF = { run: expect.any(String), id: ID };
 const unlisten = vi.fn();
 
 /** The deck with the slides at `hidden` (counted from 0) hidden. */
@@ -41,6 +47,8 @@ beforeEach(() => {
     presenting: false,
     toasts: [],
     exportDialog: null,
+    exportChosen: null,
+    exportAsking: null,
     exportRun: null,
     exportResult: null,
   });
@@ -54,10 +62,40 @@ const selected = () => screen.getAllByRole("tab").filter((t) => t.getAttribute("
 /** The name over the pane shown. */
 const shown = () => screen.getByRole("heading", { level: 3 }).textContent;
 const radio = (name: string | RegExp) => screen.getByRole("radio", { name });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+/** How many slides the selector under the formats says are chosen. */
+const chosen = () => screen.getByTestId("export-slides").textContent;
 const toggle = (name: string) => screen.getByRole("switch", { name });
 const isOn = (name: string) => toggle(name).getAttribute("aria-checked") === "true";
 const list = (name: string) => screen.getByRole("combobox", { name }) as HTMLSelectElement;
 const range = () => screen.getByRole("textbox", { name: "Slide numbers" }) as HTMLInputElement;
+/** The selector under the formats, which shows and hides the slides to choose from. */
+const selector = () => screen.getByRole("button", { name: /^Slides/ }) as HTMLButtonElement;
+/** Whether the slides to choose from are shown. */
+const picking = () => screen.queryByRole("group", { name: "Slides to export" }) !== null;
+/** Shows the slides to choose from. */
+const pick = () => {
+  if (!picking()) fireEvent.click(selector());
+};
+/** Puts them away again, for the format's options. */
+const done = () => fireEvent.click(button("Done"));
+/** The thumbnails to choose from, in the deck's order; the one of slide `n` (counted from 1). */
+const thumbs = () => within(screen.getByRole("group", { name: "Slides to export" })).getAllByRole("button");
+const thumb = (n: number) => thumbs()[n - 1] as HTMLButtonElement;
+/** The numbers of the slides whose thumbnails are pressed. */
+const pressed = () => thumbs().flatMap((t, i) => (t.getAttribute("aria-pressed") === "true" ? [i + 1] : []));
+/** Chooses by one of the quick ways over the thumbnails, and goes back to the options. */
+const quick = (name: string | RegExp) => {
+  pick();
+  fireEvent.click(button(name));
+  done();
+};
+/** Types slide numbers and presses Enter; the thumbnails stay shown. */
+const typeRange = (text: string) => {
+  pick();
+  fireEvent.change(range(), { target: { value: text } });
+  fireEvent.keyDown(range(), { key: "Enter" });
+};
 const exportButton = () => screen.getByRole("button", { name: "Export…" }) as HTMLButtonElement;
 const summary = () => screen.getByTestId("export-summary").textContent;
 const problem = () => screen.queryByRole("alert")?.textContent ?? null;
@@ -150,7 +188,7 @@ describe("ExportDialog", () => {
   });
 
   describe("when the deck is closed while its export runs", () => {
-    const run = { kind: "video" as const, dest: "/out/Talk.mp4", startedAt: Date.now(), tracker: startTracker(0) };
+    const run = { run: "r1", deck: TALK, kind: "video" as const, dest: "/out/Talk.mp4", tracker: startTracker(0) };
 
     it("still shows the progress, with the way to cancel, and no options", () => {
       useApp.setState({ deck: null, exportRun: run, exportDialog: "video" });
@@ -159,15 +197,20 @@ describe("ExportDialog", () => {
       expect(shown()).toBe("Video");
       expect(screen.getByRole("progressbar", { name: "Talk.mp4" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Export…" })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Cancel export" }));
-      expect(invoke).toHaveBeenCalledWith("cancel_export");
+      // Which deck, now that none is open to say.
+      expect(screen.getByTestId("export-deck").textContent).toBe("Talk");
+      // No slides to choose either.
+      expect(screen.queryByTestId("export-slides")).toBeNull();
     });
 
     it("says how it ended, then closes instead of asking for another", () => {
       useApp.setState({ deck: null, exportRun: run, exportDialog: "video" });
       render(<ExportDialog />);
       act(() =>
-        useApp.setState({ exportRun: null, exportResult: { kind: "video", dest: "/out/Talk.mp4", tookMs: 4000 } }),
+        useApp.setState({
+          exportRun: null,
+          exportResult: { kind: "video", deck: TALK, dest: "/out/Talk.mp4", tookMs: 4000 },
+        }),
       );
       expect(screen.getByRole("status").textContent).toBe("Saved Talk.mp4");
       // There is no deck to export as another format.
@@ -187,11 +230,12 @@ describe("ExportDialog", () => {
   });
 
   describe("which slides", () => {
-    it("exports all slides unless told otherwise, and says how many", async () => {
+    it("exports every slide that is not hidden unless told otherwise, and says how many", async () => {
       await opened("pdf");
-      expect(radio("All slides (3)").getAttribute("aria-checked")).toBe("true");
+      expect(selector().getAttribute("aria-expanded")).toBe("false");
+      expect(chosen()).toBe("3 of 3 slides");
       expect(summary()).toBe("3 slides · pages of 1920 × 1080 px");
-      // No slide is hidden: there is nothing to ask about hidden slides.
+      // What becomes of hidden slides is no option of a format any more.
       expect(screen.queryByRole("switch")).toBeNull();
       await exportTo("/out/Talk.pdf");
       expect(save).toHaveBeenCalledWith({
@@ -199,140 +243,413 @@ describe("ExportDialog", () => {
         defaultPath: "Talk.pdf",
         filters: [{ name: "PDF document", extensions: ["pdf"] }],
       });
-      expect(sent("export_pdf")).toEqual({ id: ID, dest: "/out/Talk.pdf", options: { slides: null } });
+      // Always as a list, each slide as the deck has it.
+      expect(sent("export_pdf")).toEqual({ ...OF, dest: "/out/Talk.pdf", options: { slides: SLIDES } });
+    });
+
+    it("shows the slides as thumbnails to choose from, in place of the options", async () => {
+      useApp.setState({ deck: hiding(1) });
+      await opened("pdf");
+      expect(picking()).toBe(false);
+      pick();
+      expect(selector().getAttribute("aria-expanded")).toBe("true");
+      expect(shown()).toBe("Slides to export");
+      // The options, and their Export…, make room.
+      expect(screen.queryByRole("tabpanel")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Export…" })).toBeNull();
+      // Each slide by its number and name, hidden ones said to be; chosen is the button's state.
+      expect(thumbs().map((t) => t.getAttribute("aria-label"))).toEqual([
+        "Slide 1: intro",
+        "Slide 2, hidden",
+        "Slide 3: outro",
+      ]);
+      expect(pressed()).toEqual([1, 3]);
+      expect(screen.getByTestId("export-chosen").textContent).toBe("2 of 3 slides");
+    });
+
+    it("marks a hidden slide as hidden, its picture as clear as any other", async () => {
+      useApp.setState({ deck: hiding(1) });
+      await opened("pdf");
+      pick();
+      expect(within(thumb(2)).getByTestId("hidden-badge").textContent).toBe("Hidden");
+      expect(within(thumb(1)).queryByTestId("hidden-badge")).toBeNull();
+      // Not muted, as the rail shows it.
+      for (const part of [thumb(2), ...thumb(2).querySelectorAll("*")]) {
+        expect(part.getAttribute("class") ?? "").not.toMatch(/opacity-|grayscale/);
+      }
+    });
+
+    it("takes a slide in or out with a press on its thumbnail", async () => {
+      useApp.setState({ deck: hiding(1) });
+      await opened("pdf");
+      pick();
+      fireEvent.click(thumb(2));
+      expect(pressed()).toEqual([1, 2, 3]);
+      fireEvent.click(thumb(1));
+      expect(pressed()).toEqual([2, 3]);
+      expect(chosen()).toBe("2 of 3 slides");
+      done();
+      expect(picking()).toBe(false);
+      expect(summary()).toMatch(/^2 slides ·/);
+      await exportTo("/out/Talk.pdf");
+      expect(sent("export_pdf").options).toEqual({ slides: [SLIDES[1], SLIDES[2]] });
+    });
+
+    it("takes every slide up to the one pressed with Shift", async () => {
+      await opened("pdf");
+      quick("None");
+      pick();
+      fireEvent.click(thumb(1));
+      fireEvent.click(thumb(3), { shiftKey: true });
+      expect(pressed()).toEqual([1, 2, 3]);
+    });
+
+    it("is worked with the keys: arrows move, Space chooses, Shift takes along, Ctrl+A all", async () => {
+      await opened("pdf");
+      pick();
+      // One tab stop, on the first slide chosen, which has the focus.
+      expect(thumbs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
+      expect(document.activeElement).toBe(thumb(1));
+      fireEvent.keyDown(thumb(1), { key: "ArrowRight" });
+      expect(document.activeElement).toBe(thumb(2));
+      expect(thumbs().map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
+      // Moving chooses nothing; Space is the button's press.
+      expect(pressed()).toEqual([1, 2, 3]);
+      fireEvent.click(thumb(2));
+      expect(pressed()).toEqual([1, 3]);
+      fireEvent.keyDown(thumb(2), { key: "End" });
+      expect(document.activeElement).toBe(thumb(3));
+      fireEvent.keyDown(thumb(3), { key: "Home" });
+      expect(document.activeElement).toBe(thumb(1));
+      // Past the ends there is nowhere to go.
+      fireEvent.keyDown(thumb(1), { key: "ArrowLeft" });
+      fireEvent.keyDown(thumb(1), { key: "ArrowUp" });
+      expect(document.activeElement).toBe(thumb(1));
+      fireEvent.click(button("None"));
+      thumb(1).focus();
+      fireEvent.keyDown(thumb(1), { key: "ArrowRight", shiftKey: true });
+      expect(pressed()).toEqual([1, 2]);
+      fireEvent.keyDown(thumb(2), { key: "a", ctrlKey: true });
+      expect(pressed()).toEqual([1, 2, 3]);
+    });
+
+    it("moves a row up and down in a deck of several rows", async () => {
+      const slides = Array.from({ length: 12 }, (_, i) => ({ ...DECK.slides[0]!, id: `s${i + 1}`, hash: `h${i + 1}` }));
+      useApp.setState({ deck: { ...DECK, slides } });
+      await opened("pdf");
+      pick();
+      expect(thumbs()).toHaveLength(12);
+      fireEvent.keyDown(thumb(1), { key: "ArrowDown" });
+      expect(document.activeElement).toBe(thumb(1 + PICKER_COLUMNS));
+      fireEvent.keyDown(thumb(1 + PICKER_COLUMNS), { key: "ArrowUp" });
+      expect(document.activeElement).toBe(thumb(1));
+    });
+
+    it("goes back to the options on Escape, which closes the dialog only from there", async () => {
+      await opened("pdf");
+      pick();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      expect(dialog()).toBeTruthy();
+      expect(picking()).toBe(false);
+      expect(shown()).toBe("PDF");
+      // The focus is back on what showed the slides.
+      expect(document.activeElement).toBe(selector());
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      expect(dialog()).toBeNull();
+    });
+
+    it("goes back to the options from its buttons, the selector and the format's tab", async () => {
+      await opened("pdf");
+      /** Presses `control` as a user does: it has the focus when it is pressed. */
+      const press = (control: HTMLElement) => {
+        act(() => control.focus());
+        fireEvent.click(control);
+      };
+      // Each way back, and where the focus is after it: on the selector that showed the slides
+      // when what had it went with them, and on the format's tab when that was pressed.
+      for (const [back, focus] of [
+        [() => press(button("Done")), selector],
+        [() => press(button("Back to options")), selector],
+        [() => press(selector()), selector],
+        [() => press(tab("PDF")), () => tab("PDF")],
+      ] as const) {
+        pick();
+        expect(picking()).toBe(true);
+        back();
+        expect(picking()).toBe(false);
+        expect(shown()).toBe("PDF");
+        expect(exportButton()).toBeTruthy();
+        expect(document.activeElement).toBe(focus());
+      }
+      // Another format shows its own options, and its tab keeps the focus for the arrows.
+      pick();
+      press(tab("Images"));
+      expect(picking()).toBe(false);
+      expect(shown()).toBe("Images");
+      expect(document.activeElement).toBe(tab("Images"));
+    });
+
+    it("chooses numbers typed and not entered, whichever way the slides are left", async () => {
+      await opened("pdf");
+      for (const [text, leave, slides] of [
+        ["2-3", () => done(), [2, 3]],
+        ["1", () => fireEvent.click(button("Back to options")), [1]],
+        ["1, 3", () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }), [1, 3]],
+        ["2", () => fireEvent.click(selector()), [2]],
+        ["3", () => fireEvent.click(tab("PDF")), [3]],
+      ] as const) {
+        pick();
+        fireEvent.change(range(), { target: { value: text } });
+        leave();
+        expect(picking()).toBe(false);
+        expect(chosen()).toBe(`${slides.length} of 3 slides`);
+        pick();
+        expect(pressed()).toEqual(slides);
+        done();
+      }
+      await exportTo("/out/Talk.pdf");
+      expect(sent("export_pdf").options).toEqual({ slides: [SLIDES[2]] });
+    });
+
+    it("keeps the slides when Done finds something wrong with the numbers typed", async () => {
+      await opened("pdf");
+      pick();
+      fireEvent.change(range(), { target: { value: "2-9" } });
+      done();
+      expect(picking()).toBe(true);
+      expect(problem()).toBe("There is no slide 9: the deck has 3 slides.");
+      expect(pressed()).toEqual([1, 2, 3]);
+      // Closing the dialog with numbers in the field chooses nothing for the next time.
+      fireEvent.change(range(), { target: { value: "2" } });
+      act(() => useApp.getState().closeExport());
+      expect(useApp.getState().exportChosen).toBeNull();
     });
 
     it("exports the slide on the stage", async () => {
       useApp.setState({ selected: "#2" });
       await opened("pdf");
-      fireEvent.click(radio("Current slide (2)"));
+      quick("Current slide");
+      expect(chosen()).toBe("1 of 3 slides");
       expect(summary()).toMatch(/^1 slide ·/);
       await exportTo("/out/Talk.pdf");
-      expect(sent("export_pdf").options).toEqual({ slides: ["#2"] });
+      expect(sent("export_pdf").options).toEqual({ slides: [SLIDES[1]] });
     });
 
     it("offers the slides picked in the list only while several are", async () => {
       await opened("pdf");
-      expect(screen.queryByRole("radio", { name: /Selected slides/ })).toBeNull();
+      pick();
+      expect(screen.queryByRole("button", { name: /^Selected/ })).toBeNull();
       act(() => useApp.setState({ railSelected: ["outro", "intro"] }));
-      fireEvent.click(radio("Selected slides (2)"));
+      quick("Selected (2)");
       expect(summary()).toMatch(/^2 slides ·/);
       await exportTo("/out/Talk.pdf");
       // In the deck's order, whatever order they were picked in.
-      expect(sent("export_pdf").options).toEqual({ slides: ["intro", "outro"] });
+      expect(sent("export_pdf").options).toEqual({ slides: [SLIDES[0], SLIDES[2]] });
     });
 
-    it("takes slide numbers as a print dialog does", async () => {
+    it("offers the slides that are not hidden again, while some are hidden", async () => {
       await opened("pdf");
+      pick();
+      expect(screen.queryByRole("button", { name: "Not hidden" })).toBeNull();
+      act(() => useApp.setState({ deck: hiding(1) }));
+      fireEvent.click(button("All"));
+      expect(pressed()).toEqual([1, 2, 3]);
+      fireEvent.click(button("Not hidden"));
+      expect(pressed()).toEqual([1, 3]);
+      expect(useApp.getState().exportChosen).toBeNull();
+    });
+
+    it("takes slide numbers as a print dialog does, on Enter", async () => {
+      await opened("pdf");
+      pick();
       expect(range().placeholder).toBe("1-3, 5, 8-");
-      // Typing numbers is asking for them.
       fireEvent.change(range(), { target: { value: "1, 3" } });
-      expect(radio("Range").getAttribute("aria-checked")).toBe("true");
+      // Not while they are typed.
+      expect(pressed()).toEqual([1, 2, 3]);
+      fireEvent.keyDown(range(), { key: "Enter" });
+      expect(pressed()).toEqual([1, 3]);
+      expect(chosen()).toBe("2 of 3 slides");
+      // Enter chose, and neither exported nor closed anything.
+      expect(picking()).toBe(true);
+      expect(save).not.toHaveBeenCalled();
+      done();
       expect(summary()).toMatch(/^2 slides ·/);
       await exportTo("/out/Talk.pdf");
-      expect(sent("export_pdf").options).toEqual({ slides: ["intro", "outro"] });
+      expect(sent("export_pdf").options).toEqual({ slides: [SLIDES[0], SLIDES[2]] });
     });
 
-    it("takes a press on the field of numbers as asking for them", async () => {
+    it("reads numbers apart as numbers apart, never as one", async () => {
+      // A deck with a slide 12 to mistake them for.
+      const slides = Array.from({ length: 12 }, (_, i) => ({ ...DECK.slides[0]!, id: `s${i + 1}`, hash: `h${i + 1}` }));
+      useApp.setState({ deck: { ...DECK, slides } });
       await opened("pdf");
-      fireEvent.pointerDown(range());
-      expect(radio("Range").getAttribute("aria-checked")).toBe("true");
-      expect(problem()).toBe("Enter slide numbers or ranges, such as 1-3, 5.");
-    });
-
-    it("chooses nothing when Tab passes through the field of numbers", async () => {
-      await opened("pdf");
-      // Tab from the choices lands on the field, on its way to the Export button.
-      act(() => range().focus());
-      fireEvent.focus(range());
-      expect(document.activeElement).toBe(range());
-      expect(radio("All slides (3)").getAttribute("aria-checked")).toBe("true");
-      expect(radio("Range").getAttribute("aria-checked")).toBe("false");
-      expect(problem()).toBeNull();
-      expect(isOff(exportButton())).toBe(false);
+      typeRange("1 2");
+      expect(pressed()).toEqual([1, 2]);
+      expect(chosen()).toBe("2 of 12 slides");
+      done();
       await exportTo("/out/Talk.pdf");
-      expect(sent("export_pdf").options).toEqual({ slides: null });
+      expect(sent("export_pdf").options.slides.map((s: { id: string }) => s.id)).toEqual(["s1", "s2"]);
     });
 
-    it("keeps the arrow keys of the field of numbers to its caret", async () => {
+    it("says what is wrong with the numbers, leaving the slides chosen as they were", async () => {
       await opened("pdf");
-      // The field is beside the choices, not one of them: their arrow keys are not its.
-      expect(range().closest("[role=radiogroup]")).toBeNull();
-      expect(within(screen.getByRole("radiogroup", { name: "Slides" })).queryByRole("textbox")).toBeNull();
-      fireEvent.change(range(), { target: { value: "1-2" } });
-      act(() => range().focus());
-      // At the end of the text, where the group would have taken the key for its own.
-      range().setSelectionRange(3, 3);
-      for (const key of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) {
-        fireEvent.keyDown(range(), { key });
-        fireEvent.keyUp(range(), { key });
-      }
-      expect(document.activeElement).toBe(range());
-      expect(radio("Range").getAttribute("aria-checked")).toBe("true");
-      expect(summary()).toMatch(/^2 slides ·/);
-      await exportTo("/out/Talk.pdf");
-      expect(sent("export_pdf").options).toEqual({ slides: ["intro", "#2"] });
-    });
-
-    it("says what is wrong with the numbers in place of the summary, and does not export then", async () => {
-      await opened("pdf");
-      fireEvent.click(radio("Range"));
-      expect(problem()).toBe("Enter slide numbers or ranges, such as 1-3, 5.");
-      expect(isOff(exportButton())).toBe(true);
-      fireEvent.change(range(), { target: { value: "2-9" } });
+      typeRange("2-9");
       expect(problem()).toBe("There is no slide 9: the deck has 3 slides.");
       expect(range().getAttribute("aria-invalid")).toBe("true");
-      expect(screen.queryByTestId("export-summary")).toBeNull();
-      expect(isOff(exportButton())).toBe(true);
-      // Nor from the keyboard.
-      await act(async () => fireEvent.keyDown(range(), { key: "Enter", ctrlKey: true }));
-      expect(save).not.toHaveBeenCalled();
+      expect(chosen()).toBe("3 of 3 slides");
+      // Typing on takes the complaint back until Enter says otherwise.
       fireEvent.change(range(), { target: { value: "2-" } });
       expect(problem()).toBeNull();
       expect(range().hasAttribute("aria-invalid")).toBe(false);
-      expect(isOff(exportButton())).toBe(false);
-    });
-
-    it("keeps the slides asked for from one format to the next, and asks anew when opened again", async () => {
-      const view = render(<ExportDialog />);
-      act(() => openExport("pdf"));
-      fireEvent.change(range(), { target: { value: "2" } });
-      fireEvent.click(tab("PowerPoint"));
-      expect(range().value).toBe("2");
-      expect(radio("Range").getAttribute("aria-checked")).toBe("true");
-      act(() => useApp.getState().closeExport());
-      view.unmount();
-      await opened("pdf");
-      expect(radio("All slides (3)").getAttribute("aria-checked")).toBe("true");
+      expect(chosen()).toBe("3 of 3 slides");
+      fireEvent.keyDown(range(), { key: "Enter" });
+      expect(chosen()).toBe("2 of 3 slides");
+      // Emptied, the field says nothing wrong, and chooses nothing new.
+      typeRange("");
+      expect(problem()).toBeNull();
+      expect(chosen()).toBe("2 of 3 slides");
+      // A press on a thumbnail, or a quick way, leaves what was typed behind.
+      typeRange("1");
+      fireEvent.click(thumb(2));
       expect(range().value).toBe("");
     });
 
-    it("leaves hidden slides out unless they are asked for", async () => {
-      useApp.setState({ deck: hiding(1) });
+    it("does not export while no slide is chosen", async () => {
       await opened("pdf");
-      expect(isOn("Include hidden slides")).toBe(false);
-      expect(screen.getByText(/1 slide is hidden/)).toBeTruthy();
-      expect(summary()).toBe("2 slides · 1 hidden slide left out · pages of 1920 × 1080 px");
-      await exportTo("/out/Talk.pdf");
-      // What the backend exports by itself.
-      expect(sent("export_pdf").options).toEqual({ slides: null });
-      act(() => useApp.getState().clearExportResult());
-      fireEvent.click(toggle("Include hidden slides"));
-      expect(summary()).toBe("3 slides (1 hidden) · pages of 1920 × 1080 px");
-      expect(loadExportOptions().pdf.hidden).toBe(true);
-      await exportTo("/out/Talk.pdf");
-      expect(sent("export_pdf").options).toEqual({ slides: ["intro", "#2", "outro"] });
+      pick();
+      fireEvent.click(button("None"));
+      expect(pressed()).toEqual([]);
+      // Said as a warning on the selector, and under the thumbnails.
+      expect(chosen()).toBe("No slides chosen");
+      expect(screen.getByTestId("export-slides").className).toContain("text-destructive");
+      expect(problem()).toBe("Choose at least one slide to export.");
+      done();
+      expect(problem()).toBe("Choose at least one slide to export.");
+      expect(screen.queryByTestId("export-summary")).toBeNull();
+      expect(isOff(exportButton())).toBe(true);
+      // Nor from the keyboard.
+      await act(async () => fireEvent.keyDown(tab("PDF"), { key: "Enter", ctrlKey: true }));
+      expect(save).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalled();
+      // In no format.
+      for (const format of ["HTML file", "PowerPoint", "Images", "Video"]) {
+        fireEvent.click(tab(format));
+        expect(problem()).toBe("Choose at least one slide to export.");
+        expect(isOff(exportButton())).toBe(true);
+      }
+      quick("All");
+      expect(problem()).toBeNull();
+      expect(isOff(exportButton())).toBe(false);
     });
 
-    it("exports a hidden slide chosen by itself, and none of a deck whose slides are all hidden", async () => {
-      useApp.setState({ deck: hiding(0, 1, 2) });
+    it("does not export from the thumbnails on Ctrl+Enter", async () => {
       await opened("pdf");
-      expect(problem()).toBe("Every slide is hidden; include hidden slides, or show one.");
-      expect(isOff(exportButton())).toBe(true);
-      fireEvent.click(radio("Current slide (1)"));
-      expect(problem()).toBeNull();
+      pick();
+      await act(async () => fireEvent.keyDown(thumb(1), { key: "Enter", ctrlKey: true }));
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("keeps the slides chosen from one format to the next, and asks anew when opened again", async () => {
+      const view = render(<ExportDialog />);
+      act(() => openExport("pdf"));
+      typeRange("2");
+      done();
+      for (const format of ["HTML file", "PowerPoint", "Images", "Video"]) {
+        fireEvent.click(tab(format));
+        expect(chosen()).toBe("1 of 3 slides");
+        expect(summary()).toMatch(/^1 slide ·/);
+        pick();
+        expect(pressed()).toEqual([2]);
+        done();
+      }
+      act(() => useApp.getState().closeExport());
+      view.unmount();
+      await opened("pdf");
+      expect(chosen()).toBe("3 of 3 slides");
+      expect(picking()).toBe(false);
+    });
+
+    it.each([
+      ["html", "export_deck", "/out/Talk.html"],
+      ["pdf", "export_pdf", "/out/Talk.pdf"],
+      ["pptx", "export_pptx", "/out/Talk.pptx"],
+      ["images", "export_images", "/out"],
+      ["video", "export_video", "/out/Talk.mp4"],
+    ] as const)("sends the slides chosen as a list, as %s", async (kind, command, dest) => {
+      invoke.mockImplementation(async (command: string) =>
+        command === "create_image_export_dir" ? "/out/Talk" : command === "export_images" ? 2 : undefined,
+      );
+      await opened(kind);
+      pick();
+      fireEvent.click(thumb(2));
+      done();
+      await exportTo(dest);
+      const args = sent(command);
+      expect(kind === "video" ? args.slides : args.options.slides).toEqual([SLIDES[0], SLIDES[2]]);
+      expect(args).toMatchObject(OF);
+    });
+
+    it("leaves hidden slides out until they are chosen, then exports them like any other", async () => {
+      useApp.setState({ deck: hiding(1) });
+      await opened("pdf");
+      expect(chosen()).toBe("2 of 3 slides");
+      expect(summary()).toBe("2 slides · pages of 1920 × 1080 px");
       await exportTo("/out/Talk.pdf");
-      expect(sent("export_pdf").options).toEqual({ slides: ["intro"] });
+      expect(sent("export_pdf").options).toEqual({ slides: [SLIDES[0], SLIDES[2]] });
+      act(() => useApp.getState().clearExportResult());
+      quick("All");
+      expect(chosen()).toBe("3 of 3 slides");
+      await exportTo("/out/Talk.pdf");
+      expect(sent("export_pdf").options).toEqual({ slides: SLIDES });
+    });
+
+    it.each([
+      ["html", "export_deck", "/out/Talk.html"],
+      ["pdf", "export_pdf", "/out/Talk.pdf"],
+      ["pptx", "export_pptx", "/out/Talk.pptx"],
+      ["images", "export_images", "/out"],
+      ["video", "export_video", "/out/Talk.mp4"],
+    ] as const)("exports a hidden slide chosen by itself as %s", async (kind, command, dest) => {
+      useApp.setState({ deck: hiding(0, 1, 2), selected: "#2" });
+      invoke.mockImplementation(async (command: string) =>
+        command === "create_image_export_dir" ? "/out/Talk" : command === "export_images" ? 1 : undefined,
+      );
+      await opened(kind);
+      // None shows: there is nothing to export until some are chosen.
+      expect(problem()).toBe("Every slide is hidden; choose the slides to export.");
+      expect(isOff(exportButton())).toBe(true);
+      expect(chosen()).toBe("No slides chosen");
+      quick("Current slide");
+      expect(problem()).toBeNull();
+      await exportTo(dest);
+      const args = sent(command);
+      expect(kind === "video" ? args.slides : args.options.slides).toEqual([SLIDES[1]]);
+    });
+
+    it("drops a chosen slide that is deleted while the dialog is open", async () => {
+      await opened("pdf");
+      typeRange("2-3");
+      act(() => useApp.setState({ deck: { ...DECK, slides: DECK.slides.slice(0, 2) } }));
+      expect(pressed()).toEqual([2]);
+      done();
+      expect(chosen()).toBe("1 of 2 slides");
+      await exportTo("/out/Talk.pdf");
+      expect(sent("export_pdf").options).toEqual({ slides: [SLIDES[1]] });
+    });
+
+    it("exports the deck Export… was pressed on, though another is opened while the save dialog is up", async () => {
+      let answer!: (dest: string | null) => void;
+      save.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      await opened("pdf");
+      fireEvent.click(exportButton());
+      const other = { ...DECK, id: "/decks/other/deck.html", path: "/decks/other/deck.html", title: "Other" };
+      act(() => useApp.setState({ deck: other }));
+      await act(async () => answer("/out/Talk.pdf"));
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: "Talk.pdf" }));
+      // What is shown of it names the deck exported, not the one open now.
+      expect(screen.queryByText(/Other/)).toBeNull();
+      expect(sent("export_pdf")).toEqual({ ...OF, dest: "/out/Talk.pdf", options: { slides: SLIDES } });
+      expect(screen.getByText("Talk · took 0:00")).toBeTruthy();
     });
   });
 
@@ -342,7 +659,7 @@ describe("ExportDialog", () => {
       expect(isOn("Include speaker notes and narration scripts")).toBe(true);
       expect(summary()).toBe("3 slides · with notes and narration scripts");
       await exportTo("/out/Talk.html");
-      expect(sent("export_deck")).toEqual({ id: ID, dest: "/out/Talk.html", options: { slides: null, notes: true } });
+      expect(sent("export_deck")).toEqual({ ...OF, dest: "/out/Talk.html", options: { slides: SLIDES, notes: true } });
     });
 
     it("leaves the notes out when asked, and remembers that", async () => {
@@ -351,22 +668,22 @@ describe("ExportDialog", () => {
       expect(summary()).toBe("3 slides · without notes");
       expect(loadExportOptions().html.notes).toBe(false);
       await exportTo("/out/Talk.html");
-      expect(sent("export_deck").options).toEqual({ slides: null, notes: false });
+      expect(sent("export_deck").options).toEqual({ slides: SLIDES, notes: false });
     });
 
-    it("keeps hidden slides in the file, where the show skips them, unless told not to", async () => {
+    it("holds the slides chosen and no others, hidden ones only when chosen", async () => {
       useApp.setState({ deck: hiding(2) });
       await opened("html");
-      expect(screen.queryByRole("switch", { name: "Include hidden slides" })).toBeNull();
-      expect(isOn("Keep hidden slides in the file")).toBe(true);
-      expect(summary()).toMatch(/^3 slides \(1 hidden, which the show skips\)/);
+      // No switch of its own for hidden slides: the choice of slides says it.
+      expect(screen.queryByRole("switch", { name: /hidden/i })).toBeNull();
+      expect(summary()).toBe("2 slides · with notes and narration scripts");
       await exportTo("/out/Talk.html");
-      expect(sent("export_deck").options.slides).toBeNull();
+      expect(sent("export_deck").options.slides).toEqual([SLIDES[0], SLIDES[1]]);
       act(() => useApp.getState().clearExportResult());
-      fireEvent.click(toggle("Keep hidden slides in the file"));
-      expect(summary()).toMatch(/^2 slides · 1 hidden slide left out/);
+      quick("All");
+      expect(summary()).toMatch(/^3 slides ·/);
       await exportTo("/out/Talk.html");
-      expect(sent("export_deck").options.slides).toEqual(["intro", "#2"]);
+      expect(sent("export_deck").options.slides).toEqual(SLIDES);
     });
   });
 
@@ -390,9 +707,9 @@ describe("ExportDialog", () => {
       expect(summary()).toBe("3 slides · editable, with notes");
       await exportTo("/out/Talk.pptx");
       expect(sent("export_pptx")).toEqual({
-        id: ID,
+        ...OF,
         dest: "/out/Talk.pptx",
-        options: { slides: null, content: "elements", notes: true },
+        options: { slides: SLIDES, content: "elements", notes: true },
       });
     });
 
@@ -400,10 +717,15 @@ describe("ExportDialog", () => {
       await opened("pptx");
       fireEvent.click(radio(/^Pictures/));
       fireEvent.click(toggle("Include speaker notes"));
-      fireEvent.change(range(), { target: { value: "-2" } });
+      typeRange("-2");
+      done();
       expect(summary()).toBe("2 slides · as pictures");
       await exportTo("/out/Talk.pptx");
-      expect(sent("export_pptx").options).toEqual({ slides: ["intro", "#2"], content: "pictures", notes: false });
+      expect(sent("export_pptx").options).toEqual({
+        slides: [SLIDES[0], SLIDES[1]],
+        content: "pictures",
+        notes: false,
+      });
     });
 
     it("remembers what was picked, for the next time the dialog opens", async () => {
@@ -443,9 +765,9 @@ describe("ExportDialog", () => {
       expect(save).not.toHaveBeenCalled();
       expect(sent("create_image_export_dir")).toEqual({ id: ID, parent: "/out" });
       expect(sent("export_images")).toEqual({
-        id: ID,
+        ...OF,
         dir: "/out/Talk",
-        options: { slides: null, format: "png", quality: 90, scale: 1 },
+        options: { slides: SLIDES, format: "png", quality: 90, scale: 1 },
       });
       expect(screen.getByRole("status").textContent).toBe("Saved 3 slide images in Talk");
     });
@@ -461,11 +783,11 @@ describe("ExportDialog", () => {
       expect(screen.getByTestId("jpeg-quality").textContent).toBe("60");
       fireEvent.change(list("Size"), { target: { value: "2" } });
       expect(summary()).toBe("3 slides · 3 JPEG images of 3840 × 2160 px");
-      expect(loadExportOptions().images).toEqual({ format: "jpeg", quality: 60, scale: 2, hidden: false });
-      fireEvent.click(radio("Current slide (1)"));
+      expect(loadExportOptions().images).toEqual({ format: "jpeg", quality: 60, scale: 2 });
+      quick("Current slide");
       expect(summary()).toBe("1 slide · 1 JPEG image of 3840 × 2160 px");
       await exportTo("/out");
-      expect(sent("export_images").options).toEqual({ slides: ["intro"], format: "jpeg", quality: 60, scale: 2 });
+      expect(sent("export_images").options).toEqual({ slides: [SLIDES[0]], format: "jpeg", quality: 60, scale: 2 });
     });
 
     it("are sized from the deck's own slide size", async () => {
@@ -475,6 +797,18 @@ describe("ExportDialog", () => {
       await opened("images");
       expect(screen.getByText(/The slides are 1080 × 1350 px/)).toBeTruthy();
       expect(list("Size").options[0]!.textContent).toBe("0.5× (540 × 675 px)");
+    });
+
+    it("do not promise more detail in larger images where the app cannot render it", async () => {
+      // The tests do not run as the macOS app, the only one that renders a slide at any size.
+      await opened("images");
+      expect(screen.getByText(/Larger images have more pixels, but are scaled up/)).toBeTruthy();
+      expect(screen.queryByText(/sharp|more detail,/)).toBeNull();
+    });
+
+    it("do not promise more detail in a larger video either", async () => {
+      await opened("video");
+      expect(screen.getByText(/A video larger than the slides are shown on this screen is scaled up/)).toBeTruthy();
     });
 
     it("are not exported when no folder is chosen", async () => {
@@ -520,7 +854,7 @@ describe("ExportDialog", () => {
         expect.objectContaining({ defaultPath: "Talk.mp4", filters: [{ name: "MP4 video", extensions: ["mp4"] }] }),
       );
       expect(sent("export_video")).toEqual({
-        id: ID,
+        ...OF,
         dest: "/out/Talk.mp4",
         options: {
           secondsPerSlide: 2.5,
@@ -533,7 +867,7 @@ describe("ExportDialog", () => {
           quality: "high",
         },
         // Every slide that is not hidden.
-        slides: null,
+        slides: SLIDES,
       });
     });
 
@@ -572,17 +906,17 @@ describe("ExportDialog", () => {
       expect(isOff(exportButton())).toBe(true);
     });
 
-    it("records the slides asked for, hidden ones only when included", async () => {
+    it("records the slides chosen, hidden ones only when chosen", async () => {
       useApp.setState({ deck: hiding(1, 2) });
       await opened("video");
-      expect(summary()).toBe("1 slide · 2 hidden slides left out · 0:05 long · 1920 × 1080 px, 30 fps");
-      fireEvent.click(toggle("Include hidden slides"));
-      expect(summary()).toMatch(/^3 slides \(2 hidden\) · 0:15 long/);
-      expect(loadExportOptions().video.hidden).toBe(true);
-      fireEvent.change(range(), { target: { value: "2-3" } });
-      expect(summary()).toMatch(/^2 slides \(2 hidden\) · 0:10 long/);
+      expect(summary()).toBe("1 slide · 0:05 long · 1920 × 1080 px, 30 fps");
+      quick("All");
+      expect(summary()).toMatch(/^3 slides · 0:15 long/);
+      typeRange("2-3");
+      done();
+      expect(summary()).toMatch(/^2 slides · 0:10 long/);
       await exportTo("/out/Talk.mp4");
-      expect(sent("export_video").slides).toEqual(["#2", "outro"]);
+      expect(sent("export_video").slides).toEqual([SLIDES[1], SLIDES[2]]);
     });
 
     /** The deck with narration on its first two slides; the first one's audio ready. */
@@ -634,9 +968,37 @@ describe("ExportDialog", () => {
     it("counts only the narration of the slides asked for", async () => {
       narrated("saved");
       await opened("video");
-      fireEvent.change(range(), { target: { value: "3" } });
+      typeRange("3");
+      done();
       expect(screen.getByText("None of these slides has narration.")).toBeTruthy();
       expect(summary()).toMatch(/^1 slide · 0:05 long/);
+    });
+
+    it("speaks a recording on a slide without written narration, with no API key", async () => {
+      // No slide has narration written; the first one has a recording of the presenter's voice.
+      useApp.setState({ deck: { ...DECK, slides: DECK.slides.map((s) => ({ ...s, narration: "" })) } });
+      invoke.mockImplementation(async (command: string) =>
+        command === "speech_status"
+          ? { rendering: null, providers: [{ id: "openai", name: "OpenAI", key: null, voices: [] }], languages: [] }
+          : undefined,
+      );
+      useNarration.setState({
+        audioDeck: DECK.id,
+        audio: { intro: { slide: "intro", state: "ready", seconds: 20, recorded: true } },
+      });
+      await opened("video");
+      // The recording counts as narration: its pauses are asked for, and it is in the length.
+      expect(screen.queryByText("None of these slides has narration.")).toBeNull();
+      expect(screen.getByLabelText("Pause before narration")).toBeTruthy();
+      // 0.5 + 20 + 1 s, and two slides of 5 s.
+      expect(summary()).toMatch(/^3 slides · 0:32 long/);
+      // Nothing has to be spoken by a service: no key is asked for.
+      expect(problem()).toBeNull();
+      expect(isOff(exportButton())).toBe(false);
+      // Left out of the export, it is no narration of the slides that are in it.
+      typeRange("2-3");
+      done();
+      expect(screen.getByText("None of these slides has narration.")).toBeTruthy();
     });
 
     it("asks for the API key when narration still has to be spoken", async () => {
@@ -665,7 +1027,7 @@ describe("ExportDialog", () => {
       await act(async () => fireEvent.keyDown(tab("PDF"), { key: "Enter", ctrlKey: true, shiftKey: true }));
       expect(save).not.toHaveBeenCalled();
       await act(async () => fireEvent.keyDown(tab("PDF"), { key: "Enter", ctrlKey: true }));
-      expect(sent("export_pdf")).toEqual({ id: ID, dest: "/out/Talk.pdf", options: { slides: null } });
+      expect(sent("export_pdf")).toEqual({ ...OF, dest: "/out/Talk.pdf", options: { slides: SLIDES } });
     });
 
     it("does not export when the save dialog is cancelled, and stays on the options", async () => {
@@ -706,11 +1068,11 @@ describe("ExportDialog", () => {
 
   describe("while an export runs", () => {
     /** The listener the store gave for progress events. */
-    const emit = (progress: ExportProgress) =>
+    const emit = (progress: Omit<ExportProgress, "run">, run = useApp.getState().exportRun?.run ?? "") =>
       act(() => {
-        const call = listen.mock.calls.find(([event]) => event === "export-progress");
+        const call = listen.mock.calls.findLast(([event]) => event === "export-progress");
         const heard = call?.[1] as ((event: { payload: ExportProgress }) => void) | undefined;
-        heard?.({ payload: progress });
+        heard?.({ payload: { run, ...progress } });
       });
     const bar = () => screen.getByRole("progressbar");
     const text = (id: string) => screen.getByTestId(id).textContent;
@@ -743,6 +1105,7 @@ describe("ExportDialog", () => {
       expect(bar().querySelector("[data-slot=progress-label]")!.getAttribute("title")).toBe(
         "/Users/me/Desktop/Talk.pdf",
       );
+      expect(text("export-deck")).toBe("Talk");
       expect(text("export-phase")).toBe("Getting ready");
       // Nothing is known of its length yet: no value, no percentage, the bar moving by itself.
       expect(bar().hasAttribute("aria-valuenow")).toBe(false);
@@ -838,7 +1201,7 @@ describe("ExportDialog", () => {
     it("cancels from its button, and goes back to the options without a word", async () => {
       const run = await started();
       fireEvent.click(screen.getByRole("button", { name: "Cancel export" }));
-      expect(invoke).toHaveBeenCalledWith("cancel_export");
+      expect(invoke).toHaveBeenCalledWith("cancel_export", { run: sent("export_pdf").run });
       await act(async () => run.fail("the export was cancelled"));
       expect(lastError(useApp.getState())).toBeNull();
       expect(toastTexts(useApp.getState(), "success")).toEqual([]);
@@ -853,7 +1216,7 @@ describe("ExportDialog", () => {
       fireEvent.click(screen.getByRole("button", { name: "Hide" }));
       expect(dialog()).toBeNull();
       expect(useApp.getState().exportRun).not.toBeNull();
-      expect(invoke).not.toHaveBeenCalledWith("cancel_export");
+      expect(invoke).not.toHaveBeenCalledWith("cancel_export", expect.anything());
       emit({ phase: "slides", done: 3, total: 12 });
       const button = screen.getByRole("button", { name: "Exporting: Rendering slide 4 of 12" });
       expect(button.textContent).toBe("Slide 4/12");
@@ -884,7 +1247,8 @@ describe("ExportDialog", () => {
       await act(async () => run.finish());
       expect(screen.queryByRole("progressbar")).toBeNull();
       expect(screen.getByRole("status").textContent).toBe("Saved Talk.pdf");
-      expect(screen.getByText("Took 1:23")).toBeTruthy();
+      // Of which deck, whatever is open by now.
+      expect(screen.getByText("Talk · took 1:23")).toBeTruthy();
       expect(screen.getByTitle("/Users/me/Desktop/Talk.pdf").textContent).toBe("/Users/me/Desktop/Talk.pdf");
       // The dialog says it: no message beside.
       expect(toastTexts(useApp.getState(), "success")).toEqual([]);
@@ -916,7 +1280,7 @@ describe("ExportDialog", () => {
     it("says why it failed, and goes back to the options", async () => {
       const run = await started();
       await act(async () => run.fail("Permission denied (os error 13)"));
-      expect(screen.getByText("The export failed")).toBeTruthy();
+      expect(screen.getByText("The export of Talk failed")).toBeTruthy();
       expect(problem()).toBe("Could not save the PDF: Permission denied (os error 13)");
       // Said here, not in a message beside.
       expect(lastError(useApp.getState())).toBeNull();

@@ -19,10 +19,23 @@ export interface WorkspaceEntry {
 }
 
 /**
- * Which slides an export holds: their ids, in any order (the deck's order is used); null for
- * every slide that is not hidden. A hidden slide that is listed is exported.
+ * A slide chosen for an export, as the deck had it when it was chosen: its `Slide.id`, its
+ * position in `deck.slides` (from 0) and its `Slide.hash`. The backend finds it again by these in
+ * the one snapshot of the deck file it exports from, so a deck that changed meanwhile never has
+ * another slide exported in its place; a chosen slide that is gone fails the export.
  */
-export type ExportSlides = string[] | null;
+export interface ExportSlide {
+  id: string;
+  index: number;
+  hash: string;
+}
+
+/**
+ * The slides an export holds: exactly these, in deck order, each as a showing slide (a hidden one
+ * that is listed is exported like any other). The app's dialog always sends a list; null (the
+ * agent's tool only) is every slide that is not hidden, and for HTML the whole deck untouched.
+ */
+export type ExportSlides = ExportSlide[] | null;
 
 /** What a slide of an exported PowerPoint file is made of: editable elements, or one picture. */
 export type PptxContent = "elements" | "pictures";
@@ -31,8 +44,8 @@ export type PptxContent = "elements" | "pictures";
 export type ImageFormat = "png" | "jpeg";
 
 /**
- * How the deck is saved as one HTML file. Without `slides` it is the whole deck (hidden slides
- * stay in the file, the show skips them); with them, only those slides stay in it.
+ * How the deck is saved as one HTML file: the slides in it, none of them hidden there. The app's
+ * comments and review marks are never in the file.
  */
 export interface HtmlExportOptions {
   slides: ExportSlides;
@@ -68,6 +81,8 @@ export interface ImageExportOptions {
  * says the step's length is not known.
  */
 export interface ExportProgress {
+  /** The export it is of: the `run` its command was given. Events of other runs are not this window's. */
+  run: string;
   phase: "narration" | "slides" | "pictures" | "video" | "writing";
   done: number;
   total: number;
@@ -652,34 +667,46 @@ export const api = {
   readClipboardText: () => invoke<string>("read_clipboard_text"),
   /** What pasting into deck `id` brings in; pasted images are saved into its assets. */
   pasteFromClipboard: (id: string) => invoke<Pasted>("paste_from_clipboard", { id }),
-  // The exports tell how far they have got in `export-progress` events (see `ExportProgress`).
-  // One runs at a time: another fails with "an export is already running". One that is cancelled
-  // (see `cancelExport`) fails with EXPORT_CANCELLED and leaves no partial file.
+  // Every export is given `run`, an id made for it (a UUID), and `id`, the deck file's path as it
+  // was when the export was asked for. It tells how far it has got in `export-progress` events
+  // that name the run (see `ExportProgress`). One runs at a time: another fails with "an export is
+  // already running". One that is cancelled (see `cancelExport`) fails with EXPORT_CANCELLED and
+  // leaves nothing behind: no partial file, and none of the images it had saved.
   /** Writes the deck to `dest` as one self-contained HTML file. */
-  exportDeck: (id: string, dest: string, options: HtmlExportOptions) =>
-    invoke<void>("export_deck", { id, dest, options }),
+  exportDeck: (run: string, id: string, dest: string, options: HtmlExportOptions) =>
+    invoke<void>("export_deck", { run, id, dest, options }),
   /** Prints the deck to `dest` as a PDF: one page per exported slide, with selectable text. */
-  exportPdf: (id: string, dest: string, options: PdfExportOptions) => invoke<void>("export_pdf", { id, dest, options }),
+  exportPdf: (run: string, id: string, dest: string, options: PdfExportOptions) =>
+    invoke<void>("export_pdf", { run, id, dest, options }),
   /**
    * Writes the deck as a PowerPoint file: of editable `elements`, or with every slide one of
    * `pictures`, which looks the same everywhere and cannot be edited.
    */
-  exportPptx: (id: string, dest: string, options: PptxExportOptions) =>
-    invoke<void>("export_pptx", { id, dest, options }),
+  exportPptx: (run: string, id: string, dest: string, options: PptxExportOptions) =>
+    invoke<void>("export_pptx", { run, id, dest, options }),
   /**
    * Saves the exported slides as `slide-NN.png` (or `.jpg`) in `dir` (see `createImageExportDir`),
    * numbered from 1 over them; resolves to how many it saved.
    */
-  exportImages: (id: string, dir: string, options: ImageExportOptions) =>
-    invoke<number>("export_images", { id, dir, options }),
+  exportImages: (run: string, id: string, dir: string, options: ImageExportOptions) =>
+    invoke<number>("export_images", { run, id, dir, options }),
   /**
    * Records the deck to `dest` as an MP4, each exported slide on screen for the same time (longer
    * to fit its narration, with `options.narration`).
    */
-  exportVideo: (id: string, dest: string, options: VideoOptions, slides: ExportSlides) =>
-    invoke<void>("export_video", { id, dest, options, slides }),
-  /** Stops the export that is running, whichever it is; it then fails with EXPORT_CANCELLED. */
-  cancelExport: () => invoke<void>("cancel_export"),
+  exportVideo: (run: string, id: string, dest: string, options: VideoOptions, slides: ExportSlides) =>
+    invoke<void>("export_video", { run, id, dest, options, slides }),
+  /**
+   * Stops the export `run`, and no other; it then fails with EXPORT_CANCELLED. A run the backend
+   * has not been given yet is remembered as cancelled, and fails so as soon as it starts.
+   */
+  cancelExport: (run: string) => invoke<void>("cancel_export", { run }),
+  /**
+   * Cancels every export this window started. Called once as the page loads: an export of the
+   * page before it (the window was reloaded) has nobody left to follow or cancel it, and would
+   * keep every other export waiting. The backend does the same when a window is closed.
+   */
+  abandonExports: () => invoke<void>("abandon_exports"),
   /** Creates a new folder named after the deck inside `parent`; returns its path. */
   createImageExportDir: (id: string, parent: string) => invoke<string>("create_image_export_dir", { id, parent }),
   /** Whether the deck is in a git repository, which takes git being installed. */

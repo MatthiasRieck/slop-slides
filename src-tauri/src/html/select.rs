@@ -1,17 +1,16 @@
 //! The deck with only some of its slides, for an export of those: shown alone in a hidden
 //! export window ([`show_only`], which keeps every slide in place), or alone in the file
 //! ([`keep_slides`]). Slides are named by their place in the deck, which every slide has, an
-//! id or not. [`index_list`] writes those places compactly, for the address of an export
-//! window (see protocol.rs).
+//! id or not, and whether or not another slide has the same id.
 
 use std::collections::HashSet;
 
-use super::asides::{aside_limit, aside_span};
+use super::asides::aside_limit;
 use super::attrs::{HIDDEN_ATTR, NARRATION_CLASS, NOTES_CLASS};
 use super::batch::apply;
 use super::edit::with_indent;
-use super::scan::{has_class, tags};
-use super::slide_attrs::{flag_edit, Edit};
+use super::scan::{has_class, tags, Tag, VOID_ELEMENTS};
+use super::slide_attrs::{flag_edit, value_edit, Edit};
 use super::spans::{find_slides, find_spans};
 
 /// `html` with exactly the slides at `indexes` shown: those lose their `data-hidden`, and
@@ -25,6 +24,26 @@ pub fn show_only(html: &str, indexes: &[usize]) -> String {
         .filter_map(|(index, span)| {
             let hidden = !shown.contains(&index);
             flag_edit(html, span, HIDDEN_ATTR, span.hidden.clone(), hidden)
+        })
+        .collect();
+    apply(html, edits)
+}
+
+/// The attribute that says a slide's place in the deck (from 0) on the page an export's hidden
+/// window loads: see [`with_places`].
+pub const PLACE_ATTR: &str = "data-slopslide-place";
+
+/// `html` with each slide saying its place in the deck in [`PLACE_ATTR`], for the page an
+/// export's hidden window loads, never for a deck or an exported file. The page's helpers find
+/// a slide by it, so the app and the webview mean the same slide whatever each of them takes
+/// for a slide in markup the other reads differently, and whether or not it has an id of its
+/// own.
+pub fn with_places(html: &str) -> String {
+    let edits: Vec<Edit> = find_slides(html)
+        .iter()
+        .enumerate()
+        .filter_map(|(index, span)| {
+            value_edit(html, span, PLACE_ATTR, None, Some(index.to_string()))
         })
         .collect();
     apply(html, edits)
@@ -50,73 +69,139 @@ pub fn keep_slides(html: &str, indexes: &[usize]) -> String {
     apply(html, edits)
 }
 
-/// `html` without the speaker notes and narration scripts of its slides.
+/// `html` with every slide shown: none keeps its `data-hidden`.
+pub fn show_all(html: &str) -> String {
+    let edits: Vec<Edit> = find_slides(html)
+        .iter()
+        .filter_map(|span| flag_edit(html, span, HIDDEN_ATTR, span.hidden.clone(), false))
+        .collect();
+    apply(html, edits)
+}
+
+/// `html` without the speaker notes and narration scripts of its slides: every element of a
+/// slide with the notes or the narration class, whatever its tag (the player shows none of
+/// them), with all that is in it.
 pub fn without_notes(html: &str) -> String {
     let mut edits: Vec<Edit> = Vec::new();
     for span in find_slides(html) {
         let slide = &html[span.range.clone()];
         let limit = aside_limit(slide);
+        let all: Vec<(usize, Tag)> = tags(slide).collect();
         let mut end = 0;
-        for (start, tag) in tags(slide) {
-            let aside = !tag.closing
-                && tag.is("aside")
-                && (has_class(&tag, NOTES_CLASS) || has_class(&tag, NARRATION_CLASS));
-            if !aside || start < end || start >= limit {
+        // How many `<svg>` and `<math>` elements are open: in those, `/>` ends an element.
+        let mut foreign = 0_usize;
+        // The first tag is the slide's own.
+        for (at, (start, tag)) in all.iter().enumerate().skip(1) {
+            if tag.is_any(FOREIGN) {
+                foreign = match tag.closing {
+                    true => foreign.saturating_sub(1),
+                    false => foreign + 1,
+                };
+            }
+            let noted =
+                !tag.closing && (has_class(tag, NOTES_CLASS) || has_class(tag, NARRATION_CLASS));
+            if !noted || *start < end || *start >= limit {
                 continue;
             }
-            let found = aside_span(slide, start, &tag, limit).range;
-            end = found.end;
-            let range = span.range.start + found.start..span.range.start + found.end;
+            end = match foreign > 0 && slide[..tag.end].ends_with("/>") {
+                true => tag.end,
+                false => element_end(&all[at..], limit),
+            };
+            let range = span.range.start + start..span.range.start + end;
             edits.push((with_indent(html, &range), String::new()));
         }
     }
     apply(html, edits)
 }
 
-/// `indexes` (ascending) as text, runs of them as `first-last`: `0-3,7,9-10`.
-pub fn index_list(indexes: &[usize]) -> String {
-    let mut out = String::new();
-    let mut at = 0;
-    while at < indexes.len() {
-        let first = indexes[at];
-        let mut last = first;
-        while indexes.get(at + 1) == Some(&(last + 1)) {
-            last += 1;
-            at += 1;
-        }
-        if !out.is_empty() {
-            out.push(',');
-        }
-        out.push_str(&match last == first {
-            true => first.to_string(),
-            false => format!("{first}-{last}"),
-        });
-        at += 1;
-    }
-    out
+/// The elements whose content is not HTML: there a tag written `<name/>` is a whole element.
+const FOREIGN: &[&str] = &["svg", "math"];
+
+/// The start tags that end an open `<p>`, as HTML has it: a paragraph holds none of them.
+const ENDS_PARAGRAPH: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "details",
+    "div",
+    "dl",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hgroup",
+    "hr",
+    "main",
+    "menu",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "ul",
+];
+
+/// The start tags that end an open element `open` whose end tag HTML lets be left out: None for
+/// an element that only its end tag ends.
+fn ended_by(open: &Tag) -> Option<&'static [&'static str]> {
+    const CLOSERS: &[(&[&str], &[&str])] = &[
+        (&["p"], ENDS_PARAGRAPH),
+        (&["li"], &["li"]),
+        (&["dt", "dd"], &["dt", "dd"]),
+        (&["option"], &["option", "optgroup"]),
+        (&["tr"], &["tr", "tbody", "tfoot"]),
+        (&["td", "th"], &["td", "th", "tr", "tbody", "tfoot"]),
+    ];
+    CLOSERS
+        .iter()
+        .find(|(names, _)| open.is_any(names))
+        .map(|(_, closers)| *closers)
 }
 
-/// The most indexes a list may name: more slides than any deck has, and few enough that a
-/// made-up list cannot ask for much.
-const MAX_INDEXES: usize = 100_000;
-
-/// The indexes [`index_list`] wrote as `text`; None for anything else.
-pub fn parse_index_list(text: &str) -> Option<Vec<usize>> {
-    let mut indexes = Vec::new();
-    for part in text.split(',').filter(|part| !part.is_empty()) {
-        let (first, last) = match part.split_once('-') {
-            Some((first, last)) => (first.parse().ok()?, last.parse().ok()?),
-            None => {
-                let index: usize = part.parse().ok()?;
-                (index, index)
-            }
-        };
-        if last < first || last - first >= MAX_INDEXES - indexes.len() {
-            return None;
-        }
-        indexes.extend(first..=last);
+/// Where the element ends that the first of `tags` opens: after its own end tag, or, for an
+/// element whose end tag may be left out (a `<p>`, a `<li>`), before the tag that ends it as
+/// HTML has it: the next element it cannot hold, or the end tag of what it is in. An element
+/// never closed ends at `limit`.
+fn element_end(tags: &[(usize, Tag)], limit: usize) -> usize {
+    let (_, open) = &tags[0];
+    if open.is_any(VOID_ELEMENTS) {
+        return open.end;
     }
-    Some(indexes)
+    let closers = ended_by(open);
+    // The elements open inside it.
+    let mut inside: Vec<&str> = Vec::new();
+    let named = |name: &str, tag: &Tag| tag.raw_name().eq_ignore_ascii_case(name);
+    for (start, tag) in &tags[1..] {
+        if *start >= limit {
+            break;
+        }
+        if !tag.closing {
+            if inside.is_empty() && closers.is_some_and(|closers| tag.is_any(closers)) {
+                return *start;
+            }
+            if !tag.is_any(VOID_ELEMENTS) {
+                inside.push(tag.raw_name());
+            }
+        } else if let Some(at) = inside.iter().rposition(|name| named(name, tag)) {
+            inside.truncate(at);
+        } else if named(open.raw_name(), tag) {
+            return tag.end;
+        } else if closers.is_some() {
+            // The end tag of what holds it ends it too.
+            return *start;
+        }
+    }
+    limit
 }
 
 #[cfg(test)]
@@ -204,27 +289,107 @@ mod tests {
     }
 
     #[test]
-    fn writes_and_reads_indexes_compactly() {
-        assert_eq!(index_list(&[0, 1, 2, 3, 7, 9, 10]), "0-3,7,9-10");
-        assert_eq!(index_list(&[5]), "5");
-        assert_eq!(index_list(&[]), "");
-        for indexes in [vec![], vec![0], vec![0, 1, 2, 3, 7, 9, 10], vec![4, 6, 8]] {
-            assert_eq!(parse_index_list(&index_list(&indexes)), Some(indexes));
-        }
-        let every_other: Vec<usize> = (0..1000).step_by(2).collect();
-        assert!(
-            index_list(&every_other).len() < 2000,
-            "short enough for a URL"
+    fn strips_nested_notes_and_notes_that_are_no_aside() {
+        let deck = "<main class=\"deck\"><section class=\"slide\" id=\"a\"><h1>A</h1>\
+            <aside class=\"notes\">outer <aside>inner</aside> tail</aside>\
+            <div class=\"speaker notes\"><div>deep <div>deeper</div></div> more</div>\
+            <p class=\"narration\">said</p>\
+            <img class=\"notes\" src=\"private.png\"><b>kept</b>\
+            <div><span class=\"narration\">wrapped</span></div>\
+            <DIV CLASS=\"notes\">upper <div>x</div></DIV></section>\
+            <section class=\"slide notes\" id=\"b\"><p>B</p><div class=\"notes\">never closed</section></main>";
+        let bare = without_notes(deck);
+        assert_eq!(
+            bare,
+            "<main class=\"deck\"><section class=\"slide\" id=\"a\"><h1>A</h1><b>kept</b><div></div></section><section class=\"slide notes\" id=\"b\"><p>B</p></section></main>"
         );
-        let all: Vec<usize> = (0..1000).collect();
-        assert_eq!(index_list(&all), "0-999");
+        for gone in [
+            "outer", "inner", "tail", "deep", "more", "said", "private", "wrapped", "upper",
+            "never",
+        ] {
+            assert!(!bare.contains(gone), "{gone} is left in {bare}");
+        }
+        assert_eq!(ids(&bare), ["a", "b"]);
     }
 
     #[test]
-    fn refuses_index_lists_it_did_not_write() {
-        for bad in ["a", "1-", "-1", "3-1", "1,x", "0-99999999999", "1.5"] {
-            assert_eq!(parse_index_list(bad), None, "{bad}");
+    fn notes_whose_end_tag_is_left_out_end_where_html_ends_them() {
+        let slide = |body: &str| {
+            format!(
+                "<main class=\"deck\"><section class=\"slide\" id=\"a\">{body}</section></main>"
+            )
+        };
+        for (with_notes, without) in [
+            // The next paragraph or heading ends a paragraph; what follows is the slide's.
+            (
+                "<p class=\"notes\">remember<p>Visible paragraph</p><h1>Title</h1>",
+                "<p>Visible paragraph</p><h1>Title</h1>",
+            ),
+            (
+                "<p class=\"notes\">remember <b>this</b><h2>Title</h2>",
+                "<h2>Title</h2>",
+            ),
+            // A list item ends at the next one, or with its list; an inner list is its own.
+            (
+                "<ul><li class=\"notes\">mine<ul><li>inner</li></ul><li>Shown</ul><p>After</p>",
+                "<ul><li>Shown</ul><p>After</p>",
+            ),
+            (
+                "<ul><li>Shown<li class=\"narration\">said</ul><p>After</p>",
+                "<ul><li>Shown</ul><p>After</p>",
+            ),
+            (
+                "<table><tr><td class=\"notes\">n<td>Cell<tr><td>Next</table>",
+                "<table><tr><td>Cell<tr><td>Next</table>",
+            ),
+            // In an SVG a tag can be a whole element; the shapes after it stay.
+            (
+                "<svg><text class=\"narration\"/><rect width=\"1\"/><circle r=\"2\"/></svg><p>After</p>",
+                "<svg><rect width=\"1\"/><circle r=\"2\"/></svg><p>After</p>",
+            ),
+            (
+                "<svg><g class=\"notes\"><text>private</text></g><rect/></svg>",
+                "<svg><rect/></svg>",
+            ),
+            // In HTML it is not: a `<div/>` holds what follows, and that goes with it.
+            (
+                "<h1>T</h1><div class=\"notes\"/>private</div><p>After</p>",
+                "<h1>T</h1><p>After</p>",
+            ),
+        ] {
+            assert_eq!(without_notes(&slide(with_notes)), slide(without), "{with_notes}");
         }
-        assert_eq!(parse_index_list("0-200000"), None, "too many");
+    }
+
+    #[test]
+    fn every_slide_says_its_place_on_an_exports_page() {
+        let placed = with_places(DECK);
+        assert!(placed.contains("<section data-slopslide-place=\"0\" class=\"slide\" id=\"a\">"));
+        assert!(placed
+            .contains("<section data-slopslide-place=\"1\" class=\"slide\" data-hidden id=\"b\">"));
+        assert!(placed.contains("<section data-slopslide-place=\"2\" class=\"slide\">C"));
+        assert!(placed
+            .contains("<section data-slopslide-place=\"3\" class=\"slide\" id=\"d\" data-hidden>"));
+        assert_eq!(placed.matches(PLACE_ATTR).count(), 4);
+        assert_eq!(ids(&placed), ["a", "b", "", "d"]);
+        assert_eq!(hidden(&placed), hidden(DECK));
+        // Only what the app takes for a slide has a place: another element with the class,
+        // which the player shows as one, has none and so is never taken for one of them.
+        let odd = "<main class=\"deck\"><div class=\"slide\" id=\"x\">X</div><section class=\"slide\" id=\"a\">A</section></main>";
+        assert_eq!(
+            with_places(odd),
+            "<main class=\"deck\"><div class=\"slide\" id=\"x\">X</div><section data-slopslide-place=\"0\" class=\"slide\" id=\"a\">A</section></main>"
+        );
+    }
+
+    #[test]
+    fn shows_every_slide() {
+        let shown = show_all(DECK);
+        assert_eq!(hidden(&shown), [false; 4]);
+        assert_eq!(ids(&shown), ["a", "b", "", "d"]);
+        assert!(shown.contains("<section class=\"slide\" id=\"b\">B</section>"));
+        assert!(shown.contains("<section class=\"slide\" id=\"d\">D</section>"));
+        assert_eq!(show_all(&shown), shown);
+        assert_eq!(hidden(&show_all(&keep_slides(DECK, &[3]))), [false]);
     }
 }

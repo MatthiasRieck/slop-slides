@@ -474,7 +474,13 @@ describe("workspace bar", () => {
     expect(screen.queryByRole("button", { name: /Export/ })).toBeNull();
     act(() =>
       useApp.setState({
-        exportRun: { kind: "video", dest: "/out/Talk.mp4", startedAt: 0, tracker: startTracker(0) },
+        exportRun: {
+          run: "r1",
+          deck: { id: "/decks/talk/deck.html", title: "Talk" },
+          kind: "video",
+          dest: "/out/Talk.mp4",
+          tracker: startTracker(0),
+        },
       }),
     );
     const button = screen.getByRole("button", { name: "Exporting: Getting ready" });

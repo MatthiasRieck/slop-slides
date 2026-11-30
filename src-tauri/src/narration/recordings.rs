@@ -251,7 +251,7 @@ mod tests {
             (found[1].state, found[1].recorded),
             (AudioState::Ready, true)
         );
-        assert_eq!(ready_audio(&edited, &deck).len(), 2);
+        assert_eq!(ready_audio(&edited, &deck, &[0, 1]).len(), 2);
 
         // Deleted, the service takes over again.
         delete_recording(&edited, "a").unwrap();
@@ -351,7 +351,7 @@ mod tests {
         assert_eq!((a.state, a.seconds), (AudioState::Ready, Some(seconds)));
         assert!(a.recorded && a.imported);
         // It is heard and played from the MP3.
-        let (samples, rate) = &ready_audio(&file, &deck)["a"];
+        let (samples, rate) = &ready_audio(&file, &deck, &[0])[&0];
         assert_eq!(*rate, 44_100);
         assert!((samples.len() as f64 / 44_100.0 - seconds).abs() < 0.001);
         let wav = playable(&file, "a").unwrap();

@@ -311,7 +311,7 @@ const EXPORT: Tool = Tool {
     describe: || {
         (
             format!(
-                "Export a deck as the app's Export menu does, when the user \
+                "Export a deck as the app's export dialog does, when the user \
                 asks for an export: `html` (one standalone HTML file with its assets inlined), \
                 `pdf` (one page per shown slide, selectable text), `pptx` (PowerPoint, one slide \
                 per shown slide: of editable shapes and text, which the app opening it lays out \
@@ -491,7 +491,7 @@ pub(super) fn export_deck(
     };
     if format == export::Format::Html {
         let path = dir.join(&request.dest);
-        deck::export(&file, &path, None, true)?;
+        deck::export(&file, &path)?;
         return Ok(export::report(&request, None, &path));
     }
     let session = session.ok_or_else(|| Error::msg("no workspace session"))?;

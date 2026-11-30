@@ -164,7 +164,7 @@ engines show slides differently, and each command stops to ask the user for appr
 
 When the user asks for an export (a PDF, a PowerPoint file, a video, slide images or a
 standalone HTML file), call `export_deck` with the deck's `path` and `format`: `pdf`, `pptx`,
-`video`, `images` or `html`. It makes the same files as the app's Export menu, into the
+`video`, `images` or `html`. It makes the same files as the app's export dialog, into the
 `exports/` folder next to the deck, named after its title, unless you give `dest`
 (workspace-relative). For `video` you may give `seconds_per_slide`, `fps`, `animate`,
 `narration`, `pause_before` and `pause_after`; left out, they are the narration timeline's

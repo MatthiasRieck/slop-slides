@@ -29,6 +29,9 @@ export async function initEventBridge(app: AppStore) {
     },
     () => {},
   );
+  // An export the page before this one started in this window (it was reloaded) has nobody left
+  // to follow or cancel it, and would keep every other export waiting: it is given up.
+  void api.abandonExports().catch(() => {});
   // Listing Codex models starts its app server; don't hold up the rest of the bridge.
   void app.getState().refreshProviders();
   try {

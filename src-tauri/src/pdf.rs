@@ -10,9 +10,10 @@
 //! as an image with its text hidden, and the page prints that image with the text on top,
 //! still as text (see `assets/pdf.js`).
 //!
-//! An export of some of the slides loads the deck showing exactly those (`&only=`, see
-//! protocol.rs). The file is printed under another name next to where it goes and takes its
-//! place only once it is whole (see [`PartFile`]).
+//! The window loads the page of the export's snapshot (see export_snapshot.rs), which shows
+//! exactly the slides the export holds, whatever becomes of the deck file meanwhile. The file
+//! is printed under another name next to where it goes and takes its place only once it is
+//! whole (see [`PartFile`]).
 
 use std::path::{Path, PathBuf};
 
@@ -20,9 +21,9 @@ use tauri::AppHandle;
 use tokio::sync::oneshot;
 
 use crate::error::{Error, Result};
-use crate::export_job::{Job, PartFile, Phase, Selection};
+use crate::export_job::{Job, PartFile, Phase};
+use crate::export_snapshot::Snapshot;
 use crate::export_window::{self, Helper, Page, TIMEOUT};
-use crate::{deck, html};
 
 /// PDF points per CSS pixel: 72 per inch over 96.
 const POINTS_PER_PX: f64 = 0.75;
@@ -51,32 +52,30 @@ impl PageSize {
     }
 }
 
-/// Prints the deck `file` (in the open workspace) to `dest` as a PDF of the slides `slides`
-/// names (see [`Selection::of`]), telling `job` how far it is. A failed or cancelled export
-/// leaves no file behind, and a file at `dest` as it was.
+/// Prints the slides of `snapshot` (the deck as the export holds it, see
+/// [`crate::export_snapshot`]) to `dest` as a PDF, a page each, telling `job` how far it is. A
+/// failed or cancelled export leaves no file behind, and a file at `dest` as it was.
 pub async fn export(
     app: &AppHandle,
-    file: &Path,
+    snapshot: &Snapshot,
     dest: &Path,
-    slides: Option<&[String]>,
     job: &Job<'_>,
 ) -> Result<()> {
-    let selection = Selection::of(&deck::load(file)?, slides)?;
-    let (width, height) = html::slide_size(&deck::read_html(file)?).pixels();
+    let (width, height) = snapshot.canvas();
     let dest = absolute_dest(dest)?;
     job.check()?;
     let part = PartFile::new(&dest);
     let part_file = part.path().to_path_buf();
     // A print that was started and not waited for to its end.
     let mut in_flight = None;
+    let served = snapshot.serve();
     let (window, signals) = export_window::open(
         app,
-        file,
+        &served.url("static&print"),
         (width, height),
         Page {
             label: "pdf-export",
             title: "PDF export",
-            query: selection.query("static&print"),
             script: PDF_JS,
             signal: SIGNAL_PATH,
             purpose: "printing",

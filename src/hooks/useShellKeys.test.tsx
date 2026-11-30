@@ -209,7 +209,13 @@ describe("runShellCommand", () => {
     expect(press("e", { shiftKey: true })).toBe(false);
     expect(useApp.getState().exportDialog).toBeNull();
     useApp.setState({
-      exportRun: { kind: "video", dest: "/out/Talk.mp4", startedAt: 0, tracker: startTracker(0) },
+      exportRun: {
+        run: "r1",
+        deck: { id: "/decks/talk/deck.html", title: "Talk" },
+        kind: "video",
+        dest: "/out/Talk.mp4",
+        tracker: startTracker(0),
+      },
     });
     expect(runShellCommand("export")).toBe(true);
     expect(useApp.getState().exportDialog).toBe("video");
@@ -227,7 +233,13 @@ describe("runShellCommand", () => {
   });
 
   it("goes to the export that runs, though its deck was closed or the dialog shows another format", () => {
-    const exportRun = { kind: "video" as const, dest: "/out/Talk.mp4", startedAt: 0, tracker: startTracker(0) };
+    const exportRun = {
+      run: "r1",
+      deck: { id: "/decks/talk/deck.html", title: "Talk" },
+      kind: "video" as const,
+      dest: "/out/Talk.mp4",
+      tracker: startTracker(0),
+    };
     useApp.setState({ deck: null, exportRun });
     expect(runShellCommand("export")).toBe(true);
     expect(useApp.getState().exportDialog).toBe("video");

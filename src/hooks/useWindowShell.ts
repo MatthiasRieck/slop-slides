@@ -5,7 +5,7 @@ import { leaveForWindowClose, useApp } from "../store";
 import { confirmDiscardDrawing } from "../svgStore";
 
 /** The app's name, and its window's title with nothing open. */
-export const APP_NAME = "SlopSlide";
+export const APP_NAME = "SlopSlides";
 
 /**
  * Whether the window may close: the user is asked about what closing it would lose, as when the

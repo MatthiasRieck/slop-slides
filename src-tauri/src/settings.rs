@@ -97,7 +97,7 @@ pub struct AppSettings {
     pub rewind: RewindSetting,
     pub providers: Providers,
     /// The library, where new decks from the start screen go: an absolute path, or None for
-    /// `SlopSlide` in the user's documents (see [`files::library_root`]).
+    /// `SlopSlides` in the user's documents (see [`files::library_root`]).
     pub library_folder: Option<String>,
 }
 

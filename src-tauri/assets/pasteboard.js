@@ -1,4 +1,4 @@
-/* SlopSlide pasteboard. The app adds it to the stage's slide preview, in view and edit mode (see
+/* SlopSlides pasteboard. The app adds it to the stage's slide preview, in view and edit mode (see
    src-tauri/src/protocol.rs); it is never part of deck.html or an export.
 
    The preview fills the whole stage area and the slide sits in its middle, at the size it has on

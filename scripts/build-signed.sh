@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a signed (and notarized) SlopSlide for macOS: SlopSlide.app and a .dmg.
+# Build a signed (and notarized) SlopSlides for macOS: SlopSlides.app and a .dmg.
 #
 #   scripts/build-signed.sh                 sign and notarize for this Mac's architecture
 #   scripts/build-signed.sh --no-notarize   sign only (e.g. with an Apple Development cert)
@@ -106,10 +106,10 @@ fi
 args=(--bundles app,dmg)
 bundle_dir=src-tauri/target/release/bundle
 
-step "Building SlopSlide (signed with \"$name\")"
+step "Building SlopSlides (signed with \"$name\")"
 pnpm tauri build "${args[@]}"
 
-app="$bundle_dir/macos/SlopSlide.app"
+app="$bundle_dir/macos/SlopSlides.app"
 [[ -d "$app" ]] || die "Build finished but $app is missing."
 
 step "Verifying the signature"

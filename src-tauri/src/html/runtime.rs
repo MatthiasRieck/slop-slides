@@ -6,6 +6,8 @@ use super::scan::rfind_ci;
 
 const RUNTIME_CSS: &str = include_str!("../../assets/runtime.css");
 const RUNTIME_JS: &str = include_str!("../../assets/runtime.js");
+// The start comments (here, and in review.rs and comments.rs) are matched whole, so they keep
+// the name the app had at first: decks in the wild hold them.
 pub(crate) const CSS_START: &str =
     "<!-- slopslide:runtime-css (managed by SlopSlide, do not edit) -->";
 const CSS_END: &str = "<!-- /slopslide:runtime-css -->";
@@ -62,6 +64,21 @@ pub fn without_runtime(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_comments_keep_the_apps_first_name() {
+        for (start, name) in [
+            (CSS_START, "runtime-css"),
+            (JS_START, "runtime-js"),
+            (crate::review::START, "review"),
+            (crate::comments::START, "comments"),
+        ] {
+            assert_eq!(
+                start,
+                format!("<!-- slopslide:{name} (managed by SlopSlide, do not edit) -->")
+            );
+        }
+    }
     use crate::html::fixtures::*;
     use crate::html::*;
     use crate::size::SlideSize;

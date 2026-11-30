@@ -1,6 +1,6 @@
-# SlopSlide features
+# SlopSlides features
 
-The full reference of what SlopSlide does, area by area. The [README](../README.md) has a
+The full reference of what SlopSlides does, area by area. The [README](../README.md) has a
 shorter tour with screenshots and clips; "How it works" below refers to
 [that section of the README](../README.md#how-it-works).
 
@@ -135,7 +135,7 @@ shorter tour with screenshots and clips; "How it works" below refers to
   terminal or editor, macOS asks for that app instead). Speech is
   transcribed on your computer with [Whisper](https://github.com/ggml-org/whisper.cpp) (small,
   multilingual); its model (190 MB) is downloaded on first use to `~/.slopslides/models`.
-- **Folders:** the start screen starts a deck in the library (`~/Documents/SlopSlide`) or, with
+- **Folders:** the start screen starts a deck in the library (`~/Documents/SlopSlides`) or, with
   **Change…** beside its **Location**, in any other folder, which **Use this folder for all new
   decks** makes the library from then on; it opens a folder (⌘O), a deck (in
   the folder it is in), a deck or a folder opened before (**Recent decks**, **Recent folders**),

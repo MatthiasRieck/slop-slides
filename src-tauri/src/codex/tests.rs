@@ -1388,7 +1388,7 @@ fn real_codex_lint_approval_test() {
         let bin = env::resolve_codex().expect("Codex installed");
         let dir = TempDir::new("lint-smoke");
         std::fs::write(dir.join("deck.html"), "<html><body><main class=\"deck\"><section class=\"slide\" id=\"smoke\"><div></section></main></body></html>").unwrap();
-        let lint = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/slopslide");
+        let lint = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/slopslides");
         assert!(lint.is_file(), "Build the app before running this test");
         let events = Mutex::new(Vec::new());
         let mut a = args(&dir);
@@ -1470,7 +1470,7 @@ fn real_codex_smoke_test() {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
         let bin=env::resolve_codex().expect("Codex installed");
         let dir=TempDir::new("real-smoke");
-        let lint=Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/slopslide");
+        let lint=Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/slopslides");
         let mut probe=Server::spawn(&bin,Some(dir.path()),&[]).unwrap();
         probe.initialize().await.unwrap();
         let models=probe.request("model/list",json!({})).await.unwrap();

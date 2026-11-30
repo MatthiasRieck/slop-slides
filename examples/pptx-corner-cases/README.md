@@ -1,6 +1,6 @@
 # PowerPoint corner cases
 
-Open `deck.html` in SlopSlide and export an editable PowerPoint to compare the
+Open `deck.html` in SlopSlides and export an editable PowerPoint to compare the
 browser and presentation layouts. The type slide requests Google Fonts, with
 system and local fallback stacks for offline rendering.
 

@@ -20,8 +20,8 @@
 //! code no unit test reaches: hidden windows, printing, captures. Locally:
 //!
 //! ```sh
-//! cargo build --manifest-path src-tauri/Cargo.toml --bin slopslide
-//! src-tauri/target/debug/slopslide --export-smoke fixtures/export-smoke/deck.html <out dir> \
+//! cargo build --manifest-path src-tauri/Cargo.toml --bin slopslides
+//! src-tauri/target/debug/slopslides --export-smoke fixtures/export-smoke/deck.html <out dir> \
 //!     "Export smoke test" "Shapes and pictures" "Gradient card" "Badge label"
 //! ```
 //!

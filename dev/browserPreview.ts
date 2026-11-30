@@ -8,7 +8,14 @@ import os from "node:os";
 import path from "node:path";
 import type { Plugin } from "vite";
 
-const library = path.join(os.homedir(), "Documents", "SlopSlide");
+/** Like `library_root` in src-tauri/src/files.rs: a library from when the app was "SlopSlide" is kept. */
+export function libraryFolder(documents: string): string {
+  const current = path.join(documents, "SlopSlides");
+  const legacy = path.join(documents, "SlopSlide");
+  return !fs.existsSync(current) && fs.existsSync(legacy) && fs.statSync(legacy).isDirectory() ? legacy : current;
+}
+
+const library = libraryFolder(path.join(os.homedir(), "Documents"));
 const userTemplates = path.join(os.homedir(), ".slopslides", "templates");
 const builtinTemplates = new URL("../src-tauri/templates/", import.meta.url);
 const asset = (name: string) => fs.readFileSync(new URL(`../src-tauri/assets/${name}`, import.meta.url), "utf8");

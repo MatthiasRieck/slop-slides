@@ -1,6 +1,6 @@
 # Motion study
 
-Open deck.html in SlopSlide and present it. Four editable slide states demonstrate
+Open deck.html in SlopSlides and present it. Four editable slide states demonstrate
 a text reveal, a hero moving from right to left, and a larger hero composition.
 Use Right/Space or click the right side; Left reverses the sequence.
 

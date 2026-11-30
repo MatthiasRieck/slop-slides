@@ -1,4 +1,4 @@
-/* SlopSlide video export helper (src-tauri/src/video.rs). The app runs it in the hidden window
+/* SlopSlides video export helper (src-tauri/src/video.rs). The app runs it in the hidden window
    that records a deck; it never becomes part of a deck. Each step answers by navigating to
    /.video-signal?<answer>, which the app catches and cancels.
 

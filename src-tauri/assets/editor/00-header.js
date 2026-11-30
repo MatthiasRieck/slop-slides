@@ -1,4 +1,4 @@
-/* SlopSlide slide editor. The app adds it to the stage's slide preview in edit mode (see
+/* SlopSlides slide editor. The app adds it to the stage's slide preview in edit mode (see
    src-tauri/src/protocol.rs); it is never part of deck.html or an export. It is one script, kept
    in the files of src-tauri/assets/editor/, which run in the order of their names as one closure
    (src-tauri/build.rs joins them): this one opens it and the last one closes it.

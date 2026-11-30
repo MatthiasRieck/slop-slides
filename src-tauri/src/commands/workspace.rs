@@ -150,7 +150,7 @@ pub fn forget_deck(path: String) -> Result<()> {
 }
 
 /// The library: the folder new decks from the start screen go in unless the user picks
-/// another, `~/Documents/SlopSlide` or the one the settings name. With `create` it is made
+/// another, `~/Documents/SlopSlides` or the one the settings name. With `create` it is made
 /// where it is missing, to be opened; without, this only says where it is.
 #[tauri::command(async)]
 pub fn library_folder(

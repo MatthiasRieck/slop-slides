@@ -1,4 +1,4 @@
-/* SlopSlide PowerPoint export helper (src-tauri/src/pptx/export.rs). The app runs it in the hidden
+/* SlopSlides PowerPoint export helper (src-tauri/src/pptx/export.rs). The app runs it in the hidden
    window that exports a deck; it never becomes part of a deck. Each step answers by navigating
    to /.pptx-signal?<answer>, which the app catches and cancels.
 

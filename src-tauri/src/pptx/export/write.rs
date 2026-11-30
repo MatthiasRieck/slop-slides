@@ -972,14 +972,14 @@ fn content_types(count: usize, notes: &[usize], media: &Media) -> String {
 
 fn core_xml(title: &str) -> String {
     format!(
-        "{XML_HEADER}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>{}</dc:title><dc:creator>SlopSlide</dc:creator></cp:coreProperties>",
+        "{XML_HEADER}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>{}</dc:title><dc:creator>SlopSlides</dc:creator></cp:coreProperties>",
         esc(title)
     )
 }
 
 fn app_xml(slides: usize) -> String {
     format!(
-        "{XML_HEADER}<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>SlopSlide</Application><Slides>{slides}</Slides></Properties>"
+        "{XML_HEADER}<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>SlopSlides</Application><Slides>{slides}</Slides></Properties>"
     )
 }
 
@@ -1027,6 +1027,6 @@ fn theme_xml() -> String {
     let line = "<a:ln w=\"6350\"><a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill></a:ln>";
     let effect = "<a:effectStyle><a:effectLst/></a:effectStyle>";
     format!(
-        "{XML_HEADER}<a:theme xmlns:a=\"{NS_A}\" name=\"SlopSlide\"><a:themeElements><a:clrScheme name=\"SlopSlide\">{colors}</a:clrScheme><a:fontScheme name=\"SlopSlide\"><a:majorFont><a:latin typeface=\"Calibri Light\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont><a:minorFont><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont></a:fontScheme><a:fmtScheme name=\"SlopSlide\"><a:fillStyleLst>{fill}{fill}{fill}</a:fillStyleLst><a:lnStyleLst>{line}{line}{line}</a:lnStyleLst><a:effectStyleLst>{effect}{effect}{effect}</a:effectStyleLst><a:bgFillStyleLst>{fill}{fill}{fill}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
+        "{XML_HEADER}<a:theme xmlns:a=\"{NS_A}\" name=\"SlopSlides\"><a:themeElements><a:clrScheme name=\"SlopSlides\">{colors}</a:clrScheme><a:fontScheme name=\"SlopSlides\"><a:majorFont><a:latin typeface=\"Calibri Light\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:majorFont><a:minorFont><a:latin typeface=\"Calibri\"/><a:ea typeface=\"\"/><a:cs typeface=\"\"/></a:minorFont></a:fontScheme><a:fmtScheme name=\"SlopSlides\"><a:fillStyleLst>{fill}{fill}{fill}</a:fillStyleLst><a:lnStyleLst>{line}{line}{line}</a:lnStyleLst><a:effectStyleLst>{effect}{effect}{effect}</a:effectStyleLst><a:bgFillStyleLst>{fill}{fill}{fill}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"
     )
 }

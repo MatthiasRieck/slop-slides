@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(editor, joined);
         let first = std::fs::read_to_string(&parts[0]).unwrap();
         let last = std::fs::read_to_string(parts.last().unwrap()).unwrap();
-        assert!(first.starts_with("/* SlopSlide slide editor."));
+        assert!(first.starts_with("/* SlopSlides slide editor."));
         assert!(
             first.trim_end().ends_with("(function () {"),
             "the first part opens the closure"

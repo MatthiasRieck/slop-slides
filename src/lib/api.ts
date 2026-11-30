@@ -563,7 +563,7 @@ export const api = {
   forgetDeck: (path: string) => invoke<void>("forget_deck", { path }),
   /**
    * The library, where new decks from the start screen go unless another folder is picked: the
-   * folder the settings name, or `SlopSlide` in the user's documents. With `create` it is made
+   * folder the settings name, or `SlopSlides` in the user's documents. With `create` it is made
    * where it is missing (to open it); without, this only says where it is.
    */
   libraryFolder: (create = false) => invoke<string>("library_folder", { create }),

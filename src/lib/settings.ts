@@ -19,7 +19,7 @@ export interface AppSettings {
   providers: Record<Provider, { enabled: boolean }>;
   /**
    * The library, the folder new decks from the start screen go in: its full path, or null for
-   * `SlopSlide` in the user's documents. `api.libraryFolder` gives where that is.
+   * `SlopSlides` in the user's documents. `api.libraryFolder` gives where that is.
    */
   libraryFolder: string | null;
 }

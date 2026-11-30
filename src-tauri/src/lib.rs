@@ -258,7 +258,7 @@ pub fn run() {
             commands::narration::set_narration_language,
         ])
         .build(context)
-        .expect("error while running SlopSlide")
+        .expect("error while running SlopSlides")
         .run(|app, event| match event {
             tauri::RunEvent::Exit => app.state::<voice::Voice>().shutdown(),
             // Opening the app again: a double-click in Finder, a click on its Dock icon.
@@ -322,7 +322,7 @@ mod build_profile_tests {
         assert_eq!(table("profile.dev.package.\"*\""), ["opt-level = 2"]);
         // The ones that need more keep asking for it.
         assert_eq!(table("profile.dev.package.rav1e"), ["opt-level = 3"]);
-        assert_eq!(table("profile.dev.package.slopslide"), ["opt-level = 2"]);
+        assert_eq!(table("profile.dev.package.slopslides"), ["opt-level = 2"]);
     }
 }
 

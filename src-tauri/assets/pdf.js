@@ -1,4 +1,4 @@
-/* SlopSlide PDF export helper (src-tauri/src/pdf.rs). The app runs it in the hidden window that
+/* SlopSlides PDF export helper (src-tauri/src/pdf.rs). The app runs it in the hidden window that
    prints a deck; it never becomes part of a deck. Each step answers by navigating to
    /.pdf-signal?<answer>, which the app catches and cancels.
 

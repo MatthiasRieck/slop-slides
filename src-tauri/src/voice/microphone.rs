@@ -28,12 +28,12 @@ pub fn silent(samples: &[f32]) -> bool {
 
 pub(super) const SILENT_MICROPHONE: &str =
     "The microphone only delivered silence, which usually means \
-SlopSlide may not use it. Allow it in System Settings › Privacy & Security › Microphone (when \
-SlopSlide runs from a terminal or an editor, allow that app), then try again.";
+SlopSlides may not use it. Allow it in System Settings › Privacy & Security › Microphone (when \
+SlopSlides runs from a terminal or an editor, allow that app), then try again.";
 
 #[cfg(target_os = "macos")]
-const NO_MICROPHONE_ACCESS: &str = "SlopSlide may not use the microphone. Allow it in System \
-Settings › Privacy & Security › Microphone (when SlopSlide runs from a terminal or an editor, \
+const NO_MICROPHONE_ACCESS: &str = "SlopSlides may not use the microphone. Allow it in System \
+Settings › Privacy & Security › Microphone (when SlopSlides runs from a terminal or an editor, \
 allow that app), then try again.";
 
 /// Makes sure the app may record the microphone, asking the user if they have not decided.

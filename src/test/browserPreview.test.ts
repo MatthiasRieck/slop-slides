@@ -3,9 +3,12 @@
  * The scripts the dev-only browser preview (dev/browserPreview.ts) adds to a deck page, which
  * mirror src-tauri/src/protocol.rs.
  */
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { pageFor, scriptTags, singleSlide, stageScriptAt, stageScripts } from "../../dev/browserPreview";
+import { libraryFolder, pageFor, scriptTags, singleSlide, stageScriptAt, stageScripts } from "../../dev/browserPreview";
 import OVERFLOW from "../../src-tauri/assets/overflow.js?raw";
 import PASTEBOARD from "../../src-tauri/assets/pasteboard.js?raw";
 import RUNTIME from "../../src-tauri/assets/runtime.js?raw";
@@ -111,5 +114,20 @@ describe("browser preview: one slide for a preview", () => {
     expect(pageFor(DECK, new URLSearchParams("v=1&show"))).toContain("assets/logo.png");
     expect(pageFor(DECK, new URLSearchParams("slide=plan"))).toBe(DECK);
     expect(singleSlide("<html><body><p>Page</p></body></html>", "a")).toBe("<html><body><p>Page</p></body></html>");
+  });
+});
+
+describe("browser preview: the library", () => {
+  it("is SlopSlides, or the folder by the app's first name where only that is there", () => {
+    const documents = mkdtempSync(join(tmpdir(), "slopslides-library-"));
+    try {
+      expect(libraryFolder(documents)).toBe(join(documents, "SlopSlides"));
+      mkdirSync(join(documents, "SlopSlide"));
+      expect(libraryFolder(documents)).toBe(join(documents, "SlopSlide"));
+      mkdirSync(join(documents, "SlopSlides"));
+      expect(libraryFolder(documents)).toBe(join(documents, "SlopSlides"));
+    } finally {
+      rmSync(documents, { recursive: true, force: true });
+    }
   });
 });

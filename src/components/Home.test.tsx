@@ -23,7 +23,7 @@ import { pickOption, tooltipOf } from "../test/ui";
 import { Home } from "./Home";
 
 const NOW = Date.now();
-const LIBRARY = "/Users/me/Documents/SlopSlide";
+const LIBRARY = "/Users/me/Documents/SlopSlides";
 let recent: RecentWorkspace[];
 let recentDecks: RecentDeck[];
 let importSkipped: string[];
@@ -186,9 +186,9 @@ describe("Home", () => {
     expect(invoke).not.toHaveBeenCalledWith("open_workspace", expect.anything());
   });
 
-  it("opens the SlopSlide library", async () => {
+  it("opens the SlopSlides library", async () => {
     render(<Home />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: /SlopSlide library/ })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /SlopSlides library/ })));
     expect(invoke).toHaveBeenCalledWith("open_workspace", { path: LIBRARY });
   });
 
@@ -406,14 +406,14 @@ describe("Home", () => {
     it("does not create the deck in a folder that cannot be made", async () => {
       invoke.mockImplementation(async (command: string, args?: { create?: boolean }) => {
         if (command !== "library_folder") return [];
-        if (args?.create) throw "Cannot use the folder H:\\SlopSlide: the drive is away. Choose another location.";
-        return "H:\\SlopSlide";
+        if (args?.create) throw "Cannot use the folder H:\\SlopSlides: the drive is away. Choose another location.";
+        return "H:\\SlopSlides";
       });
       render(<Home />);
-      await waitFor(() => expect(location().textContent).toBe("H:\\SlopSlide"));
+      await waitFor(() => expect(location().textContent).toBe("H:\\SlopSlides"));
       await act(async () => fireEvent.click(createButton()));
       expect(lastError(useApp.getState())).toBe(
-        "Cannot use the folder H:\\SlopSlide: the drive is away. Choose another location.",
+        "Cannot use the folder H:\\SlopSlides: the drive is away. Choose another location.",
       );
       expect(invoke).not.toHaveBeenCalledWith("create_deck", expect.anything());
       // The form is back, to choose another location; the settings are where the library is changed.
@@ -430,7 +430,7 @@ describe("Home", () => {
       });
       render(<Home />);
       await act(async () => {});
-      expect(location().textContent).toBe("SlopSlide library");
+      expect(location().textContent).toBe("SlopSlides library");
     });
   });
 
@@ -573,7 +573,7 @@ describe("Home", () => {
         within(row)
           .getAllByRole("button")
           .map((button) => button.textContent),
-      ).toEqual(["Open folder…", "Open deck…", "SlopSlide library", "Import PowerPoint…"]);
+      ).toEqual(["Open folder…", "Open deck…", "SlopSlides library", "Import PowerPoint…"]);
       expect(importButton().className).toBe(screen.getByRole("button", { name: /Open deck/ }).className);
     });
 

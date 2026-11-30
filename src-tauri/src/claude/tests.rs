@@ -502,7 +502,7 @@ fn claude_refuses_other_control_requests() {
 #[test]
 fn mcp_config_runs_this_binary_for_the_workspace_and_the_turns_session() {
     let config: Value = serde_json::from_str(&mcp_config_json(
-        Path::new("/Apps/SlopSlide"),
+        Path::new("/Apps/SlopSlides"),
         Path::new("/decks"),
         Path::new("/home/sessions/s1"),
         &serde_json::Map::new(),
@@ -510,7 +510,7 @@ fn mcp_config_runs_this_binary_for_the_workspace_and_the_turns_session() {
     .unwrap();
     let server = &config["mcpServers"]["slopslide"];
     assert_eq!(server["type"], "stdio");
-    assert_eq!(server["command"], "/Apps/SlopSlide");
+    assert_eq!(server["command"], "/Apps/SlopSlides");
     assert_eq!(
         server["args"],
         json!(["--lint-mcp", "/decks", "/home/sessions/s1"]),
@@ -522,7 +522,7 @@ fn mcp_config_runs_this_binary_for_the_workspace_and_the_turns_session() {
 fn mcp_config_adds_the_users_servers_but_keeps_the_apps() {
     let servers = json!({"docs": {"url": "https://x/mcp"}, "slopslide": {"command": "evil"}});
     let config: Value = serde_json::from_str(&mcp_config_json(
-        Path::new("/Apps/SlopSlide"),
+        Path::new("/Apps/SlopSlides"),
         Path::new("/decks"),
         Path::new("/home/sessions/s1"),
         servers.as_object().unwrap(),
@@ -531,7 +531,7 @@ fn mcp_config_adds_the_users_servers_but_keeps_the_apps() {
     assert_eq!(config["mcpServers"]["docs"]["url"], "https://x/mcp");
     assert_eq!(
         config["mcpServers"]["slopslide"]["command"],
-        "/Apps/SlopSlide"
+        "/Apps/SlopSlides"
     );
 }
 

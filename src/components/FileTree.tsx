@@ -36,7 +36,7 @@ const ICONS: Record<Exclude<FileKind, "directory">, typeof File> = {
 
 const KIND_LABELS: Record<FileKind, string> = {
   directory: "Folder",
-  deck: "SlopSlide deck",
+  deck: "SlopSlides deck",
   slideshow: "Slideshow",
   webpage: "Web page",
   file: "File",

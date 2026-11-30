@@ -22,7 +22,7 @@ import { TemplateSelect } from "./Templates";
 const fieldLabel = "text-xs text-muted-foreground";
 
 /**
- * Opens a folder for decks as the workspace: `folder`, or the SlopSlide library (made where it
+ * Opens a folder for decks as the workspace: `folder`, or the SlopSlides library (made where it
  * is missing) without one. False when it did not open.
  */
 async function openDeckFolder(folder?: string | null): Promise<boolean> {
@@ -269,7 +269,7 @@ export function Home() {
     <div className="relative flex h-full flex-col">
       <header data-tauri-drag-region className={cn("flex h-14 shrink-0 items-center", isMac ? "pl-[84px]" : "pl-4")}>
         <span data-tauri-drag-region className="text-sm font-semibold tracking-tight">
-          SlopSlide
+          SlopSlides
         </span>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto">
@@ -301,7 +301,7 @@ export function Home() {
               </Button>
               <Button variant="outline" size="lg" onClick={() => void openLibrary()}>
                 <Library data-icon="inline-start" />
-                SlopSlide library
+                SlopSlides library
               </Button>
               <ImportPptxButton job={pptx} size="lg" />
             </div>
@@ -507,7 +507,7 @@ export function NewDeckForm(props: {
                 title={location.path ?? undefined}
                 className="selectable min-w-0 flex-1 truncate rounded-md border bg-muted px-2 py-1 font-mono text-xs"
               >
-                {location.path ?? "SlopSlide library"}
+                {location.path ?? "SlopSlides library"}
               </span>
               <Button
                 type="button"

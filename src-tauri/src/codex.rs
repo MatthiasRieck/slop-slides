@@ -133,10 +133,10 @@ impl Server {
         Err(Error::msg("Codex exited before answering."))
     }
     async fn reject_unknown(&mut self, v: &Value) -> Result<()> {
-        self.send(&json!({"id":v["id"],"error":{"code":-32601,"message":"SlopSlide does not support this interactive request; no permission was granted."}})).await
+        self.send(&json!({"id":v["id"],"error":{"code":-32601,"message":"SlopSlides does not support this interactive request; no permission was granted."}})).await
     }
     async fn initialize(&mut self) -> Result<()> {
-        self.request("initialize",json!({"clientInfo":{"name":"slopslide","title":"SlopSlide","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
+        self.request("initialize",json!({"clientInfo":{"name":"slopslide","title":"SlopSlides","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
         self.send(&json!({"method":"initialized"})).await
     }
     async fn configuration(&mut self, dir: &Path) -> Result<(Value, Value)> {
@@ -225,7 +225,7 @@ pub async fn list_models(bin: &Path) -> Result<Vec<ModelInfo>> {
             json!({
                 "clientInfo": {
                     "name": "slopslide",
-                    "title": "SlopSlide",
+                    "title": "SlopSlides",
                     "version": env!("CARGO_PKG_VERSION"),
                 },
             }),

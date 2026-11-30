@@ -268,7 +268,7 @@ describe("App", () => {
 
   it("names its window after what is open, and asks before the window closes over unsaved edits", async () => {
     render(<App />);
-    expect(appWindow.setTitle).toHaveBeenLastCalledWith("SlopSlide");
+    expect(appWindow.setTitle).toHaveBeenLastCalledWith("SlopSlides");
     act(() => useApp.setState({ workspace: WORKSPACE, deck: deckFor(DECK_HTML) }));
     expect(appWindow.setTitle).toHaveBeenLastCalledWith("Talk — decks");
     await act(async () => {});

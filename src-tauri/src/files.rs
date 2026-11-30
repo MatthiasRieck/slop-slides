@@ -20,17 +20,26 @@ pub fn app_home() -> Result<PathBuf> {
     Ok(root)
 }
 
+/// What the library's folder was called when the app was "SlopSlide". Still the library where
+/// it is there and no new one is, so decks made back then stay where they are.
+const LEGACY_LIBRARY: &str = "SlopSlide";
+
 /// The folder new decks from the start screen go in, the library: `custom` when the settings
-/// name one, or `SlopSlide` in `documents` (the user's documents folder, or their home where
-/// there is none). Not created here: just showing where it is must not touch a drive that may
-/// be slow or away (see [`ensure_dir`]).
+/// name one, or `SlopSlides` in `documents` (the user's documents folder, or their home where
+/// there is none; see also [`LEGACY_LIBRARY`]). Not created here: just showing where it is must
+/// not touch a drive that may be slow or away (see [`ensure_dir`]).
 pub fn library_root(custom: Option<&str>, documents: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(custom) = custom.map(str::trim).filter(|c| !c.is_empty()) {
         return Ok(PathBuf::from(custom));
     }
-    documents
-        .map(|base| base.join("SlopSlide"))
-        .ok_or_else(|| Error::msg("cannot locate the documents folder"))
+    let documents = documents.ok_or_else(|| Error::msg("cannot locate the documents folder"))?;
+    let library = documents.join("SlopSlides");
+    let legacy = documents.join(LEGACY_LIBRARY);
+    Ok(if !library.exists() && legacy.is_dir() {
+        legacy
+    } else {
+        library
+    })
 }
 
 /// The library of this app (see [`library_root`]).
@@ -180,7 +189,7 @@ mod tests {
         let documents = || Some(PathBuf::from("/docs"));
         assert_eq!(
             library_root(None, documents()).unwrap(),
-            Path::new("/docs/SlopSlide")
+            Path::new("/docs/SlopSlides")
         );
         assert_eq!(
             library_root(Some("/decks"), documents()).unwrap(),
@@ -189,7 +198,7 @@ mod tests {
         // A folder named but empty is none.
         assert_eq!(
             library_root(Some("  "), documents()).unwrap(),
-            Path::new("/docs/SlopSlide")
+            Path::new("/docs/SlopSlides")
         );
         // The custom folder needs no documents folder; the default does.
         assert_eq!(
@@ -197,6 +206,26 @@ mod tests {
             Path::new("/decks")
         );
         assert!(library_root(None, None).is_err());
+    }
+
+    #[test]
+    fn a_library_from_before_the_app_was_renamed_is_kept() {
+        let dir = TempDir::new("files");
+        let library = || library_root(None, Some(dir.to_path_buf())).unwrap();
+        assert_eq!(library(), dir.join("SlopSlides"));
+        // A file by the old name is no library.
+        fs::write(dir.join("SlopSlide"), "x").unwrap();
+        assert_eq!(library(), dir.join("SlopSlides"));
+        fs::remove_file(dir.join("SlopSlide")).unwrap();
+        fs::create_dir(dir.join("SlopSlide")).unwrap();
+        assert_eq!(library(), dir.join("SlopSlide"));
+        // The settings' own folder still goes first, and so does a library by the new name.
+        assert_eq!(
+            library_root(Some("/decks"), Some(dir.to_path_buf())).unwrap(),
+            Path::new("/decks")
+        );
+        fs::create_dir(dir.join("SlopSlides")).unwrap();
+        assert_eq!(library(), dir.join("SlopSlides"));
     }
 
     #[test]

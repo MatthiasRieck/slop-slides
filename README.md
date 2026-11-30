@@ -1,4 +1,4 @@
-# SlopSlide
+# SlopSlides
 
 A desktop slide editor you drive by chatting. Describe a presentation, and an agent writes
 the slides. Keep talking to it to restyle, rewrite, split, or add slides while you watch them
@@ -6,7 +6,7 @@ change. You can also edit the slides directly, mark them up for review, compare 
 last Git commit, present them, narrate them, and export them as HTML, PDF, PowerPoint, PNG
 images or video. A deck is a plain folder: one `deck.html` and its images.
 
-![The SlopSlide window: the slide list on the left, the current slide in the middle and the chat with the agent on the right](docs/media/hero.png)
+![The SlopSlides window: the slide list on the left, the current slide in the middle and the chat with the agent on the right](docs/media/hero.png)
 
 ## Get it
 
@@ -169,11 +169,11 @@ to change how long it shows, or drag a narration to move it.
 <td><img src="docs/media/keyboard-shortcuts.png" alt="Settings on the Keyboard shortcuts section, with the filter box and the General shortcuts"><br><b>Keyboard shortcuts.</b> <code>?</code> lists every shortcut by where it works, with a box that filters the list by keys or by what they do.</td>
 </tr>
 <tr>
-<td><img src="docs/media/start-screen.png" alt="The start screen: the New deck form, the Open buttons, Recent decks and Recent folders"><br><b>Start screen.</b> Starts a deck in the library (<code>~/Documents/SlopSlide</code>) or any other folder, opens a folder or a deck, also one opened before, or imports a PowerPoint file.</td>
+<td><img src="docs/media/start-screen.png" alt="The start screen: the New deck form, the Open buttons, Recent decks and Recent folders"><br><b>Start screen.</b> Starts a deck in the library (<code>~/Documents/SlopSlides</code>) or any other folder, opens a folder or a deck, also one opened before, or imports a PowerPoint file.</td>
 <td><img src="docs/media/files-tab.png" alt="The Files tab with a folder of three decks and an image open as a preview"><br><b>Files.</b> The Files tab of the sidebar is the folder as a tree, and images open as a preview.</td>
 </tr>
 <tr>
-<td><img src="docs/media/hero-dark.png" alt="The SlopSlide window in dark appearance"><br><b>Light and dark.</b> The app follows the system's appearance, unless Settings › General › Appearance says Light or Dark.</td>
+<td><img src="docs/media/hero-dark.png" alt="The SlopSlides window in dark appearance"><br><b>Light and dark.</b> The app follows the system's appearance, unless Settings › General › Appearance says Light or Dark.</td>
 <td></td>
 </tr>
 </table>
@@ -274,7 +274,7 @@ and is tried again with a click.
 The composer shows a permissions picker for every agent. Each agent remembers its own mode:
 
 - **Ask for approval** (default): the agent reads and edits files in the workspace, fetches
-  web pages, and uses SlopSlide's own tools (`lint_deck`, `open_file`, `render_slide`, `ask_user`) without
+  web pages, and uses SlopSlides' own tools (`lint_deck`, `open_file`, `render_slide`, `ask_user`) without
   asking.
   Shell commands, files outside the workspace, and other tools ask first. (Codex runs
   commands inside its workspace sandbox and asks for anything beyond it.)
@@ -285,7 +285,7 @@ The composer shows a permissions picker for every agent. Each agent remembers it
 - **Custom** (Codex only): use the current Codex configuration, including sandbox, approval
   policy, and reviewer.
 
-SlopSlide's own MCP tools never ask in any mode. The selection is remembered locally and
+SlopSlides' own MCP tools never ask in any mode. The selection is remembered locally and
 can change while the agent works: Claude Code and GitHub Copilot apply it to the requests that
 follow, and switching to Full access also allows the requests waiting in chat. Codex fixes its
 sandbox and approval policy when a turn starts, so it applies a change from the next message.
@@ -362,7 +362,7 @@ src-tauri/src/
   find.rs               find and replace in the text on a deck's slides (never markup)
   lint.rs               HTML lint for deck.html: well-formed markup plus the deck format
                         rules; shown as the status button in the row under the slide
-  mcp.rs                stdio MCP server (`slopslide --lint-mcp [workspace] [session]`) exposing the
+  mcp.rs                stdio MCP server (`slopslides --lint-mcp [workspace] [session]`) exposing the
                         linter to the agent as its `lint_deck` tool, and `render_slide`
   render.rs             renders slides in a hidden window for `render_slide`, answering
                         the MCP server through the session folder
@@ -386,7 +386,7 @@ src-tauri/prompts/      the agent's system prompt and design references, compile
 src-tauri/templates/    the built-in templates, one deck.html each (served with the runtime)
 ```
 
-Each deck is a plain folder, `~/Documents/SlopSlide/<deck>/` unless another location is chosen:
+Each deck is a plain folder, `~/Documents/SlopSlides/<deck>/` unless another location is chosen:
 
 ```
 deck.html        the whole presentation: <section class="slide" id="…"> per slide,

@@ -905,7 +905,7 @@ impl Turn {
 /// headless mode has no way to compact one.
 fn compact_refusal(provider: Provider, session: Option<&str>) -> Option<&'static str> {
     if provider == Provider::Codex {
-        Some("Codex cannot compact the conversation from SlopSlide. Start a new chat instead.")
+        Some("Codex cannot compact the conversation from SlopSlides. Start a new chat instead.")
     } else if session.is_none() {
         Some("There is no conversation to compact yet.")
     } else {

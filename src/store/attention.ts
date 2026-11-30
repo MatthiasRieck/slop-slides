@@ -1,25 +1,26 @@
 // What the agent needs from the user while the chat is out of sight, for the marks on the
 // sidebar's toggle and on the Chat tab.
 import { memoizeLast } from "../lib/memo";
+import { awaitedOf } from "./messages";
 import type { AppState } from "./types";
 
-/** Why the chat wants a look: the agent waits for an approval, or its turn is running. */
-export type ChatAttention = "approval" | "working";
+/** Why the chat wants a look: the agent waits for an approval or an answer, or its turn is running. */
+export type ChatAttention = "approval" | "question" | "working";
 
 /** What the chat on show is up to that the user may want to know of; null when it is at rest. */
 export function chatAttention(state: Pick<AppState, "messages" | "running">): ChatAttention | null {
-  if (awaitsApproval(state.messages)) return "approval";
+  const awaited = awaits(state.messages);
+  if (awaited) return awaited;
   return state.running ? "working" : null;
 }
 
 /**
- * Whether the agent's last reply waits for an approval. The marks ask on every update of the
+ * What the agent's last reply waits for the user for. The marks ask on every update of the
  * store; the messages are looked through only when they changed.
  */
-const awaitsApproval = memoizeLast((messages: AppState["messages"]): boolean => {
-  const last = messages.findLast((message) => message.role === "assistant");
-  return last?.role === "assistant" && last.parts.some((p) => p.kind === "approval" && p.status === "pending");
-});
+const awaits = memoizeLast((messages: AppState["messages"]) =>
+  awaitedOf(messages.findLast((message) => message.role === "assistant")),
+);
 
 /** Whether the chat is on show: the sidebar is open on its tab. */
 export function chatVisible(state: Pick<AppState, "sidebarOpen" | "sidebarTab">): boolean {

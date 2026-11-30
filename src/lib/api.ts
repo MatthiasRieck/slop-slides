@@ -3,6 +3,7 @@ import type { SlideComment } from "./comments";
 import type { Stroke } from "./ink";
 import type { Provider, ProviderInfo } from "./models";
 import type { Approval, ApprovalDecision, PermissionMode } from "./permissions";
+import type { Question, QuestionReply } from "./questions";
 import type { AppSettings, EnvironmentCheck, SettingsPatch } from "./settings";
 import type { SizeInfo, SlideSize } from "./slideSize";
 import type { VideoOptions } from "./video";
@@ -322,6 +323,10 @@ export type AgentEvent =
   | { type: "approvalRequested"; approval: Approval }
   | { type: "approvalResolved"; id: string }
   | { type: "approvalReview"; id: string; status: string; detail: string | null }
+  /** The agent asks `questions` about the deck at `path` (workspace-relative) and waits for the reply. */
+  | { type: "questionsAsked"; id: string; path: string; questions: Question[] }
+  /** The questions `id` were answered, or nobody waits for the answer any more. */
+  | { type: "questionsClosed"; id: string }
   | { type: "openFile"; path: string }
   | { type: "started"; sessionId: string | null }
   | { type: "thinking" }
@@ -793,6 +798,8 @@ export const api = {
   setPermissionMode: (id: string, mode: PermissionMode) => invoke<void>("set_permission_mode", { id, mode }),
   respondApproval: (chat: string, id: string, decision: ApprovalDecision) =>
     invoke<void>("respond_approval", { chat, id, decision }),
+  respondQuestion: (chat: string, id: string, reply: QuestionReply) =>
+    invoke<void>("respond_question", { chat, id, reply }),
   interruptAgent: (id: string) => invoke<void>("interrupt_agent", { id }),
   /**
    * Sends `prompt` into the running turn, for chat message `message`; false when it did not

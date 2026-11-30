@@ -149,9 +149,9 @@ impl Server {
     }
 }
 
-/// How long Codex lets a tool of the app's MCP server run; generating narration audio for a
-/// whole deck takes minutes, far past Codex's 60-second default.
-const MCP_TOOL_TIMEOUT_SECS: u32 = 3600;
+/// How long Codex lets a tool of the app's MCP server run, far past its 60-second default:
+/// ask_user waits for the user, and has to give up before Codex does.
+const MCP_TOOL_TIMEOUT_SECS: u64 = crate::questions::WAIT_SECS + 60;
 
 /// `-c` overrides that add the app's MCP server, its tools approved up front.
 fn mcp_config_args(exe: &Path, dir: &Path, session: &Path) -> Vec<String> {

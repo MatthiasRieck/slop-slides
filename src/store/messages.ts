@@ -6,11 +6,23 @@ import type { EditElement } from "../lib/editTools";
 import { memoizeLast } from "../lib/memo";
 import type { Provider } from "../lib/models";
 import type { Approval } from "../lib/permissions";
+import type { Question } from "../lib/questions";
 import type { AppState, AppStore } from "./types";
 
 export type ChatPart =
   | { kind: "approval"; approval: Approval; status: "pending" | "resolved" | "expired" }
   | { kind: "approvalReview"; id: string; status: string; detail: string | null }
+  | {
+      kind: "questions";
+      id: string;
+      /** The deck the questions' slides are in, relative to the workspace folder. */
+      path: string;
+      questions: Question[];
+      /** `expired`: closed without an answer. */
+      status: "pending" | "answered" | "skipped" | "expired";
+      /** What each was answered with, once answered. */
+      answers?: string[][];
+    }
   | { kind: "text"; text: string }
   | {
       kind: "tool";
@@ -121,8 +133,19 @@ export function newReply(provider: Provider): AssistantMessage {
   };
 }
 
-export function expireApprovals(parts: ChatPart[]): ChatPart[] {
-  return parts.map((p) => (p.kind === "approval" && p.status === "pending" ? { ...p, status: "expired" } : p));
+/** `parts` with what still waits for the user (approvals, questions) closed. */
+export function expireRequests(parts: ChatPart[]): ChatPart[] {
+  return parts.map((p) =>
+    (p.kind === "approval" || p.kind === "questions") && p.status === "pending" ? { ...p, status: "expired" } : p,
+  );
+}
+
+/** What a reply waits for the user for: an approval (which comes first), or an answer. */
+export function awaitedOf(message: ChatMessage | undefined): "approval" | "question" | null {
+  if (message?.role !== "assistant") return null;
+  const pending = (kind: ChatPart["kind"]) =>
+    message.parts.some((p) => p.kind === kind && "status" in p && p.status === "pending");
+  return pending("approval") ? "approval" : pending("questions") ? "question" : null;
 }
 
 /** A reply's state once its part of the turn is over: nothing in it is still going on. */
@@ -130,7 +153,7 @@ export function settleReply(m: AssistantMessage): Partial<AssistantMessage> {
   return {
     thinking: false,
     compacting: false,
-    parts: expireApprovals(m.parts).map((p) =>
+    parts: expireRequests(m.parts).map((p) =>
       p.kind === "tool" && p.status === "running" ? { ...p, status: "done" } : p,
     ),
   };
@@ -142,7 +165,7 @@ export function settleInterrupted(message: ChatMessage): ChatMessage {
   return {
     ...message,
     ...(message.status === "streaming" ? { status: "interrupted" as const, thinking: false, compacting: false } : {}),
-    parts: expireApprovals(message.parts),
+    parts: expireRequests(message.parts),
   };
 }
 

@@ -36,6 +36,7 @@ mod pptx;
 mod process;
 mod protocol;
 mod providers;
+mod questions;
 mod render;
 mod review;
 mod rewind;
@@ -219,6 +220,7 @@ pub fn run() {
             commands::chat::steer_agent,
             commands::chat::permission_modes,
             commands::chat::respond_approval,
+            commands::chat::respond_question,
             commands::chat::set_permission_mode,
             commands::chat::agent_running,
             commands::chat::list_providers,

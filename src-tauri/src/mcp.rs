@@ -3,12 +3,15 @@
 //! asks the app, the same way, for images of slides (see render.rs). set_narration_audio
 //! makes an audio file the narration of a slide and times its words, and
 //! generate_narration_audio has the deck's voice say slides' narration scripts. export_deck
-//! exports a deck as the export dialog does (see export.rs).
+//! exports a deck as the export dialog does (see export.rs). ask_user asks the user questions
+//! in the chat and waits for the answers (see questions.rs).
 //! Started as `slopslide --lint-mcp [workspace root] [session folder]`. This file speaks the protocol; the
 //! tools are in `mcp/tools.rs` and `mcp/narration_tools.rs`.
 
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc, Mutex};
 
 use serde_json::{json, Value};
 
@@ -29,6 +32,7 @@ pub const TIMELINE_TOOL: &str = "narration_timeline";
 pub const BEATS_TOOL: &str = "narration_beats";
 pub const GENERATE_TOOL: &str = "generate_narration_audio";
 pub const EXPORT_TOOL: &str = "export_deck";
+pub const ASK_TOOL: &str = "ask_user";
 /// Claude Code's rule for every tool of this server, for `--allowedTools`; its tools are
 /// named `mcp__slopslide__<tool>`.
 pub const CLAUDE_TOOLS: &str = "mcp__slopslide";
@@ -85,18 +89,24 @@ pub fn serve(dir: &Path, given: Option<&Path>) {
         .ok()
         .map(|home| Sessions::new(&home));
     let session = |_: &Path| turn_session(given, sessions.as_ref(), dir);
-    let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
+    // Read beside the calls, which may wait for long: what cancels one arrives meanwhile.
+    let (sender, lines) = mpsc::channel();
+    let client = Arc::new(Client::default());
+    let listener = client.clone();
+    std::thread::spawn(move || listener.listen(std::io::stdin().lock(), &sender));
+    for line in lines {
         let response = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => handle_notifying(&request, dir, &session, &|notification| {
-                let mut stdout = std::io::stdout();
-                let _ = writeln!(stdout, "{notification}").and_then(|_| stdout.flush());
-            }),
+            Ok(request) => handle_notifying(
+                &request,
+                dir,
+                &session,
+                &|notification| {
+                    let mut stdout = std::io::stdout();
+                    let _ = writeln!(stdout, "{notification}").and_then(|_| stdout.flush());
+                },
+                &client,
+            ),
             Err(e) => Some(error(Value::Null, -32700, &format!("parse error: {e}"))),
         };
         if let Some(response) = response {
@@ -111,6 +121,54 @@ pub fn serve(dir: &Path, given: Option<&Path>) {
     narration_tools::shutdown();
 }
 
+/// What the client said that calls under way are to hear of.
+#[derive(Default)]
+pub struct Client(Mutex<Heard>);
+
+#[derive(Default)]
+struct Heard {
+    /// The requests it takes back, as JSON texts of their ids.
+    cancelled: HashSet<String>,
+    /// It is gone: nobody waits for any answer.
+    gone: bool,
+}
+
+impl Client {
+    /// Reads `input` until it closes, passing its lines on and noting what calls are to hear of.
+    fn listen(&self, input: impl BufRead, lines: &mpsc::Sender<String>) {
+        for line in input.lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            if let Some(id) = cancels(&line) {
+                self.heard().cancelled.insert(id);
+            }
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+        self.heard().gone = true;
+    }
+
+    /// Whether nobody waits for the answer to request `id` any more.
+    fn cancelled(&self, id: &Value) -> bool {
+        let heard = self.heard();
+        heard.gone || heard.cancelled.contains(&id.to_string())
+    }
+
+    fn heard(&self) -> std::sync::MutexGuard<'_, Heard> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// The request that `line` takes back, as the JSON text of its id, if it does.
+fn cancels(line: &str) -> Option<String> {
+    let message: Value = serde_json::from_str(line).ok()?;
+    let id = message["params"].get("requestId")?;
+    (message["method"] == "notifications/cancelled").then(|| id.to_string())
+}
+
 /// Answers one JSON-RPC message; notifications get no response. `session` finds the turn's session.
 #[cfg(test)]
 pub fn handle(
@@ -118,7 +176,7 @@ pub fn handle(
     dir: &Path,
     session: &dyn Fn(&Path) -> Option<PathBuf>,
 ) -> Option<Value> {
-    handle_notifying(request, dir, session, &|_| {})
+    handle_notifying(request, dir, session, &|_| {}, &Client::default())
 }
 
 /// The `notifications/progress` message telling the client that the call it gave `token` has
@@ -135,12 +193,14 @@ fn progress_notification(token: &Value, sent: u64, message: &str) -> Value {
 }
 
 /// [`handle`], giving `notify` the notifications a long tool call sends the client before
-/// its response: its progress, when the client asked for it with a progress token.
+/// its response: its progress, when the client asked for it with a progress token. A call that
+/// waits for the user stops once `client` takes it back.
 pub fn handle_notifying(
     request: &Value,
     dir: &Path,
     session: &dyn Fn(&Path) -> Option<PathBuf>,
     notify: &dyn Fn(Value),
+    client: &Client,
 ) -> Option<Value> {
     let id = request.get("id")?.clone();
     let result = match request["method"].as_str().unwrap_or("") {
@@ -167,6 +227,7 @@ pub fn handle_notifying(
                 dir,
                 session,
                 progress: &progress,
+                cancelled: &|| client.cancelled(&id),
             };
             let name = request["params"]["name"].as_str().unwrap_or_default();
             match tools::call(name, &call) {

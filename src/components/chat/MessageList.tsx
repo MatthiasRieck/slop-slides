@@ -1,4 +1,4 @@
-import { ArrowDown, ShieldAlert } from "lucide-react";
+import { ArrowDown, CircleHelp, ShieldAlert } from "lucide-react";
 import { memo, type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 
 import {
@@ -12,7 +12,7 @@ import {
 import { scrollBehavior } from "../../lib/motion";
 import { cn } from "../../lib/utils";
 import { type ChatMessage, useApp } from "../../store";
-import { retryTarget } from "../../store/messages";
+import { awaitedOf, retryTarget } from "../../store/messages";
 import { AssistantBlock } from "./AssistantBlock";
 import { MESSAGE_ITEM } from "./messageStyles";
 import { UserBubble } from "./UserBubble";
@@ -20,11 +20,15 @@ import { UserBubble } from "./UserBubble";
 /** How close to its end, in pixels, a conversation still counts as scrolled to its end. */
 const AT_END_WITHIN = 48;
 
-/** Whether the reply coming in waits for the user to allow or deny something. */
-const awaitsApproval = (message: ChatMessage | undefined) =>
-  message?.role === "assistant" &&
-  message.status === "streaming" &&
-  message.parts.some((p) => p.kind === "approval" && p.status === "pending");
+/** What the reply coming in waits for the user for, if it does. */
+const awaitedNow = (message: ChatMessage | undefined) =>
+  message?.role === "assistant" && message.status === "streaming" ? awaitedOf(message) : null;
+
+/** What the button that jumps to the end says the agent waits for down there. */
+const AWAITED = {
+  approval: { icon: ShieldAlert, text: "Approval needed", label: "Approval needed: jump to the request" },
+  question: { icon: CircleHelp, text: "Answer needed", label: "Answer needed: jump to the question" },
+};
 
 /** Whether the scroller says there is more of the conversation below what shows. */
 const awayFromEnd = (viewport: HTMLElement) =>
@@ -70,7 +74,7 @@ function useKeptPlace() {
 
 /**
  * The conversation, kept scrolled to the latest message unless the user scrolled up (then a
- * button jumps back down, which also says when the agent waits for an approval down there). A
+ * button jumps back down, which also says when the agent waits for the user down there). A
  * message the user sends is brought into view, wherever they had scrolled to. `children` show
  * in the place of a conversation that has no message yet: over the scroller, not in it, whose
  * content holds messages and nothing else. (The scroller counts every child of its content as a
@@ -101,7 +105,8 @@ function Conversation(props: {
   const messages = useApp((s) => s.messages);
   const running = useApp((s) => s.running);
   const last = messages.at(-1);
-  const approval = running && awaitsApproval(last);
+  const kind = running ? awaitedNow(last) : null;
+  const awaited = kind && AWAITED[kind];
   const retry = !running && retryTarget(messages) !== null;
 
   return (
@@ -128,16 +133,16 @@ function Conversation(props: {
         size="xs"
         // Those who asked their system for less motion get there at once.
         behavior={scrollBehavior()}
-        aria-label={approval ? "Approval needed: jump to the request" : "Jump to latest message"}
+        aria-label={awaited ? awaited.label : "Jump to latest message"}
         className={cn(
           // It floats over the conversation, so it is opaque: the outline button's own dark fill is not.
           "rounded-full px-3 shadow-sm data-[direction=end]:bottom-3 dark:bg-popover dark:hover:bg-[color-mix(in_oklch,var(--popover),var(--foreground)_8%)]",
-          approval && "border-warning/60 text-warning hover:text-warning",
+          awaited && "border-warning/60 text-warning hover:text-warning",
         )}
       >
-        {approval ? (
+        {awaited ? (
           <>
-            <ShieldAlert /> Approval needed <ArrowDown />
+            <awaited.icon /> {awaited.text} <ArrowDown />
           </>
         ) : (
           <>

@@ -48,6 +48,7 @@ describe("describeTool", () => {
     ["mcp__slopslide__narration_timeline", {}, Wrench, "Read the narration timeline", ""],
     ["mcp__slopslide__narration_beats", { slide: "intro" }, Wrench, "Set the narration beats of", "intro"],
     ["mcp__slopslide__generate_narration_audio", {}, Wrench, "Generated narration audio", ""],
+    ["mcp__slopslide__ask_user", { questions: [] }, Wrench, "Asked you", ""],
     ["mcp__slopslide__export_deck", { format: "pdf" }, Wrench, "Exported the deck as", "pdf"],
     ["Write", { file_path: 42 }, FileText, "Wrote", ""],
   ])("describes %s calls", (name, input, icon, label, target) => {

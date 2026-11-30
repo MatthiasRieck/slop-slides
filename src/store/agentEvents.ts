@@ -35,6 +35,22 @@ export function applyReplyEvent(m: AssistantMessage, event: ReplyEvent, chat: Re
           p.kind === "approval" && p.approval.id === event.id ? { ...p, status: "resolved" } : p,
         ),
       };
+    case "questionsAsked":
+      return {
+        ...m,
+        thinking: false,
+        parts: [
+          ...m.parts,
+          { kind: "questions", id: event.id, path: event.path, questions: event.questions, status: "pending" },
+        ],
+      };
+    case "questionsClosed":
+      return {
+        ...m,
+        parts: m.parts.map((p) =>
+          p.kind === "questions" && p.id === event.id && p.status === "pending" ? { ...p, status: "expired" } : p,
+        ),
+      };
     case "approvalReview": {
       const part: ChatPart = { kind: "approvalReview", id: event.id, status: event.status, detail: event.detail };
       const existing = m.parts.some((p) => p.kind === "approvalReview" && p.id === event.id);

@@ -1,10 +1,11 @@
-import type { AssistantMessage } from "../../store/messages";
+import { type AssistantMessage, awaitedOf } from "../../store/messages";
 
 /** What the agent is doing in a reply still coming in, in a word or two. */
 export function replyActivity(message: AssistantMessage): string {
   if (message.compacting) return "Compacting the conversation…";
   const last = message.parts.at(-1);
-  if (message.parts.some((p) => p.kind === "approval" && p.status === "pending")) return "Waiting for your approval…";
+  const awaited = awaitedOf(message);
+  if (awaited) return awaited === "approval" ? "Waiting for your approval…" : "Waiting for your answer…";
   if (message.thinking || !last) return "Thinking…";
   if (last.kind === "text") return "Writing…";
   return "Working…";

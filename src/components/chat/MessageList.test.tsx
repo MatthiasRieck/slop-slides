@@ -235,6 +235,24 @@ describe("the conversation's scroller", () => {
     fireEvent.click(pill());
     expect(list.scrollTop).toBe(end(list));
   });
+
+  it("says on the way back when the agent waits for an answer down there", () => {
+    conversation(1000);
+    layout.scroll(0);
+    act(() =>
+      useApp.setState({
+        messages: [
+          said("u", "Hi"),
+          {
+            ...reply("Hello"),
+            parts: [{ kind: "questions", id: "q", path: "deck.html", questions: [], status: "pending" }],
+          },
+        ],
+      }),
+    );
+    expect(pill().getAttribute("aria-label")).toBe("Answer needed: jump to the question");
+    expect(pill().textContent).toContain("Answer needed");
+  });
 });
 
 const placeholder = <p data-testid="start">Ask for something</p>;

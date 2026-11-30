@@ -6,6 +6,7 @@ import {
   Film,
   LayoutTemplate,
   Lock,
+  Maximize,
   Search,
   Wand2,
   ZoomIn,
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Slider } from "@/components/ui/slider";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Slide } from "../../lib/api";
 import { cn } from "../../lib/utils";
@@ -33,7 +35,7 @@ import { LintStatus } from "../LintStatus";
 import { LayoutPicker } from "../Templates";
 import { useSlideReport } from "./editorState";
 import { isMoved, useShownView, useStageView } from "./stageView";
-import { ZOOM_LEVELS, ZOOM_STEP } from "./usePasteboard";
+import { sliderOf, ZOOM_LEVELS, ZOOM_STEP, zoomOf } from "./usePasteboard";
 
 /**
  * The row under the slide: on the left the search and what shows or folds away the deck's
@@ -54,6 +56,8 @@ export const StageFooter = memo(function StageFooter(props: {
   onZoomBy: (factor: number) => void;
   /** Zooms to `k` times the size the slide fits the stage at. */
   onZoomTo: (k: number) => void;
+  /** The same for each zoom the slider passes as it is dragged. */
+  onZoomThrough: (k: number) => void;
   /** Takes the selection out of the preview, for the screenshot Tidy layout sends. */
   onClearSelection: () => void;
 }) {
@@ -64,7 +68,7 @@ export const StageFooter = memo(function StageFooter(props: {
   const locked = !!slide?.locked;
   const picked = useApp((s) => s.railSelected.length);
   return (
-    <div className="grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 px-3 text-xs text-muted-foreground">
+    <div className="@container/footer grid h-10 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-2 px-3 text-xs text-muted-foreground">
       <div className="flex items-center gap-1">
         <Button
           variant="ghost"
@@ -110,7 +114,14 @@ export const StageFooter = memo(function StageFooter(props: {
         </Button>
       </div>
       <div className="flex items-center justify-end">
-        {slide && <ZoomControls onFit={props.onResetView} onZoomBy={props.onZoomBy} onZoomTo={props.onZoomTo} />}
+        {slide && (
+          <ZoomControls
+            onFit={props.onResetView}
+            onZoomBy={props.onZoomBy}
+            onZoomTo={props.onZoomTo}
+            onZoomThrough={props.onZoomThrough}
+          />
+        )}
         {overflow.length > 0 && (
           <Tooltip>
             <TooltipTrigger
@@ -258,12 +269,17 @@ function SlideCounter({ index, count }: { index: number; count: number }) {
 const percent = (zoom: number) => `${Math.round(zoom * 100)}%`;
 
 /**
- * The stage's zoom: out, in, and between them how far it is zoomed, which opens the levels to go
- * to. "Fit" is the whole slide in the stage, where every slide starts; the percentages are the
+ * The stage's zoom: out, in, and between them a slider (if there is room); then how far it is
+ * zoomed, which opens the levels to go to, and a button to fit the slide. "Fit" is the whole slide in the stage, where every slide starts; the percentages are the
  * slide's own pixels against the screen's, so 100% shows it at its real size. It follows the
  * pasteboard's view by itself, and renders when the zoom changes, not as the slide is panned.
  */
-function ZoomControls(props: { onFit: () => void; onZoomBy: (factor: number) => void; onZoomTo: (k: number) => void }) {
+function ZoomControls(props: {
+  onFit: () => void;
+  onZoomBy: (factor: number) => void;
+  onZoomTo: (k: number) => void;
+  onZoomThrough: (k: number) => void;
+}) {
   // How far the view is zoomed once it is panned or zoomed; null while it shows the whole slide.
   const zoomed = useShownView((view) => (view && isMoved(view) ? view.k : null));
   const fitScale = useStageView((s) => s.fitScale);
@@ -281,6 +297,23 @@ function ZoomControls(props: { onFit: () => void; onZoomBy: (factor: number) => 
       >
         <ZoomOut />
       </Button>
+      <div className="hidden w-20 px-1 @3xl/footer:block">
+        <Slider
+          aria-label="Zoom"
+          value={sliderOf(zoomed ?? 1)}
+          getAriaValueText={() => level}
+          onValueChange={(next) => props.onZoomThrough(zoomOf(Array.isArray(next) ? (next[0] ?? 0) : next))}
+        />
+      </div>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        tooltip="Zoom in"
+        shortcut="mod+plus"
+        onClick={() => props.onZoomBy(ZOOM_STEP)}
+      >
+        <ZoomIn />
+      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -289,7 +322,6 @@ function ZoomControls(props: { onFit: () => void; onZoomBy: (factor: number) => 
               size="xs"
               aria-label={`Zoom: ${level}`}
               tooltip="Zoom level. Fit shows the whole slide"
-              shortcut="mod+0"
               className="min-w-10 px-1 font-normal tabular-nums"
             />
           }
@@ -315,14 +347,8 @@ function ZoomControls(props: { onFit: () => void; onZoomBy: (factor: number) => 
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        tooltip="Zoom in"
-        shortcut="mod+plus"
-        onClick={() => props.onZoomBy(ZOOM_STEP)}
-      >
-        <ZoomIn />
+      <Button variant="ghost" size="icon-xs" tooltip="Fit to screen" shortcut="mod+0" onClick={props.onFit}>
+        <Maximize />
       </Button>
     </ButtonGroup>
   );

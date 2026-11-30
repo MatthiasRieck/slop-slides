@@ -3602,6 +3602,36 @@ describe("Stage", () => {
         expect(post).toHaveBeenCalledWith({ type: "slop:camera", zoomTo: 4 }, "*");
       });
 
+      it("fits the slide with a button of its own", () => {
+        const { container } = render(<Stage />);
+        const viewer = stageFrame(container);
+        fireEvent.load(viewer);
+        const post = vi.spyOn(viewer.contentWindow!, "postMessage");
+        fireEvent.click(screen.getByRole("button", { name: "Fit to screen" }));
+        expect(post).toHaveBeenLastCalledWith({ type: "slop:camera", home: true }, "*");
+        expect(tooltipOf(screen.getByRole("button", { name: "Fit to screen" }))).toBe("Fit to screenCtrl+0");
+      });
+
+      it("zooms with a slider, which follows the view and leaves the zoom keys alone", () => {
+        const { container } = render(<Stage />);
+        const viewer = stageFrame(container);
+        fireEvent.load(viewer);
+        const post = vi.spyOn(viewer.contentWindow!, "postMessage");
+        const slider = container.querySelector<HTMLInputElement>('input[type="range"]')!;
+        expect(slider.getAttribute("aria-valuetext")).toBe("Fit");
+        fireEvent.change(slider, { target: { value: "100" } });
+        const [sent] = post.mock.calls.at(-1)! as unknown as [{ zoomTo: number; live: boolean }];
+        expect(sent.live).toBe(true);
+        expect(sent.zoomTo).toBeCloseTo(8, 9);
+        fromFrame(viewer, { type: "slop:view", slide: "intro", x: 0, y: 0, k: 8 });
+        expect(slider.getAttribute("aria-valuetext")).toBe("400%");
+        expect(Number(slider.getAttribute("aria-valuenow"))).toBeCloseTo(100, 9);
+        fromFrame(viewer, { type: "slop:view", slide: "intro", x: 0, y: 0, k: 0.1 });
+        expect(Number(slider.getAttribute("aria-valuenow"))).toBeCloseTo(0, 9);
+        fireEvent.keyDown(slider, { key: "0", ctrlKey: true });
+        expect(post).toHaveBeenLastCalledWith({ type: "slop:camera", home: true }, "*");
+      });
+
       it("zooms with ⌘+ / ⌘- and fits with ⌘0 or 0 pressed in the app, unless typing or presenting", () => {
         const { container } = render(
           <>

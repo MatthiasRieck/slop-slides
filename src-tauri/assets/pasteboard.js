@@ -2,16 +2,18 @@
    src-tauri/src/protocol.rs); it is never part of deck.html or an export.
 
    The preview fills the whole stage area and the slide sits in its middle, at the size it has on
-   the stage. The surroundings are an endless pasteboard: drag with the middle button (pressed
+   the stage. The surroundings are a pasteboard: drag with the middle button (pressed
    mouse wheel), swipe on a trackpad or hold Space and drag to pan; turn the mouse wheel, pinch or
    Ctrl/⌘+scroll to zoom, or press Ctrl/⌘ with + or -; 0, with Ctrl/⌘ or without, returns to the
    start. Without the slide editor, dragging with the
    primary button pans too, except from text, which it selects instead (even text under an
    invisible layer the deck spreads over the slide), and from links and other controls. The slide's frame (outline and shadow) moves with it.
+   However it is moved, a tenth of the slide stays in view each way (see `bounded`).
    The view is reported as { type: "slop:view", slide, x, y, k } (pan in px, zoom) and restored
    with { type: "slop:camera", x, y, k } or { type: "slop:camera", home: true }. The app's zoom
    buttons send { type: "slop:camera", zoomBy: factor } and { type: "slop:camera", zoomTo: k },
-   which zoom around the middle of the view, keeping what is there in place. The app also
+   which zoom around the middle of the view, keeping what is there in place; with `live: true`, as
+   its zoom slider sends while it is dragged, that is part of a gesture. The app also
    sends { type: "slop:canvas", color, accent, ... }: the color of the panel around the slide and
    the palette's colors (src/index.css) as `--slop-*`, for what the preview and the editor draw.
    A press on the preview while it lacks keyboard focus posts { type: "slop:focus" }, and the
@@ -63,6 +65,8 @@
 
   var MIN_ZOOM = 0.1;
   var MAX_ZOOM = 8;
+  // How much of the slide stays in view each way, as a share of it (or of the view, if smaller).
+  var KEPT_IN_VIEW = 0.1;
   var WHEEL_ZOOM = 0.005;
   var DRAG_THRESHOLD = 3;
   // Wheel events closer together than this belong to one gesture (a swipe and its momentum).
@@ -251,6 +255,44 @@
     return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
   }
 
+  /** `at` moved so that a span `size` long keeps its share inside the one from `from` to `to`. */
+  function kept(at, size, from, to) {
+    var part = KEPT_IN_VIEW * Math.min(size, to - from);
+    return Math.min(to - part, Math.max(from + part - size, at));
+  }
+
+  /**
+   * The view closest to this one that keeps the slide in reach: across and down, a tenth of it is
+   * in sight. Beside other slides the window reaches past what the stage shows of it, so there
+   * what counts is the box the slides lie in together.
+   */
+  function bounded(x, y, k) {
+    k = clampZoom(k);
+    var view = { x: x, y: y, k: k };
+    // A window without a size (a preview not laid out) has nothing to keep the slide in.
+    if (!window.innerWidth || !window.innerHeight) return view;
+    var h = home();
+    var left = 0;
+    var top = 0;
+    var right = window.innerWidth;
+    var bottom = window.innerHeight;
+    if (neighbors.length) {
+      var lefts = [h.x];
+      var tops = [h.y];
+      neighbors.forEach(function (cell) {
+        lefts.push(cell.x);
+        tops.push(cell.y);
+      });
+      left = Math.min.apply(null, lefts);
+      top = Math.min.apply(null, tops);
+      right = Math.max.apply(null, lefts) + STAGE_W;
+      bottom = Math.max.apply(null, tops) + STAGE_H;
+    }
+    view.x = kept(h.x + x, STAGE_W * h.s * k, left, right) - h.x;
+    view.y = kept(h.y + y, STAGE_H * h.s * k, top, bottom) - h.y;
+    return view;
+  }
+
   /** Has the compositor move the slide and its frame, or no longer. */
   function promote(on) {
     [deck, frame].forEach(function (el) {
@@ -273,7 +315,7 @@
 
   /** Moves the view at once, as keys, the app's buttons and a restored view do. */
   function setCamera(x, y, k) {
-    cam = { x: x, y: y, k: clampZoom(k) };
+    cam = bounded(x, y, k);
     settle();
   }
 
@@ -282,7 +324,7 @@
    * events that frame brings.
    */
   function moveCamera(x, y, k) {
-    cam = { x: x, y: y, k: clampZoom(k) };
+    cam = bounded(x, y, k);
     if (!gesture) promote(true);
     gesture = true;
     if (!cameraFrame) cameraFrame = window.requestAnimationFrame(applyCamera);
@@ -297,9 +339,12 @@
   }
 
   /** Zooms by `factor` around the middle of the view, as the zoom buttons and keys do. */
-  function zoomBy(factor) {
+  function zoomBy(factor, live) {
     var to = zoomedAt(window.innerWidth / 2, window.innerHeight / 2, factor);
-    setCamera(to.x, to.y, to.k);
+    if (!live) return setCamera(to.x, to.y, to.k);
+    moveCamera(to.x, to.y, to.k);
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(settle, WHEEL_GESTURE_MS);
   }
 
   // How much one press of a zoom key or button zooms.
@@ -311,7 +356,10 @@
   }
   applyCamera();
   // Registered after the player's, which fits the slide to the window on resize.
-  window.addEventListener("resize", applyCamera);
+  window.addEventListener("resize", function () {
+    cam = bounded(cam.x, cam.y, cam.k);
+    applyCamera();
+  });
 
   // Each slide of a show starts fit to the window.
   if (show) {
@@ -883,6 +931,8 @@
       });
     if (neighbors.length) root.setAttribute("data-slop-grid", "");
     else root.removeAttribute("data-slop-grid");
+    cam = bounded(cam.x, cam.y, cam.k);
+    applyCamera();
   }
 
   window.addEventListener("message", function (event) {
@@ -899,7 +949,7 @@
     if (data.type === "slop:camera") {
       if (data.home) setCamera(0, 0, 1);
       else if (Number.isFinite(data.zoomBy) && data.zoomBy > 0) zoomBy(data.zoomBy);
-      else if (Number.isFinite(data.zoomTo) && data.zoomTo > 0) zoomBy(data.zoomTo / cam.k);
+      else if (Number.isFinite(data.zoomTo) && data.zoomTo > 0) zoomBy(data.zoomTo / cam.k, data.live === true);
       else if ([data.x, data.y, data.k].every(Number.isFinite)) setCamera(data.x, data.y, data.k);
     } else if (data.type === "slop:canvas") {
       if (typeof data.color === "string") root.style.setProperty("--slop-canvas", data.color);

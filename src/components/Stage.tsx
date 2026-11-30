@@ -222,6 +222,7 @@ export function Stage() {
           onResetView={pasteboard.resetView}
           onZoomBy={pasteboard.zoomBy}
           onZoomTo={pasteboard.zoomTo}
+          onZoomThrough={pasteboard.zoomThrough}
           onClearSelection={editor.clearSelection}
         />
       )}

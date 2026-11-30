@@ -137,3 +137,18 @@ describe("keepsKey", () => {
     expect(keepsKey(pressed(button, { key: "z", metaKey: true }))).toBe(false);
   });
 });
+
+describe("keepsKey in a slider's input", () => {
+  it("keeps plain keys, and leaves shortcuts with a modifier to the app", () => {
+    const slider = document.createElement("input");
+    slider.type = "range";
+    const kept = (init: KeyboardEventInit) => {
+      let keeps: boolean | undefined;
+      slider.addEventListener("keydown", (event) => (keeps = keepsKey(event)), { once: true });
+      slider.dispatchEvent(new KeyboardEvent("keydown", init));
+      return keeps;
+    };
+    expect(kept({ key: "ArrowRight" })).toBe(true);
+    expect(kept({ key: "0", ctrlKey: true })).toBe(false);
+  });
+});

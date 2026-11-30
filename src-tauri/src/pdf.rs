@@ -9,6 +9,11 @@
 //! that fade out come out black, masks break), so there each slide's decor is first captured
 //! as an image with its text hidden, and the page prints that image with the text on top,
 //! still as text (see `assets/pdf.js`).
+//!
+//! The window loads the page of the export's snapshot (see export_snapshot.rs), which shows
+//! exactly the slides the export holds, whatever becomes of the deck file meanwhile. The file
+//! is printed under another name next to where it goes and takes its place only once it is
+//! whole (see [`PartFile`]).
 
 use std::path::{Path, PathBuf};
 
@@ -16,8 +21,9 @@ use tauri::AppHandle;
 use tokio::sync::oneshot;
 
 use crate::error::{Error, Result};
+use crate::export_job::{Job, PartFile, Phase};
+use crate::export_snapshot::Snapshot;
 use crate::export_window::{self, Helper, Page, TIMEOUT};
-use crate::{deck, html};
 
 /// PDF points per CSS pixel: 72 per inch over 96.
 const POINTS_PER_PX: f64 = 0.75;
@@ -46,19 +52,30 @@ impl PageSize {
     }
 }
 
-/// Prints the deck `file` (in the open workspace) to `dest` as a PDF.
-pub async fn export(app: &AppHandle, file: &Path, dest: &Path) -> Result<()> {
-    let (width, height) = html::slide_size(&deck::read_html(file)?).pixels();
+/// Prints the slides of `snapshot` (the deck as the export holds it, see
+/// [`crate::export_snapshot`]) to `dest` as a PDF, a page each, telling `job` how far it is. A
+/// failed or cancelled export leaves no file behind, and a file at `dest` as it was.
+pub async fn export(
+    app: &AppHandle,
+    snapshot: &Snapshot,
+    dest: &Path,
+    job: &Job<'_>,
+) -> Result<()> {
+    let (width, height) = snapshot.canvas();
     let dest = absolute_dest(dest)?;
-    let dest_file = dest.clone();
+    job.check()?;
+    let part = PartFile::new(&dest);
+    let part_file = part.path().to_path_buf();
+    // A print that was started and not waited for to its end.
+    let mut in_flight = None;
+    let served = snapshot.serve();
     let (window, signals) = export_window::open(
         app,
-        file,
+        &served.url("static&print"),
         (width, height),
         Page {
             label: "pdf-export",
             title: "PDF export",
-            query: "static&print",
             script: PDF_JS,
             signal: SIGNAL_PATH,
             purpose: "printing",
@@ -73,13 +90,13 @@ pub async fn export(app: &AppHandle, file: &Path, dest: &Path) -> Result<()> {
         task: "printing",
     };
     let printed = async {
-        let ready = helper.answer("ready").await?;
+        let ready = job.unless_cancelled(helper.answer("ready")).await?;
         let slides: usize = ready
             .get("slides")
             .and_then(|n| n.parse().ok())
             .unwrap_or(0);
         if slides == 0 {
-            return Err(Error::msg("the deck has no shown slides to export"));
+            return Err(Error::msg(crate::export_job::NO_SHOWN_SLIDES));
         }
         let page = platform::paper(PageSize::of_slides(width, height));
         let slide_height = print_height(page, width);
@@ -92,27 +109,73 @@ pub async fn export(app: &AppHandle, file: &Path, dest: &Path) -> Result<()> {
                 .await?;
         }
         if cfg!(target_os = "macos") {
-            flatten_decor(&mut helper, slides, width).await?;
+            flatten_decor(&mut helper, slides, width, job).await?;
         }
+        job.writing();
+        job.check()?;
         let (tx, rx) = oneshot::channel::<Result<()>>();
+        let print_to = part_file.clone();
         window
-            .with_webview(move |platform| platform::print(platform, dest, page, tx))
+            .with_webview(move |platform| platform::print(platform, print_to, page, tx))
             .map_err(|e| Error::msg(format!("cannot reach the webview: {e}")))?;
-        tokio::time::timeout(TIMEOUT, rx)
-            .await
-            .map_err(|_| Error::msg("printing the PDF took too long"))?
-            .map_err(|_| Error::msg("printing the PDF was cancelled"))??;
-        if cfg!(target_os = "macos") {
-            let mut pdf = std::fs::read(&dest_file)?;
-            if crop_to_whole_points(&mut pdf) > 0 {
-                std::fs::write(&dest_file, pdf)?;
+        match wait_for_print(job, rx, TIMEOUT).await {
+            Print::Ended(printed) => printed?,
+            Print::InFlight(error, rx) => {
+                in_flight = Some(rx);
+                return Err(error);
             }
         }
-        Ok(())
+        if cfg!(target_os = "macos") {
+            let mut pdf = std::fs::read(&part_file)?;
+            if crop_to_whole_points(&mut pdf) > 0 {
+                std::fs::write(&part_file, pdf)?;
+            }
+        }
+        job.check()
     }
     .await;
     let _ = window.destroy();
-    printed
+    if let Err(error) = printed {
+        if let Some(print) = in_flight {
+            // Nothing stops the platform's print: it may yet write the file.
+            tauri::async_runtime::spawn(discard_once_printed(part, print, TIMEOUT));
+        }
+        return Err(error);
+    }
+    part.commit()
+}
+
+/// The platform's print, as it reports its end.
+type Printing = oneshot::Receiver<Result<()>>;
+
+/// What became of a print that was waited for.
+enum Print {
+    /// It ended, well or not.
+    Ended(Result<()>),
+    /// The wait was given up, with this error, while it still runs.
+    InFlight(Error, Printing),
+}
+
+/// Waits for `print` to end: at most `limit`, and only until `job` is cancelled.
+async fn wait_for_print(job: &Job<'_>, mut print: Printing, limit: std::time::Duration) -> Print {
+    let waited = job
+        .unless_cancelled(async { Ok(tokio::time::timeout(limit, &mut print).await) })
+        .await;
+    match waited {
+        Ok(Ok(ended)) => Print::Ended(
+            ended.unwrap_or_else(|_| Err(Error::msg("printing the PDF was cancelled"))),
+        ),
+        Ok(Err(_)) => Print::InFlight(Error::msg("printing the PDF took too long"), print),
+        Err(cancelled) => Print::InFlight(cancelled, print),
+    }
+}
+
+/// Removes the file of an export that gave up on its `print` once the print has ended (or after
+/// `limit`, should it never say so): the platform writes the file when it finishes, which may
+/// be after the export has failed, and removing it any sooner would leave that file behind.
+async fn discard_once_printed(part: PartFile, print: Printing, limit: std::time::Duration) {
+    let _ = tokio::time::timeout(limit, print).await;
+    drop(part);
 }
 
 /// How tall each slide prints, in CSS pixels, on `paper` for slides `width` pixels wide.
@@ -195,11 +258,18 @@ fn box_top(pdf: &[u8], mut at: usize) -> Option<std::ops::Range<usize>> {
 /// Captures each slide's decor (all but its text) and has the page print that image with
 /// only the text on top.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-async fn flatten_decor(helper: &mut Helper<'_>, slides: usize, width: u32) -> Result<()> {
+async fn flatten_decor(
+    helper: &mut Helper<'_>,
+    slides: usize,
+    width: u32,
+    job: &Job<'_>,
+) -> Result<()> {
     use base64::Engine as _;
     helper.run("window.__slopPdf.decor()", "decor").await?;
     let pixels_wide = decor_pixels(width);
     for index in 0..slides {
+        job.check()?;
+        job.report(Phase::Slides, index, slides);
         let shown = helper
             .run(&format!("window.__slopPdf.show({index})"), "shown")
             .await?;
@@ -218,6 +288,7 @@ async fn flatten_decor(helper: &mut Helper<'_>, slides: usize, width: u32) -> Re
             ))
             .map_err(|e| Error::msg(format!("cannot reach the deck: {e}")))?;
     }
+    job.report(Phase::Slides, slides, slides);
     helper.run("window.__slopPdf.text()", "text").await?;
     Ok(())
 }
@@ -558,6 +629,80 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export_job::CANCELLED;
+    use std::time::Duration;
+
+    const LONG: Duration = Duration::from_secs(30);
+
+    #[tokio::test]
+    async fn a_print_that_ends_is_what_it_reported() {
+        let job = Job::silent();
+        let (tx, rx) = oneshot::channel();
+        tx.send(Ok(())).unwrap();
+        assert!(matches!(
+            wait_for_print(&job, rx, LONG).await,
+            Print::Ended(Ok(()))
+        ));
+        let (tx, rx) = oneshot::channel();
+        tx.send(Err(Error::msg("no printer"))).unwrap();
+        let Print::Ended(Err(failed)) = wait_for_print(&job, rx, LONG).await else {
+            panic!("the print ended");
+        };
+        assert_eq!(failed.to_string(), "no printer");
+        let (tx, rx) = oneshot::channel::<Result<()>>();
+        drop(tx);
+        let Print::Ended(Err(dropped)) = wait_for_print(&job, rx, LONG).await else {
+            panic!("the print ended");
+        };
+        assert_eq!(dropped.to_string(), "printing the PDF was cancelled");
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_export_leaves_no_file_even_when_the_print_finishes_later() {
+        let dir = crate::test_support::TempDir::new("pdf-cancel");
+        let dest = dir.join("Talk.pdf");
+        std::fs::write(&dest, "old").unwrap();
+        let part = PartFile::new(&dest);
+        let part_file = part.path().to_path_buf();
+
+        // Cancel is pressed while the platform prints.
+        let job = Job::cancelling(|_| true);
+        job.writing();
+        let (tx, rx) = oneshot::channel();
+        let Print::InFlight(error, print) = wait_for_print(&job, rx, LONG).await else {
+            panic!("the print has not ended");
+        };
+        assert_eq!(error.to_string(), CANCELLED);
+
+        // The print goes on and writes its file after the export has failed.
+        let discard = tokio::spawn(discard_once_printed(part, print, LONG));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!discard.is_finished(), "it waits for the print");
+        std::fs::write(&part_file, "%PDF").unwrap();
+        tx.send(Ok(())).unwrap();
+        discard.await.unwrap();
+        assert!(!part_file.exists(), "the late file is removed");
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_print_that_takes_too_long_is_still_cleaned_up_after() {
+        let dir = crate::test_support::TempDir::new("pdf-slow");
+        let part = PartFile::new(&dir.join("Talk.pdf"));
+        let part_file = part.path().to_path_buf();
+        let (tx, rx) = oneshot::channel::<Result<()>>();
+        let waited = wait_for_print(&Job::silent(), rx, Duration::from_millis(10)).await;
+        let Print::InFlight(error, print) = waited else {
+            panic!("the print has not ended");
+        };
+        assert_eq!(error.to_string(), "printing the PDF took too long");
+        // A print that never says it ended is given up on after the limit.
+        std::fs::write(&part_file, "%PDF").unwrap();
+        discard_once_printed(part, print, Duration::from_millis(10)).await;
+        assert!(!part_file.exists());
+        drop(tx);
+    }
 
     #[test]
     fn pages_are_the_slide_size_in_points() {

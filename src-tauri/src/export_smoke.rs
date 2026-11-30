@@ -1,25 +1,47 @@
 //! `slopslide --export-smoke <deck.html> <out dir> [text…]`: runs every export the app offers
 //! with the real webview of the platform and checks each result: PDF, PowerPoint (and its
 //! import back), MP4 video (animated and still), slide images, the agent's slide renders (with
-//! every animation finished, and a moment after each slide shows), and
-//! the standalone HTML deck, which is then opened again. CI runs it on every platform (see
-//! .github/workflows/ci.yml), as the exports drive platform code no unit test reaches: hidden
-//! windows, printing, captures.
+//! every animation finished, and a moment after each slide shows), and the standalone HTML
+//! deck, which is then opened again. Then:
+//!
+//! - the exports of some of the slides (a hidden one among them, a shown one left out), at
+//!   another size;
+//! - each export cancelled on its way, which must leave no file, and no image either;
+//! - every export of a deck the linter refuses (a slide without an id, two with the same one),
+//!   from a folder no window has open;
+//! - the HTML file of only a hidden slide, which must show it, and of a deck with comments,
+//!   which must have none of them;
+//! - exports of a deck that changes once they have started, which must be of the deck as it
+//!   was;
+//! - exports as runs of a window, as the app starts them: cancelled by their run, abandoned by
+//!   their window, and the next one starting at once.
+//!
+//! CI runs it on every platform (see .github/workflows/ci.yml), as the exports drive platform
+//! code no unit test reaches: hidden windows, printing, captures. Locally:
+//!
+//! ```sh
+//! cargo build --manifest-path src-tauri/Cargo.toml --bin slopslide
+//! src-tauri/target/debug/slopslide --export-smoke fixtures/export-smoke/deck.html <out dir> \
+//!     "Export smoke test" "Shapes and pictures" "Gradient card" "Badge label"
+//! ```
 //!
 //! Exits 0 when every export worked, 1 otherwise, naming what failed on stderr. Each `text`
 //! must come through in the PowerPoint file.
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, RunEvent};
 
 use crate::capture::{self, Image};
 use crate::error::{Error, Result};
+use crate::export::{ImageFormat, ImageOptions};
+use crate::export_job::{self, Job, Phase, Progress, ALREADY_RUNNING, CANCELLED};
+use crate::export_snapshot::{ExportSlide, Pick, Snapshot};
 use crate::workspace::OpenWorkspace;
-use crate::{deck, export_window, html, pdf, pptx, protocol, render, video};
+use crate::{deck, html, pdf, pptx, protocol, render, video};
 
 pub const FLAG: &str = "--export-smoke";
 /// The label the workspace is opened under; no window has it, the exports only need the
@@ -69,6 +91,8 @@ pub fn run(context: tauri::Context<tauri::Wry>, args: &[String]) -> i32 {
     let result_code = code.clone();
     let app = tauri::Builder::default()
         .manage(OpenWorkspace::default())
+        // As the app does (lib.rs): a window that is destroyed ends the export it started.
+        .on_window_event(|window, event| export_job::window_event(window.label(), event))
         .register_uri_scheme_protocol("slop", |ctx, request| {
             protocol::handle(ctx.app_handle(), request)
         })
@@ -128,7 +152,8 @@ async fn export_all(app: &AppHandle, args: &Args) -> Result<()> {
 
     step("PDF export", async {
         let pdf_file = out.join("deck.pdf");
-        pdf::export(app, &file, &pdf_file).await?;
+        let snapshot = Snapshot::take(&file, Pick::Shown)?;
+        pdf::export(app, &snapshot, &pdf_file, &Job::silent()).await?;
         check_pdf(
             &std::fs::read(&pdf_file)?,
             shown.len(),
@@ -140,7 +165,9 @@ async fn export_all(app: &AppHandle, args: &Args) -> Result<()> {
 
     let pptx_file = step("PowerPoint export", async {
         let pptx_file = out.join("deck.pptx");
-        pptx::export(app, &file, &pptx_file, pptx::Slides::Elements).await?;
+        let options = pptx::Options::of(pptx::Slides::Elements);
+        let snapshot = Snapshot::take(&file, Pick::Shown)?;
+        pptx::export(app, &snapshot, &pptx_file, options, &Job::silent()).await?;
         check_pptx(&std::fs::read(&pptx_file)?, shown.len(), &args.texts)?;
         Ok(pptx_file)
     })
@@ -148,7 +175,9 @@ async fn export_all(app: &AppHandle, args: &Args) -> Result<()> {
 
     step("PowerPoint export (pictures)", async {
         let pictures_file = out.join("deck-pictures.pptx");
-        pptx::export(app, &file, &pictures_file, pptx::Slides::Pictures).await?;
+        let options = pptx::Options::of(pptx::Slides::Pictures);
+        let snapshot = Snapshot::take(&file, Pick::Shown)?;
+        pptx::export(app, &snapshot, &pictures_file, options, &Job::silent()).await?;
         let bytes = std::fs::read(&pictures_file)?;
         check_pptx(&bytes, shown.len(), &[])?;
         check_pptx_pictures(&bytes, shown.len(), canvas)?;
@@ -184,12 +213,15 @@ async fn export_all(app: &AppHandle, args: &Args) -> Result<()> {
                 narration: false,
                 pause_before: 0.0,
                 pause_after: 0.0,
+                resolution: 0,
+                quality: video::Quality::Standard,
             };
-            video::export(app, &file, &path, options, |_| {}).await?;
+            let snapshot = Snapshot::take(&file, Pick::Shown)?;
+            video::export(app, &snapshot, &path, options, &Job::silent()).await?;
             check_mp4(
                 &std::fs::read(&path)?,
                 &VideoExpect {
-                    size: video::video_size(canvas.0, canvas.1),
+                    size: video::video_size(canvas.0, canvas.1, 0),
                     fps: VIDEO_FPS,
                     slides: shown.len(),
                     frames_per_slide: options.frames_per_slide(),
@@ -202,9 +234,9 @@ async fn export_all(app: &AppHandle, args: &Args) -> Result<()> {
 
     step("Slide image export", async {
         let dir = crate::files::create_export_dir(&out, &loaded.title)?;
-        let images = slide_images(app, &file, &shown, &dir, canvas).await?;
+        let images = slide_images(app, &file, &dir).await?;
         for image in &images {
-            check_png(&std::fs::read(image)?, canvas)
+            check_slide_image(&std::fs::read(image)?, canvas)
                 .map_err(|e| Error::msg(format!("{}: {e}", image.display())))?;
         }
         Ok(dir)
@@ -268,14 +300,1007 @@ async fn export_all(app: &AppHandle, args: &Args) -> Result<()> {
         let dir = out.join("html-export-slides");
         std::fs::create_dir_all(&dir)?;
         let html_file = html_file.canonicalize()?;
-        for image in slide_images(app, &html_file, &shown, &dir, canvas).await? {
+        for image in slide_images(app, &html_file, &dir).await? {
             check_png(&std::fs::read(&image)?, canvas)
                 .map_err(|e| Error::msg(format!("{}: {e}", image.display())))?;
         }
         Ok(html_file)
     })
     .await?;
+
+    export_selection(app, &file, &out, &loaded, canvas).await?;
+    export_cancelled(app, &file, &out, &loaded).await?;
+    export_broken(app, &file, &out, canvas).await?;
+    export_odd(app, &out).await?;
+    export_private(app, &file, &out, canvas).await?;
+    export_changing(app, &file, &out, canvas).await?;
+    export_runs(app, &file, &out).await
+}
+
+/// A copy of the deck `file` in the new folder `folder`, its source as `edit` leaves it, with
+/// the assets beside it.
+fn copy_of(
+    file: &Path,
+    folder: &Path,
+    edit: impl FnOnce(&str) -> Result<String>,
+) -> Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
+    copy_dir(&deck::folder(file).join("assets"), &folder.join("assets"))?;
+    let copy = folder.join("deck.html");
+    std::fs::write(&copy, edit(&deck::read_html(file)?)?)?;
+    Ok(copy.canonicalize()?)
+}
+
+/// Copies the folder `from`, if there is one, with all in it to `to`.
+fn copy_dir(from: &Path, to: &Path) -> Result<()> {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(to)?;
+    for entry in entries {
+        let path = entry?.path();
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        match path.is_dir() {
+            true => copy_dir(&path, &to.join(name))?,
+            false => {
+                std::fs::copy(&path, to.join(name))?;
+            }
+        }
+    }
     Ok(())
+}
+
+/// What a comment on the smoke deck says, which no exported file may hold.
+pub const PRIVATE_REMARK: &str = "Smoke remark that stays private";
+
+/// `source` with a comment on its slide `id`, as the app keeps comments: in its block at the
+/// end of the deck.
+pub fn commented(source: &str, id: &str) -> Result<String> {
+    let comment = crate::comments::Comment {
+        id: "c1".into(),
+        text: PRIVATE_REMARK.into(),
+        x: 0.5,
+        y: 0.5,
+        target: None,
+        area: None,
+        time: None,
+    };
+    let mut comments = crate::comments::Comments::default();
+    comments.insert(id.to_string(), vec![comment]);
+    let out = crate::comments::write(source, &comments);
+    if crate::comments::read(&out) != comments {
+        return Err(Error::msg("the comment did not go into the deck"));
+    }
+    Ok(out)
+}
+
+/// `source` with a slide more, in front of all it has, as an agent may add one while a long
+/// export runs: every slide is one place further on.
+pub fn with_a_slide_in_front(source: &str) -> Result<String> {
+    const FIRST: &str = "<section class=\"slide";
+    const ADDED: &str =
+        "<section class=\"slide\" id=\"smoke-added\"><h1>Added during the export</h1></section>\n    ";
+    let before = html::find_slides(source).len();
+    let out = source.replacen(FIRST, &format!("{ADDED}{FIRST}"), 1);
+    let slides = html::find_slides(&out);
+    let first = slides.first().and_then(|s| s.id.as_deref());
+    if slides.len() != before + 1 || first != Some("smoke-added") {
+        return Err(Error::msg("could not add a slide in front of the deck's"));
+    }
+    Ok(out)
+}
+
+/// What is private stays out of an exported HTML file, and a hidden slide that is asked for
+/// shows in it: the file of only a hidden slide, opened again, shows that slide; the file of a
+/// deck with a comment has no comment, whichever slides and notes it holds. The deck keeps its
+/// slide hidden and its comment.
+async fn export_private(
+    app: &AppHandle,
+    file: &Path,
+    out: &Path,
+    canvas: (u32, u32),
+) -> Result<()> {
+    let out = out.join("private");
+    let loaded = deck::load(file)?;
+    let hidden = loaded
+        .slides
+        .iter()
+        .position(|s| s.hidden)
+        .ok_or_else(|| Error::msg("the deck needs a hidden slide"))?;
+    let hidden_id = loaded.slides[hidden].id.clone();
+    let copy = copy_of(file, &out.join("deck"), |source| {
+        commented(source, &hidden_id)
+    })?;
+    let file = copy.as_path();
+    let before = deck::read_html(file)?;
+    let loaded = deck::load(file)?;
+
+    step("HTML export (only a hidden slide)", async {
+        let only = [ExportSlide::of(&loaded, hidden)];
+        let dest = out.join("hidden-only.html");
+        let snapshot = Snapshot::take(file, Pick::Listed(&only))?;
+        crate::export::html(snapshot, &dest, true, &Job::silent()).await?;
+        let exported = std::fs::read_to_string(&dest)?;
+        let slides = html::find_slides(&exported);
+        let ids: Vec<&str> = slides.iter().filter_map(|s| s.id.as_deref()).collect();
+        if ids != [hidden_id.as_str()] || slides[0].hidden.is_some() {
+            return Err(Error::msg(format!(
+                "it holds the slides {ids:?}, hidden: {:?}",
+                slides
+                    .iter()
+                    .map(|s| s.hidden.is_some())
+                    .collect::<Vec<_>>()
+            )));
+        }
+        no_marks(&exported)?;
+        // Opened again, it shows its one slide: an image of every slide that shows is one image
+        // with something on it.
+        let dest = dest.canonicalize()?;
+        let images = slide_images(app, &dest, &out.join("hidden-only-slides")).await?;
+        if images.len() != 1 {
+            return Err(Error::msg(format!("it shows {} slides", images.len())));
+        }
+        check_png(&std::fs::read(&images[0])?, canvas)?;
+        Ok(dest)
+    })
+    .await?;
+
+    step("HTML export (no comments)", async {
+        let every = ExportSlide::those(&loaded, |_, _| true);
+        let shown = ExportSlide::those(&loaded, |_, slide| !slide.hidden);
+        for (name, list, notes) in [
+            ("every-slide.html", &every, true),
+            ("shown-without-notes.html", &shown, false),
+        ] {
+            let dest = out.join(name);
+            let snapshot = Snapshot::take(file, Pick::Listed(list))?;
+            crate::export::html(snapshot, &dest, notes, &Job::silent()).await?;
+            let exported = std::fs::read_to_string(&dest)?;
+            no_marks(&exported).map_err(|e| Error::msg(format!("{name}: {e}")))?;
+            if html::find_slides(&exported).len() != list.len() {
+                return Err(Error::msg(format!("{name} does not hold its slides")));
+            }
+        }
+        // The agent's export is the whole deck as it is, as it has always been.
+        let whole = out.join("whole.html");
+        deck::export(file, &whole)?;
+        if !std::fs::read_to_string(&whole)?.contains(PRIVATE_REMARK) {
+            return Err(Error::msg("the agent's export lost the deck's comments"));
+        }
+        Ok(out.clone())
+    })
+    .await?;
+
+    if deck::read_html(file)? != before {
+        return Err(Error::msg("exporting changed the deck"));
+    }
+    Ok(())
+}
+
+/// Whether the exported HTML `source` is free of the app's comments and review marks.
+pub fn no_marks(source: &str) -> Result<()> {
+    let marks = [
+        PRIVATE_REMARK,
+        crate::comments::START,
+        crate::comments::END,
+        crate::review::START,
+        crate::review::END,
+    ];
+    let ids =
+        [crate::comments::SCRIPT_ID, crate::review::SCRIPT_ID].map(|id| format!("id=\"{id}\""));
+    let found: Vec<&str> = marks
+        .into_iter()
+        .chain(ids.iter().map(String::as_str))
+        .filter(|mark| source.contains(mark))
+        .collect();
+    match found.is_empty() {
+        true => Ok(()),
+        false => Err(Error::msg(format!("it holds {found:?}"))),
+    }
+}
+
+/// Exports of a deck that changes once they have started: a slide is chosen, the export takes
+/// its snapshot, and then a slide goes in at the front of the deck file, so the chosen slide's
+/// place is another slide's. Each export must be of the chosen slide as it was: one slide, and
+/// as images the very picture an export of the unchanged deck gave.
+async fn export_changing(
+    app: &AppHandle,
+    file: &Path,
+    out: &Path,
+    canvas: (u32, u32),
+) -> Result<()> {
+    let out = out.join("changing");
+    let copy = copy_of(file, &out.join("deck"), |source| Ok(source.to_string()))?;
+    let file = copy.as_path();
+    let original = deck::read_html(file)?;
+    let changed = with_a_slide_in_front(&original)?;
+    let loaded = deck::load(file)?;
+    // The second slide: after the change, the first of the original deck is in its place.
+    if loaded.slides.len() < 2 {
+        return Err(Error::msg(
+            "the deck needs two slides to check a changing one",
+        ));
+    }
+    let only = [ExportSlide::of(&loaded, 1)];
+    let id = only[0].id.clone();
+    // The snapshot of the deck as it is, and then the change, as if made while it exports.
+    let taken_then_changed = || -> Result<Snapshot> {
+        std::fs::write(file, &original)?;
+        let snapshot = Snapshot::take(file, Pick::Listed(&only))?;
+        std::fs::write(file, &changed)?;
+        Ok(snapshot)
+    };
+    let options = ImageOptions::default();
+
+    let reference = step("Slide image export (before the deck changes)", async {
+        let dir = out.join("before");
+        let snapshot = Snapshot::take(file, Pick::Listed(&only))?;
+        crate::export::images(app, &snapshot, &dir, &options, &Job::silent()).await?;
+        Ok(dir.join(crate::files::slide_image_name(0, 1, "png")))
+    })
+    .await?;
+
+    step("Slide image export (deck changed meanwhile)", async {
+        let dir = out.join("images");
+        let snapshot = taken_then_changed()?;
+        let saved = crate::export::images(app, &snapshot, &dir, &options, &Job::silent()).await?;
+        if saved != 1 {
+            return Err(Error::msg(format!("{saved} images for one slide")));
+        }
+        let image = dir.join(crate::files::slide_image_name(0, 1, "png"));
+        let (before, after) = (std::fs::read(&reference)?, std::fs::read(&image)?);
+        check_slide_image(&after, canvas)?;
+        if !same_picture(
+            &capture::decode_png(&before)?,
+            &capture::decode_png(&after)?,
+        ) {
+            return Err(Error::msg(format!(
+                "{} is not the slide that was chosen ({})",
+                image.display(),
+                reference.display()
+            )));
+        }
+        Ok(dir)
+    })
+    .await?;
+
+    step("HTML export (deck changed meanwhile)", async {
+        let dest = out.join("deck-export.html");
+        crate::export::html(taken_then_changed()?, &dest, true, &Job::silent()).await?;
+        let exported = std::fs::read_to_string(&dest)?;
+        let ids: Vec<String> = html::find_slides(&exported)
+            .iter()
+            .map(|s| s.id.clone().unwrap_or_default())
+            .collect();
+        if ids != [id.clone()] {
+            return Err(Error::msg(format!("it holds {ids:?}, not {id}")));
+        }
+        Ok(dest)
+    })
+    .await?;
+
+    step("PDF export (deck changed meanwhile)", async {
+        let dest = out.join("deck.pdf");
+        pdf::export(app, &taken_then_changed()?, &dest, &Job::silent()).await?;
+        let page = pdf::PageSize::of_slides(canvas.0, canvas.1);
+        check_pdf(&std::fs::read(&dest)?, 1, page)?;
+        Ok(dest)
+    })
+    .await?;
+
+    step("PowerPoint export (deck changed meanwhile)", async {
+        let dest = out.join("deck.pptx");
+        let options = pptx::Options::of(pptx::Slides::Elements);
+        pptx::export(app, &taken_then_changed()?, &dest, options, &Job::silent()).await?;
+        let bytes = std::fs::read(&dest)?;
+        check_pptx(&bytes, 1, &[])?;
+        // The slide that went in at the front is not what the file holds.
+        if check_pptx(&bytes, 1, &["Added during the export".to_string()]).is_ok() {
+            return Err(Error::msg("it holds the slide added meanwhile"));
+        }
+        Ok(dest)
+    })
+    .await?;
+
+    step("Video export (deck changed meanwhile)", async {
+        let dest = out.join("deck.mp4");
+        let options = video::Options {
+            seconds_per_slide: VIDEO_SECONDS,
+            fps: VIDEO_FPS,
+            animate: false,
+            narration: false,
+            pause_before: 0.0,
+            pause_after: 0.0,
+            resolution: 0,
+            quality: video::Quality::Draft,
+        };
+        video::export(app, &taken_then_changed()?, &dest, options, &Job::silent()).await?;
+        check_mp4(
+            &std::fs::read(&dest)?,
+            &VideoExpect {
+                size: video::video_size(canvas.0, canvas.1, 0),
+                fps: VIDEO_FPS,
+                slides: 1,
+                frames_per_slide: options.frames_per_slide(),
+            },
+        )?;
+        Ok(dest)
+    })
+    .await?;
+
+    // A slide that is gone by the time the export starts fails it, naming the slide.
+    step("Export of a slide that is gone", async {
+        // Its id is another's now, and so its markup: nothing says it is the slide chosen.
+        let gone = original.replacen(&format!(" id=\"{id}\""), " id=\"smoke-other\"", 1);
+        if gone == original {
+            return Err(Error::msg(
+                "could not take the chosen slide out of the deck",
+            ));
+        }
+        std::fs::write(file, gone)?;
+        let error = match Snapshot::take(file, Pick::Listed(&only)) {
+            Ok(_) => return Err(Error::msg("it found a slide that is not there")),
+            Err(error) => error.to_string(),
+        };
+        if error != crate::export_snapshot::gone(&only[0]) {
+            return Err(Error::msg(format!("it failed otherwise: {error}")));
+        }
+        Ok(out.clone())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Whether the images `a` and `b` are one picture: the same size, and all but one pixel in a
+/// hundred close in colour (two captures of one slide need not agree to the last bit).
+pub fn same_picture(a: &Image, b: &Image) -> bool {
+    if (a.width, a.height) != (b.width, b.height) {
+        return false;
+    }
+    let differs = |(p, q): (&[u8], &[u8])| p.iter().zip(q).any(|(x, y)| x.abs_diff(*y) > 32);
+    let pixels = a.rgba.chunks_exact(4).zip(b.rgba.chunks_exact(4));
+    pixels.filter(|pair| differs(*pair)).count() * 100 < (a.width * a.height) as usize
+}
+
+/// Exports as the app's windows start them: each a run of a window, one at a time. Cancel
+/// stops the run it names and no other, a Cancel that comes before its run is not lost, a
+/// window that goes away ends its export, and the next export starts at once either way.
+async fn export_runs(app: &AppHandle, file: &Path, out: &Path) -> Result<()> {
+    const WINDOW: &str = "smoke-window";
+    const OTHER_WINDOW: &str = "smoke-window-2";
+    let out = out.join("runs");
+    std::fs::create_dir_all(&out)?;
+    let shown = || Snapshot::take(file, Pick::Shown);
+    // Whether the next export can start: it takes the app's one slot, and gives it back.
+    let slot_is_free = || Job::start("smoke-next", OTHER_WINDOW, |_| {}).map(drop);
+
+    step("Export run, cancelled by its name", async {
+        let dir = out.join("images");
+        const RUN: &str = "smoke-images";
+        let job = Job::start(RUN, WINDOW, |p: Progress| {
+            // Another window's Cancel, for a run of its own, changes nothing here.
+            export_job::cancel("smoke-somebody-else");
+            if p.phase == Phase::Slides && p.done >= 1 {
+                export_job::cancel(RUN);
+            }
+        })?;
+        match Job::start("smoke-second", OTHER_WINDOW, |_| {}) {
+            Err(e) if e.to_string() == ALREADY_RUNNING => {}
+            Err(e) => return Err(Error::msg(format!("a second export failed with: {e}"))),
+            Ok(_) => return Err(Error::msg("a second export started beside the first")),
+        }
+        let options = ImageOptions::default();
+        cancelled(crate::export::images(app, &shown()?, &dir, &options, &job).await)?;
+        drop(job);
+        if dir.exists() {
+            return Err(Error::msg(format!(
+                "it left {:?} behind",
+                file_names(&dir)?
+            )));
+        }
+        slot_is_free()?;
+        // The other window's run, cancelled before it started, ends cancelled when it does.
+        cancelled(Job::start("smoke-somebody-else", OTHER_WINDOW, |_| {}).map(drop))?;
+        slot_is_free()?;
+        Ok(out.clone())
+    })
+    .await?;
+
+    step("Export run, cancelled before it starts", async {
+        export_job::cancel("smoke-early");
+        cancelled(Job::start("smoke-early", WINDOW, |_| {}).map(drop))?;
+        slot_is_free()?;
+        Ok(out.clone())
+    })
+    .await?;
+
+    // Its window is closed, or its page loads again, while a video records: the export ends,
+    // and the next one starts while it still winds down.
+    step("Export run, abandoned by its window", async {
+        let dest = out.join("deck.mp4");
+        let abandoned = AtomicBool::new(false);
+        let next_started = AtomicBool::new(false);
+        let job = Job::start("smoke-video", WINDOW, |p: Progress| {
+            if p.phase == Phase::Video && !abandoned.swap(true, Ordering::SeqCst) {
+                // Another window going away is nothing to this export.
+                export_job::abandon(OTHER_WINDOW);
+                let other = Job::start("smoke-blocked", OTHER_WINDOW, |_| {});
+                if other.is_ok() {
+                    return;
+                }
+                export_job::abandon(WINDOW);
+                next_started.store(slot_is_free().is_ok(), Ordering::SeqCst);
+            }
+        })?;
+        let options = video::Options {
+            seconds_per_slide: VIDEO_SECONDS,
+            fps: VIDEO_FPS,
+            animate: true,
+            narration: false,
+            pause_before: 0.0,
+            pause_after: 0.0,
+            resolution: 0,
+            quality: video::Quality::Draft,
+        };
+        cancelled(video::export(app, &shown()?, &dest, options, &job).await)?;
+        if !next_started.load(Ordering::SeqCst) {
+            return Err(Error::msg(
+                "the next export could not start while the abandoned one wound down",
+            ));
+        }
+        // The abandoned export ending does not take the slot from the one that has it now.
+        let next = Job::start("smoke-after", OTHER_WINDOW, |_| {})?;
+        drop(job);
+        if slot_is_free().is_ok() {
+            return Err(Error::msg("the abandoned export freed the next one's slot"));
+        }
+        drop(next);
+        slot_is_free()?;
+        let left = file_names(&out)?;
+        if !left.is_empty() {
+            return Err(Error::msg(format!("it left {left:?} behind")));
+        }
+        Ok(out.clone())
+    })
+    .await?;
+
+    // A real window that started an export is closed: the app hears of it and ends the export,
+    // with no one calling for that.
+    step("Export run, ended by closing its window", async {
+        const CLOSED: &str = "smoke-closed-window";
+        let window = tauri::WebviewWindowBuilder::new(
+            app,
+            CLOSED,
+            tauri::WebviewUrl::App("about:blank".into()),
+        )
+        .visible(false)
+        .build()
+        .map_err(|e| Error::msg(format!("cannot open a window: {e}")))?;
+        let job = Job::start("smoke-closed", CLOSED, |_| {})?;
+        // A hidden export window closing, as every export's does, is none of its business.
+        export_job::window_event("video-export", &tauri::WindowEvent::Destroyed);
+        if job.is_cancelled() {
+            return Err(Error::msg("another window closing cancelled the export"));
+        }
+        window
+            .destroy()
+            .map_err(|e| Error::msg(format!("cannot close the window: {e}")))?;
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(20), job.cancelled()).await;
+        if ended.is_err() {
+            return Err(Error::msg("the export went on after its window was closed"));
+        }
+        // The slot is free while the export of the closed window still holds its job.
+        slot_is_free()?;
+        drop(job);
+        Ok(out.clone())
+    })
+    .await?;
+
+    // And an export of the window after all that goes through.
+    step("Export run, after the others", async {
+        let dest = out.join("deck.html");
+        let job = Job::start("smoke-html", WINDOW, |_| {})?;
+        crate::export::html(Snapshot::take(file, Pick::Whole)?, &dest, true, &job).await?;
+        Ok(dest)
+    })
+    .await?;
+    Ok(())
+}
+
+/// A deck the player displays and the linter refuses: before its two slides, a red element with
+/// the slide class that is no `<section>`. The webview takes it for the first slide; the app
+/// counts the green slide `a` and the blue slide `b`, the second with notes.
+pub const ODD_DECK: &str = "<!DOCTYPE html><html><head><title>Odd</title></head><body><main class=\"deck\">\n  <div class=\"slide\" id=\"x\" style=\"background:#ff0000\"></div>\n  <section class=\"slide\" id=\"a\" style=\"background:#00ff00\"></section>\n  <section class=\"slide\" id=\"b\" style=\"background:#0000ff\"><aside class=\"notes\">Notes of b</aside></section>\n</main></body></html>";
+
+/// Which of red, green and blue (0, 1, 2) the middle of `image` is, if it is clearly one.
+pub fn middle_colour(image: &Image) -> Option<usize> {
+    let at = (image.height as usize / 2 * image.width as usize + image.width as usize / 2) * 4;
+    let pixel = image.rgba.get(at..at + 3)?;
+    (0..3).find(|c| pixel[*c] > 200 && (0..3).all(|other| other == *c || pixel[other] < 60))
+}
+
+/// Exports of [`ODD_DECK`], where the page shows a slide more than the app counts: a slide
+/// asked for by its place is that slide in the picture too, never the one the page has there.
+async fn export_odd(app: &AppHandle, out: &Path) -> Result<()> {
+    let out = out.join("odd");
+    let folder = out.join("deck");
+    std::fs::create_dir_all(&folder)?;
+    let deck_file = folder.join("deck.html");
+    std::fs::write(&deck_file, ODD_DECK)?;
+    let deck_file = deck_file.canonicalize()?;
+    let file = deck_file.as_path();
+
+    // As the agent's tool exports them, and as the dialog does.
+    let loaded = deck::load(file)?;
+    let every = ExportSlide::those(&loaded, |_, _| true);
+    for (name, pick) in [
+        ("whole deck", Pick::Whole),
+        ("chosen", Pick::Listed(&every)),
+    ] {
+        step(&format!("Slide image export (odd deck, {name})"), async {
+            let dir = out.join(format!("images-{}", name.replace(' ', "-")));
+            let options = ImageOptions::default();
+            let snapshot = Snapshot::take(file, pick)?;
+            let saved =
+                crate::export::images(app, &snapshot, &dir, &options, &Job::silent()).await?;
+            if saved != 2 {
+                return Err(Error::msg(format!("{saved} images of 2 slides")));
+            }
+            for (number, colour) in [(1, 1), (2, 2)] {
+                let image = dir.join(format!("slide-{number:02}.png"));
+                let shown = middle_colour(&capture::decode_png(&std::fs::read(&image)?)?);
+                if shown != Some(colour) {
+                    return Err(Error::msg(format!(
+                        "slide-{number:02}.png is the picture of another slide (colour {shown:?})"
+                    )));
+                }
+            }
+            Ok(dir)
+        })
+        .await?;
+    }
+
+    // The notes of b are on b's slide, wherever the page has it among its own.
+    step("PowerPoint export (odd deck, elements)", async {
+        let dest = out.join("deck.pptx");
+        let options = pptx::Options::of(pptx::Slides::Elements);
+        let snapshot = Snapshot::take(file, Pick::Shown)?;
+        pptx::export(app, &snapshot, &dest, options, &Job::silent()).await?;
+        let mut archive = zip::ZipArchive::new(Cursor::new(std::fs::read(&dest)?))
+            .map_err(|e| Error::msg(format!("unreadable PowerPoint file: {e}")))?;
+        let notes: Vec<String> = archive
+            .file_names()
+            .filter_map(|name| Some(name.ok()?.into_owned()))
+            .filter(|n| n.starts_with("ppt/notesSlides/notesSlide"))
+            .collect();
+        let mut rels = String::new();
+        archive
+            .by_name("ppt/slides/_rels/slide3.xml.rels")
+            .map_err(|e| Error::msg(format!("the file has no third slide: {e}")))?
+            .read_to_string(&mut rels)?;
+        if notes.len() != 1 || !rels.contains("notesSlide") {
+            return Err(Error::msg(format!(
+                "the notes of b are not on its slide: {notes:?}"
+            )));
+        }
+        Ok(dest)
+    })
+    .await?;
+    Ok(())
+}
+
+/// The slides the selection exports hold, as the Export dialog names them: every slide but the
+/// first shown one, so with the hidden ones. Given out of order, as the deck's order is what
+/// counts.
+pub fn selection(loaded: &deck::Deck) -> Vec<ExportSlide> {
+    let first_shown = loaded.slides.iter().position(|s| !s.hidden);
+    let mut picked: Vec<ExportSlide> = (0..loaded.slides.len())
+        .filter(|index| Some(*index) != first_shown)
+        .map(|index| ExportSlide::of(loaded, index))
+        .collect();
+    picked.reverse();
+    picked
+}
+
+/// `source` (a deck with three slides or more, each with an id) as an edit outside the app
+/// may leave it, which the linter refuses: its first slide without an id, and its last with
+/// the id of the one before it.
+pub fn unlinted(source: &str) -> Result<String> {
+    let slides = html::find_slides(source);
+    let ids: Vec<&str> = slides.iter().filter_map(|s| s.id.as_deref()).collect();
+    if slides.len() < 3 || ids.len() != slides.len() {
+        return Err(Error::msg(
+            "the deck needs three slides with ids to check a broken one",
+        ));
+    }
+    let (first, before_last, last) = (ids[0], ids[ids.len() - 2], ids[ids.len() - 1]);
+    let renamed = source.replacen(
+        &format!(" id=\"{last}\""),
+        &format!(" id=\"{before_last}\""),
+        1,
+    );
+    let out = renamed.replacen(&format!(" id=\"{first}\""), "", 1);
+    let left = html::find_slides(&out);
+    let named = |at: usize| left.get(at).and_then(|s| s.id.as_deref());
+    let end = left.len().saturating_sub(1);
+    if left.len() != slides.len() || named(0).is_some() || named(end) != Some(before_last) {
+        return Err(Error::msg("could not break the deck's slide ids"));
+    }
+    Ok(out)
+}
+
+/// Every export of a deck the linter refuses (see [`unlinted`]), every slide of it chosen as the
+/// Export dialog would, from a folder no window has open: each must hold all its slides, the
+/// one without an id and the two that share one too, each showing. Nothing in an export asks
+/// the linter, and nothing in it needs the workspace open.
+async fn export_broken(app: &AppHandle, file: &Path, out: &Path, canvas: (u32, u32)) -> Result<()> {
+    let out = out.join("broken");
+    let folder = out.join("deck");
+    std::fs::create_dir_all(&folder)?;
+    let deck_file = folder.join("deck.html");
+    std::fs::write(&deck_file, unlinted(&deck::read_html(file)?)?)?;
+    let deck_file = deck_file.canonicalize()?;
+    let file = deck_file.as_path();
+    let errors = deck::lint(file, None)?
+        .into_iter()
+        .filter(|issue| issue.severity == crate::lint::Severity::Error)
+        .count();
+    if errors == 0 {
+        return Err(Error::msg("the broken deck lints clean"));
+    }
+    let loaded = deck::load(file)?;
+    let every = ExportSlide::those(&loaded, |_, _| true);
+    let count = every.len();
+    let taken = || Snapshot::take(file, Pick::Listed(&every));
+
+    step("HTML export (broken deck)", async {
+        let dest = out.join("deck-export.html");
+        crate::export::html(taken()?, &dest, false, &Job::silent()).await?;
+        let exported = std::fs::read_to_string(&dest)?;
+        let slides = html::find_slides(&exported);
+        if slides.len() != count || slides.iter().any(|s| s.hidden.is_some()) {
+            return Err(Error::msg(format!(
+                "{} slides, {} of them hidden, for {count} chosen",
+                slides.len(),
+                slides.iter().filter(|s| s.hidden.is_some()).count()
+            )));
+        }
+        Ok(dest)
+    })
+    .await?;
+
+    step("PDF export (broken deck)", async {
+        let dest = out.join("deck.pdf");
+        pdf::export(app, &taken()?, &dest, &Job::silent()).await?;
+        let page = pdf::PageSize::of_slides(canvas.0, canvas.1);
+        check_pdf(&std::fs::read(&dest)?, count, page)?;
+        Ok(dest)
+    })
+    .await?;
+
+    for content in pptx::Slides::ALL {
+        let name = format!("PowerPoint export (broken deck, {})", content.name());
+        step(&name, async {
+            let dest = out.join(format!("deck-{}.pptx", content.name()));
+            let options = pptx::Options::of(content);
+            pptx::export(app, &taken()?, &dest, options, &Job::silent()).await?;
+            check_pptx(&std::fs::read(&dest)?, count, &[])?;
+            Ok(dest)
+        })
+        .await?;
+    }
+
+    step("Video export (broken deck)", async {
+        let dest = out.join("deck.mp4");
+        let options = video::Options {
+            seconds_per_slide: VIDEO_SECONDS,
+            fps: VIDEO_FPS,
+            animate: false,
+            narration: false,
+            pause_before: 0.0,
+            pause_after: 0.0,
+            resolution: 0,
+            quality: video::Quality::Draft,
+        };
+        video::export(app, &taken()?, &dest, options, &Job::silent()).await?;
+        check_mp4(
+            &std::fs::read(&dest)?,
+            &VideoExpect {
+                size: video::video_size(canvas.0, canvas.1, 0),
+                fps: VIDEO_FPS,
+                slides: count,
+                frames_per_slide: options.frames_per_slide(),
+            },
+        )?;
+        Ok(dest)
+    })
+    .await?;
+
+    step("Slide image export (broken deck)", async {
+        let dir = out.join("images");
+        let options = ImageOptions::default();
+        let saved = crate::export::images(app, &taken()?, &dir, &options, &Job::silent()).await?;
+        if saved != count || file_names(&dir)?.len() != count {
+            return Err(Error::msg(format!(
+                "{saved} images saved as {:?} for {count} slides",
+                file_names(&dir)?
+            )));
+        }
+        for index in 0..saved {
+            let name = crate::files::slide_image_name(index, saved, "png");
+            check_slide_image(&std::fs::read(dir.join(&name))?, canvas)
+                .map_err(|e| Error::msg(format!("{name}: {e}")))?;
+        }
+        Ok(dir)
+    })
+    .await?;
+    Ok(())
+}
+
+/// The exports of some of the slides, through the real export windows: each must hold exactly
+/// those, the hidden one too.
+async fn export_selection(
+    app: &AppHandle,
+    file: &Path,
+    out: &Path,
+    loaded: &deck::Deck,
+    canvas: (u32, u32),
+) -> Result<()> {
+    let picked = selection(loaded);
+    if !loaded.slides.iter().any(|s| s.hidden) || picked.len() == loaded.slides.len() {
+        return Err(Error::msg(
+            "the deck needs a hidden slide and a shown one to check a selection",
+        ));
+    }
+    let out = out.join("selection");
+    std::fs::create_dir_all(&out)?;
+    let taken = || Snapshot::take(file, Pick::Listed(&picked));
+
+    step("PDF export (selection)", async {
+        let pdf_file = out.join("deck.pdf");
+        pdf::export(app, &taken()?, &pdf_file, &Job::silent()).await?;
+        check_pdf(
+            &std::fs::read(&pdf_file)?,
+            picked.len(),
+            pdf::PageSize::of_slides(canvas.0, canvas.1),
+        )?;
+        Ok(pdf_file)
+    })
+    .await?;
+
+    for content in pptx::Slides::ALL {
+        let name = format!("PowerPoint export (selection, {})", content.name());
+        step(&name, async {
+            let pptx_file = out.join(format!("deck-{}.pptx", content.name()));
+            let options = pptx::Options {
+                content,
+                notes: false,
+            };
+            pptx::export(app, &taken()?, &pptx_file, options, &Job::silent()).await?;
+            check_pptx(&std::fs::read(&pptx_file)?, picked.len(), &[])?;
+            Ok(pptx_file)
+        })
+        .await?;
+    }
+
+    step("Video export (selection, 720p)", async {
+        let path = out.join("deck-720.mp4");
+        let options = video::Options {
+            seconds_per_slide: VIDEO_SECONDS,
+            fps: VIDEO_FPS,
+            animate: false,
+            narration: false,
+            pause_before: 0.0,
+            pause_after: 0.0,
+            resolution: 720,
+            quality: video::Quality::Draft,
+        };
+        video::export(app, &taken()?, &path, options, &Job::silent()).await?;
+        check_mp4(
+            &std::fs::read(&path)?,
+            &VideoExpect {
+                size: video::video_size(canvas.0, canvas.1, 720),
+                fps: VIDEO_FPS,
+                slides: picked.len(),
+                frames_per_slide: options.frames_per_slide(),
+            },
+        )?;
+        Ok(path)
+    })
+    .await?;
+
+    step("Slide image export (selection, JPEG at 2×)", async {
+        let dir = out.join("images");
+        let options = ImageOptions {
+            slides: None,
+            format: ImageFormat::Jpeg,
+            quality: 80.0,
+            scale: 2.0,
+        };
+        let saved = crate::export::images(app, &taken()?, &dir, &options, &Job::silent()).await?;
+        if saved != picked.len() || file_names(&dir)?.len() != picked.len() {
+            return Err(Error::msg(format!(
+                "{saved} images saved as {:?} for {} slides",
+                file_names(&dir)?,
+                picked.len()
+            )));
+        }
+        for index in 0..saved {
+            let name = crate::files::slide_image_name(index, saved, "jpg");
+            check_jpeg(&std::fs::read(dir.join(&name))?, canvas, options.scale)
+                .map_err(|e| Error::msg(format!("{name}: {e}")))?;
+        }
+        Ok(dir)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Each export cancelled on its way, as Cancel in the Export dialog does: it must end as
+/// cancelled, leave no file of its own, and the file it was to replace as it was.
+async fn export_cancelled(
+    app: &AppHandle,
+    file: &Path,
+    out: &Path,
+    loaded: &deck::Deck,
+) -> Result<()> {
+    const OLD: &str = "an earlier export";
+    let out = out.join("cancelled");
+    std::fs::create_dir_all(&out)?;
+    // Cancelled the first time it says how far it is.
+    let at_once = || Job::cancelling(|_| true);
+    let dest = |name: &str| -> Result<PathBuf> {
+        let dest = out.join(name);
+        std::fs::write(&dest, OLD)?;
+        Ok(dest)
+    };
+    let shown = || Snapshot::take(file, Pick::Shown);
+    let untouched = |dest: &Path| -> Result<()> {
+        let names = file_names(&out)?;
+        let name = dest.file_name().unwrap_or_default().to_string_lossy();
+        if names != [name.as_ref()] {
+            return Err(Error::msg(format!("it left {names:?} behind")));
+        }
+        if std::fs::read_to_string(dest)? != OLD {
+            return Err(Error::msg("it changed the file it was to replace"));
+        }
+        std::fs::remove_file(dest)?;
+        Ok(())
+    };
+
+    step("PDF export, cancelled", async {
+        let dest = dest("deck.pdf")?;
+        cancelled(pdf::export(app, &shown()?, &dest, &at_once()).await)?;
+        untouched(&dest)?;
+        Ok(out.clone())
+    })
+    .await?;
+
+    for content in pptx::Slides::ALL {
+        let name = format!("PowerPoint export ({}), cancelled", content.name());
+        step(&name, async {
+            let dest = dest("deck.pptx")?;
+            let options = pptx::Options::of(content);
+            cancelled(pptx::export(app, &shown()?, &dest, options, &at_once()).await)?;
+            untouched(&dest)?;
+            Ok(out.clone())
+        })
+        .await?;
+    }
+
+    // While the file is packaged, too: the finished file is thrown away.
+    step("PowerPoint export, cancelled while writing", async {
+        let dest = dest("deck.pptx")?;
+        let options = pptx::Options::of(pptx::Slides::Pictures);
+        let job = Job::cancelling(|p| p.phase == Phase::Writing);
+        cancelled(pptx::export(app, &shown()?, &dest, options, &job).await)?;
+        untouched(&dest)?;
+        Ok(out.clone())
+    })
+    .await?;
+
+    let options = video::Options {
+        seconds_per_slide: VIDEO_SECONDS,
+        fps: VIDEO_FPS,
+        animate: true,
+        narration: false,
+        pause_before: 0.0,
+        pause_after: 0.0,
+        resolution: 0,
+        quality: video::Quality::Standard,
+    };
+    step("Video export, cancelled", async {
+        let dest = dest("deck.mp4")?;
+        cancelled(video::export(app, &shown()?, &dest, options, &at_once()).await)?;
+        untouched(&dest)?;
+        Ok(out.clone())
+    })
+    .await?;
+
+    // After the last frame, while the encoder finishes the file.
+    step("Video export, cancelled while writing", async {
+        let dest = dest("deck.mp4")?;
+        let job = Job::cancelling(|p| p.phase == Phase::Writing);
+        cancelled(video::export(app, &shown()?, &dest, options, &job).await)?;
+        untouched(&dest)?;
+        Ok(out.clone())
+    })
+    .await?;
+
+    step("HTML export, cancelled", async {
+        let dest = dest("deck.html")?;
+        let whole = Snapshot::take(file, Pick::Whole)?;
+        cancelled(crate::export::html(whole, &dest, true, &at_once()).await)?;
+        untouched(&dest)?;
+        Ok(out.clone())
+    })
+    .await?;
+
+    // The images saved before Cancel go again, and the folder made for them: one was saved here.
+    step("Slide image export, cancelled", async {
+        let dir = out.join("images");
+        let options = ImageOptions::default();
+        let every = Snapshot::take(file, Pick::Whole)?;
+        let saved_one = AtomicBool::new(false);
+        let first = dir.join(crate::files::slide_image_name(
+            0,
+            loaded.slides.len(),
+            "png",
+        ));
+        let job = Job::unguarded(|p: Progress| {
+            if p.phase == Phase::Slides && p.done >= 1 {
+                saved_one.store(first.is_file(), Ordering::SeqCst);
+            }
+        });
+        let after_one = Job::cancelling(|p: Progress| p.phase == Phase::Slides && p.done >= 1);
+        // Once to see that an image is saved by then, and once cancelled at that moment.
+        crate::export::images(app, &every, &dir, &options, &job).await?;
+        if !saved_one.load(Ordering::SeqCst) {
+            return Err(Error::msg("no image was saved before the cancel"));
+        }
+        std::fs::remove_dir_all(&dir)?;
+        cancelled(crate::export::images(app, &every, &dir, &options, &after_one).await)?;
+        if dir.exists() {
+            return Err(Error::msg(format!(
+                "it left {:?} behind",
+                file_names(&dir)?
+            )));
+        }
+        // In a folder that was there, with a file of the user's: only its own images go.
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("notes.txt"), OLD)?;
+        let after_one = Job::cancelling(|p: Progress| p.phase == Phase::Slides && p.done >= 1);
+        cancelled(crate::export::images(app, &every, &dir, &options, &after_one).await)?;
+        let names = file_names(&dir)?;
+        if names != ["notes.txt"] {
+            return Err(Error::msg(format!("it left {names:?}")));
+        }
+        std::fs::remove_dir_all(&dir)?;
+        Ok(out.clone())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Whether an export ended as a cancelled one does.
+pub fn cancelled<T>(exported: Result<T>) -> Result<()> {
+    match exported {
+        Err(e) if e.to_string() == CANCELLED => Ok(()),
+        Err(e) => Err(Error::msg(format!("it failed otherwise: {e}"))),
+        Ok(_) => Err(Error::msg("it went through although it was cancelled")),
+    }
+}
+
+/// The names of what is in `dir`, sorted.
+fn file_names(dir: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        names.push(entry?.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    Ok(names)
 }
 
 /// Runs the export `name`, printing where it wrote; its errors are named after it.
@@ -322,48 +1347,15 @@ async fn check_renders(
     Ok(rendered)
 }
 
-/// Exports the `shown` slides of the deck `file` as images into `dir`, as the app's slide
-/// image export does: each slide shown whole, then captured at most the canvas width wide.
-async fn slide_images(
-    app: &AppHandle,
-    file: &Path,
-    shown: &[String],
-    dir: &Path,
-    canvas: (u32, u32),
-) -> Result<Vec<PathBuf>> {
-    let (window, signals) = render::open(app, file, false)?;
-    let mut helper = export_window::Helper {
-        window: &window,
-        signals,
-        task: render::TASK,
-    };
-    let saved = async {
-        helper.answer("ready").await?;
-        let mut saved = Vec::new();
-        for (index, id) in shown.iter().enumerate() {
-            let answer = render::show(&mut helper, id, None)
-                .await?
-                .ok_or_else(|| Error::msg(format!("slide {id} was not found")))?;
-            let (rect, viewport) = export_window::geometry(&answer)?;
-            // The fitted slide sits at a fraction of a pixel; keep its edge out of the image.
-            let rect = export_window::inside_whole_points(rect);
-            let path = capture::save_slide_image(
-                window.as_ref(),
-                dir,
-                index,
-                shown.len(),
-                rect,
-                viewport,
-                Some(canvas.0),
-            )
-            .await?;
-            saved.push(path);
-        }
-        Ok(saved)
-    }
-    .await;
-    let _ = window.destroy();
-    saved
+/// Exports the shown slides of the deck `file` as images into `dir`, as the app's slide image
+/// export does.
+async fn slide_images(app: &AppHandle, file: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
+    let options = crate::export::ImageOptions::default();
+    let snapshot = Snapshot::take(file, Pick::Shown)?;
+    let saved = crate::export::images(app, &snapshot, dir, &options, &Job::silent()).await?;
+    Ok((0..saved)
+        .map(|index| dir.join(crate::files::slide_image_name(index, saved, "png")))
+        .collect())
 }
 
 /// Whether `bytes` are a whole PDF of `pages` pages of `page` size, with text in it.
@@ -681,6 +1673,64 @@ pub fn check_png(bytes: &[u8], canvas: (u32, u32)) -> Result<()> {
     Ok(())
 }
 
+/// Whether `bytes` are a JPEG of a slide `canvas` (w, h) pixels at `scale`: exactly the canvas
+/// times the scale.
+pub fn check_jpeg(bytes: &[u8], canvas: (u32, u32), scale: f64) -> Result<()> {
+    if !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
+        return Err(Error::msg("the file is not a whole JPEG"));
+    }
+    let (width, height) = jpeg_size(bytes).ok_or_else(|| Error::msg("the JPEG has no size"))?;
+    let wide = (f64::from(canvas.0) * scale).round();
+    let tall = (wide * f64::from(canvas.1) / f64::from(canvas.0.max(1))).round();
+    if (f64::from(width), f64::from(height)) != (wide, tall) {
+        return Err(Error::msg(format!(
+            "a {width}×{height} image of a {}×{} slide at {scale}×",
+            canvas.0, canvas.1
+        )));
+    }
+    Ok(())
+}
+
+/// The width and height a JPEG's frame header gives.
+fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    loop {
+        let marker = *bytes.get(at + 1)?;
+        if *bytes.get(at)? != 0xff {
+            return None;
+        }
+        let length = usize::from(u16::from_be_bytes([
+            *bytes.get(at + 2)?,
+            *bytes.get(at + 3)?,
+        ]));
+        // A start of frame, of any kind but the tables that share its range.
+        if (0xc0..=0xcf).contains(&marker) && ![0xc4, 0xc8, 0xcc].contains(&marker) {
+            let side = |from: usize| {
+                Some(u32::from(u16::from_be_bytes([
+                    *bytes.get(from)?,
+                    *bytes.get(from + 1)?,
+                ])))
+            };
+            return Some((side(at + 7)?, side(at + 5)?));
+        }
+        at += 2 + length;
+    }
+}
+
+/// Whether `bytes` are an exported image of a slide `canvas` (w, h) pixels, at its own size:
+/// a PNG of exactly that size, whatever the screen it was captured on, and not blank.
+pub fn check_slide_image(bytes: &[u8], canvas: (u32, u32)) -> Result<()> {
+    check_png(bytes, canvas)?;
+    let image = capture::decode_png(bytes)?;
+    if (image.width, image.height) != canvas {
+        return Err(Error::msg(format!(
+            "a {}×{} image of a {}×{} slide",
+            image.width, image.height, canvas.0, canvas.1
+        )));
+    }
+    Ok(())
+}
+
 /// Whether nearly every pixel (all but one in a thousand) is the image's most common colour,
 /// or the image is fully transparent: nothing was drawn.
 pub fn is_blank(image: &Image) -> bool {
@@ -966,7 +2016,8 @@ mod tests {
     fn video_of(images: &[Image], frames: u32) -> Vec<u8> {
         let (w, h) = (images[0].width, images[0].height);
         let mut out = Cursor::new(Vec::new());
-        let mut writer = video::VideoWriter::new(&mut out, (w, h), 24).unwrap();
+        let mut writer =
+            video::VideoWriter::new(&mut out, (w, h), 24, video::Quality::Standard).unwrap();
         for image in images {
             writer.keyframe();
             writer.push(image).unwrap();
@@ -1025,7 +2076,8 @@ mod tests {
     fn a_slide_may_start_from_one_colour_as_its_entrance_plays() {
         let (w, h) = (1920, 1080);
         let mut out = Cursor::new(Vec::new());
-        let mut writer = video::VideoWriter::new(&mut out, (w, h), 24).unwrap();
+        let mut writer =
+            video::VideoWriter::new(&mut out, (w, h), 24, video::Quality::Standard).unwrap();
         for _ in 0..2 {
             writer.keyframe();
             writer.push(&slide_image(w, h, 0)).unwrap();
@@ -1060,6 +2112,180 @@ mod tests {
             .to_string();
         assert!(blank.contains("blank"), "{blank}");
         assert!(check_png(b"GIF89a", (1920, 1080)).is_err());
+    }
+
+    #[test]
+    fn a_slide_jpeg_is_whole_and_the_canvas_times_the_scale_wide() {
+        let jpeg = |w, h| crate::export::encode_jpeg(&slide_image(w, h, 400), 80).unwrap();
+        assert_eq!(jpeg_size(&jpeg(128, 72)), Some((128, 72)));
+        assert!(check_jpeg(&jpeg(128, 72), (64, 36), 2.0).is_ok());
+        assert!(
+            check_jpeg(&jpeg(128, 70), (64, 36), 2.0).is_err(),
+            "an edge off"
+        );
+        let small = check_jpeg(&jpeg(64, 36), (64, 36), 2.0).unwrap_err();
+        assert_eq!(small.to_string(), "a 64×36 image of a 64×36 slide at 2×");
+        assert!(check_jpeg(&jpeg(128, 128), (64, 36), 2.0).is_err());
+        let whole = jpeg(128, 72);
+        let cut = check_jpeg(&whole[..whole.len() - 2], (64, 36), 2.0).unwrap_err();
+        assert_eq!(cut.to_string(), "the file is not a whole JPEG");
+        let png = capture::encode_png(&slide_image(128, 72, 400)).unwrap();
+        assert!(check_jpeg(&png, (64, 36), 2.0).is_err());
+        assert_eq!(jpeg_size(&[0xff, 0xd8, 0xff, 0xd9]), None);
+    }
+
+    #[test]
+    fn only_a_cancelled_export_counts_as_cancelled() {
+        assert!(cancelled(Err::<(), _>(Error::msg("the export was cancelled"))).is_ok());
+        let failed = cancelled(Err::<(), _>(Error::msg("no printer"))).unwrap_err();
+        assert_eq!(failed.to_string(), "it failed otherwise: no printer");
+        let done = cancelled(Ok(3)).unwrap_err();
+        assert_eq!(
+            done.to_string(),
+            "it went through although it was cancelled"
+        );
+    }
+
+    #[test]
+    fn the_selection_of_the_fixture_has_its_hidden_slide_and_leaves_one_out() {
+        let loaded = deck::load(&fixture()).unwrap();
+        let picked = selection(&loaded);
+        let ids: Vec<&str> = picked.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["hidden", "shapes"]);
+        // Out of the deck's order, they are found in it where they are.
+        let snapshot = Snapshot::take(&fixture(), Pick::Listed(&picked)).unwrap();
+        assert_eq!(snapshot.ids(), ["shapes", "hidden"]);
+    }
+
+    #[test]
+    fn the_odd_deck_shows_a_slide_more_than_the_app_counts() {
+        let dir = crate::test_support::TempDir::canonical("export-smoke");
+        let file = dir.write("deck.html", ODD_DECK);
+        let loaded = deck::load(&file).unwrap();
+        let ids: Vec<&str> = loaded.slides.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"], "the <div> is none of the app's slides");
+        // The page the export loads says which of its slides is which of those.
+        let served = Snapshot::take(&file, Pick::Whole).unwrap().served_page();
+        assert!(served.contains("<div class=\"slide\" id=\"x\""));
+        assert!(served.contains("<section data-slopslide-place=\"0\" class=\"slide\" id=\"a\""));
+        assert!(served.contains("<section data-slopslide-place=\"1\" class=\"slide\" id=\"b\""));
+
+        let plain = |rgb: [u8; 3]| Image {
+            width: 4,
+            height: 4,
+            rgba: [rgb[0], rgb[1], rgb[2], 255].repeat(16),
+        };
+        assert_eq!(middle_colour(&plain([255, 0, 0])), Some(0));
+        assert_eq!(middle_colour(&plain([0, 250, 10])), Some(1));
+        assert_eq!(middle_colour(&plain([0, 0, 255])), Some(2));
+        assert_eq!(middle_colour(&plain([255, 255, 255])), None);
+        assert_eq!(middle_colour(&plain([90, 90, 90])), None);
+    }
+
+    #[test]
+    fn the_broken_fixture_has_lint_errors_and_all_its_slides_are_still_chosen() {
+        let source = std::fs::read_to_string(fixture()).unwrap();
+        let dir = crate::test_support::TempDir::canonical("export-smoke");
+        let file = dir.write("deck.html", unlinted(&source).unwrap());
+        let errors = deck::lint(&file, None)
+            .unwrap()
+            .into_iter()
+            .filter(|issue| issue.severity == crate::lint::Severity::Error)
+            .count();
+        assert!(errors > 0, "the linter refuses it");
+        let loaded = deck::load(&file).unwrap();
+        assert_eq!(loaded.slides[0].id, "#1", "one has no id");
+        let last = loaded.slides.len() - 1;
+        assert_eq!(loaded.slides[last].id, loaded.slides[last - 1].id);
+        let every = ExportSlide::those(&loaded, |_, _| true);
+        let snapshot = Snapshot::take(&file, Pick::Listed(&every)).unwrap();
+        assert_eq!(snapshot.len(), loaded.slides.len());
+        // As HTML, every one of them shows.
+        let exported = snapshot.standalone(false);
+        let slides = html::find_slides(&exported);
+        assert_eq!(slides.len(), loaded.slides.len());
+        assert!(slides.iter().all(|s| s.hidden.is_none()));
+        assert!(unlinted("<main class=\"deck\"></main>").is_err());
+    }
+
+    #[test]
+    fn the_fixture_takes_a_comment_and_a_slide_in_front() {
+        let source = std::fs::read_to_string(fixture()).unwrap();
+        let noted = commented(&source, "hidden").unwrap();
+        assert!(noted.contains(PRIVATE_REMARK));
+        let read = crate::comments::read(&noted);
+        assert_eq!(
+            serde_json::to_string(&read)
+                .unwrap()
+                .matches(PRIVATE_REMARK)
+                .count(),
+            1
+        );
+        assert!(no_marks(&source).is_ok());
+        let found = no_marks(&noted).unwrap_err().to_string();
+        assert!(found.contains(PRIVATE_REMARK), "{found}");
+        // An exported list of its slides has none of it.
+        let dir = crate::test_support::TempDir::canonical("export-smoke");
+        let file = dir.write("deck.html", &noted);
+        let loaded = deck::load(&file).unwrap();
+        let every = ExportSlide::those(&loaded, |_, _| true);
+        let exported = Snapshot::take(&file, Pick::Listed(&every))
+            .unwrap()
+            .standalone(true);
+        no_marks(&exported).unwrap();
+
+        let changed = with_a_slide_in_front(&source).unwrap();
+        let ids: Vec<String> = html::find_slides(&changed)
+            .iter()
+            .map(|s| s.id.clone().unwrap_or_default())
+            .collect();
+        assert_eq!(ids, ["smoke-added", "title", "shapes", "hidden"]);
+        assert!(with_a_slide_in_front("<main class=\"deck\"></main>").is_err());
+        // The slide chosen before is found where it is now, not where it was.
+        let before = deck::load(&fixture()).unwrap();
+        let only = [ExportSlide::of(&before, 1)];
+        let file = dir.write("changed.html", &changed);
+        let later = Snapshot::take(&file, Pick::Listed(&only)).unwrap();
+        assert_eq!(later.indexes(), [2]);
+    }
+
+    #[test]
+    fn a_copy_of_the_deck_has_its_assets() {
+        let dir = crate::test_support::TempDir::canonical("export-smoke");
+        let copy = copy_of(&fixture(), &dir.join("copy"), |s| {
+            Ok(s.replace("Shapes", "Forms"))
+        })
+        .unwrap();
+        assert_eq!(copy, dir.join("copy/deck.html"));
+        assert!(dir.join("copy/assets/checks.png").is_file());
+        assert!(std::fs::read_to_string(&copy).unwrap().contains("Forms"));
+        assert!(copy_of(&fixture(), &dir.join("bad"), |_| Err(Error::msg("no"))).is_err());
+    }
+
+    #[test]
+    fn two_captures_of_one_slide_are_one_picture_and_two_slides_are_not() {
+        let slide = slide_image(200, 100, 3000);
+        assert!(same_picture(&slide, &slide));
+        // A few pixels off, as an antialiased edge may be.
+        let mut near = slide_image(200, 100, 3000);
+        for px in near.rgba.chunks_exact_mut(4).take(100) {
+            px.copy_from_slice(&[0, 0, 0, 255]);
+        }
+        assert!(same_picture(&slide, &near));
+        assert!(!same_picture(&slide, &slide_image(200, 100, 9000)));
+        assert!(!same_picture(&slide, &slide_image(200, 100, 0)));
+        assert!(!same_picture(&slide, &slide_image(100, 50, 3000)));
+    }
+
+    #[test]
+    fn an_exported_slide_image_is_exactly_the_slides_size() {
+        let png = |w, h| capture::encode_png(&slide_image(w, h, 400)).unwrap();
+        assert!(check_slide_image(&png(64, 36), (64, 36)).is_ok());
+        // A render for the agent may be an edge short; an exported image may not.
+        assert!(check_png(&png(64, 35), (64, 36)).is_ok());
+        let short = check_slide_image(&png(64, 35), (64, 36)).unwrap_err();
+        assert_eq!(short.to_string(), "a 64×35 image of a 64×36 slide");
+        assert!(check_slide_image(&png(32, 18), (64, 36)).is_err());
     }
 
     #[test]

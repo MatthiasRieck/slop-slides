@@ -1,8 +1,8 @@
 // The workbench's own keyboard shortcuts: which keys ask for what. Acting on them is
 // hooks/useShellKeys.ts; the specs here are what the tooltips and the list of shortcuts in the settings show.
 
-/** What a shell shortcut asks for: a mode, a panel shown or hidden, the app's settings, another folder. */
-export type ShellCommand = "view" | "edit" | "git" | "sidebar" | "rail" | "appSettings" | "openFolder";
+/** What a shell shortcut asks for: a mode, a panel shown or hidden, the app's settings, another folder, the export dialog. */
+export type ShellCommand = "view" | "edit" | "git" | "sidebar" | "rail" | "appSettings" | "openFolder" | "export";
 
 /** The keys of each command, as `formatKeys` specs. */
 export const SHELL_SHORTCUTS: Record<ShellCommand, string> = {
@@ -13,6 +13,8 @@ export const SHELL_SHORTCUTS: Record<ShellCommand, string> = {
   rail: "mod+shift+\\",
   appSettings: "mod+,",
   openFolder: "mod+o",
+  // Not ⇧⌘E, which centers text in the editor.
+  export: "mod+e",
 };
 
 /** A key as pressed: in the app (a keyboard event) or in a slide preview, which forwards it. */
@@ -35,5 +37,6 @@ export function shellCommand({ key, code, mod, shift, alt = false }: PressedKey)
   if (shift) return null;
   if (key === ",") return "appSettings";
   if (key.toLowerCase() === "o") return "openFolder";
+  if (key.toLowerCase() === "e") return "export";
   return MODES[key] ?? null;
 }

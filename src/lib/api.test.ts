@@ -9,6 +9,10 @@ beforeEach(() => {
   invoke.mockReset().mockResolvedValue("result");
 });
 
+/** Slides chosen for an export, as the deck had them. */
+const SLIDE_A = { id: "a", index: 0, hash: "ha" };
+const SLIDE_C = { id: "c", index: 2, hash: "hc" };
+
 // Command names and argument keys must match the #[tauri::command]s in src-tauri/src/lib.rs.
 const CASES = [
   ["openWorkspace", () => api.openWorkspace("/ws"), "open_workspace", { path: "/ws" }],
@@ -195,22 +199,44 @@ const CASES = [
       nth: 2,
     },
   ],
-  ["exportDeck", () => api.exportDeck("talk", "/out.html"), "export_deck", { id: "talk", dest: "/out.html" }],
-  ["exportPdf", () => api.exportPdf("talk", "/out.pdf"), "export_pdf", { id: "talk", dest: "/out.pdf" }],
+  [
+    "exportDeck",
+    () => api.exportDeck("run-1", "talk", "/out.html", { slides: null, notes: false }),
+    "export_deck",
+    { run: "run-1", id: "talk", dest: "/out.html", options: { slides: null, notes: false } },
+  ],
+  [
+    "exportPdf",
+    () => api.exportPdf("run-1", "talk", "/out.pdf", { slides: [SLIDE_A, SLIDE_C] }),
+    "export_pdf",
+    { run: "run-1", id: "talk", dest: "/out.pdf", options: { slides: [SLIDE_A, SLIDE_C] } },
+  ],
   [
     "exportPptx",
-    () => api.exportPptx("talk", "/out.pptx", "pictures"),
+    () => api.exportPptx("run-1", "talk", "/out.pptx", { slides: [SLIDE_A], content: "pictures", notes: true }),
     "export_pptx",
-    { id: "talk", dest: "/out.pptx", slides: "pictures" },
+    { run: "run-1", id: "talk", dest: "/out.pptx", options: { slides: [SLIDE_A], content: "pictures", notes: true } },
+  ],
+  [
+    "exportImages",
+    () => api.exportImages("run-1", "talk", "/out/Talk", { slides: [SLIDE_A], format: "jpeg", quality: 80, scale: 2 }),
+    "export_images",
+    {
+      run: "run-1",
+      id: "talk",
+      dir: "/out/Talk",
+      options: { slides: [SLIDE_A], format: "jpeg", quality: 80, scale: 2 },
+    },
   ],
   ["importPptx", () => api.importPptx("/in.pptx"), "import_pptx", { path: "/in.pptx" }],
   [
     "exportVideo",
-    () => api.exportVideo("talk", "/out.mp4", { ...DEFAULT_VIDEO_OPTIONS }),
+    () => api.exportVideo("run-1", "talk", "/out.mp4", { ...DEFAULT_VIDEO_OPTIONS }, [SLIDE_A, SLIDE_C]),
     "export_video",
-    { id: "talk", dest: "/out.mp4", options: DEFAULT_VIDEO_OPTIONS },
+    { run: "run-1", id: "talk", dest: "/out.mp4", options: DEFAULT_VIDEO_OPTIONS, slides: [SLIDE_A, SLIDE_C] },
   ],
-  ["cancelVideoExport", () => api.cancelVideoExport(), "cancel_video_export", undefined],
+  ["cancelExport", () => api.cancelExport("run-1"), "cancel_export", { run: "run-1" }],
+  ["abandonExports", () => api.abandonExports(), "abandon_exports", undefined],
   ["deckInRepository", () => api.deckInRepository("talk"), "deck_in_repository", { id: "talk" }],
   ["deckChanges", () => api.deckChanges("talk"), "deck_changes", { id: "talk" }],
   [
@@ -241,27 +267,6 @@ const CASES = [
     () => api.createImageExportDir("talk", "/out"),
     "create_image_export_dir",
     { id: "talk", parent: "/out" },
-  ],
-  [
-    "exportSlideImage",
-    () =>
-      api.exportSlideImage(
-        "/out/Talk",
-        2,
-        9,
-        { x: 0, y: 10, width: 640, height: 360 },
-        { width: 640, height: 400 },
-        1080,
-      ),
-    "export_slide_image",
-    {
-      dir: "/out/Talk",
-      index: 2,
-      total: 9,
-      rect: { x: 0, y: 10, width: 640, height: 360 },
-      viewport: { width: 640, height: 400 },
-      width: 1080,
-    },
   ],
   [
     "captureSketch",

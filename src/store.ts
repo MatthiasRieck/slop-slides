@@ -2,11 +2,13 @@
 // module creates it and is what the rest of the app imports the store and its helpers from.
 import { create } from "zustand";
 
+import type { ExportKind } from "./lib/export";
 import { createChatSlice } from "./store/chat";
 import { createComposerSlice } from "./store/composer";
 import { createEditingSlice } from "./store/editing";
 import { reportingErrorsIn, showErrorIn, showInfoIn, showSuccessIn } from "./store/errors";
 import { initEventBridge as bridgeEvents } from "./store/events";
+import { createExportSlice, revealSavedIn } from "./store/export";
 import { createHistorySlice, undoNewest } from "./store/history";
 import { createLintSlice } from "./store/lint";
 import { createModelsSlice } from "./store/models";
@@ -26,6 +28,7 @@ export { COMPACT_COMMAND } from "./store/chat";
 export { type DeckMode, deckMode, editedSlidesOf, editingSlide } from "./store/editing";
 export { editsSaved } from "./store/editQueue";
 export { lastError, toastTexts } from "./store/errors";
+export type { ExportAsking, ExportDeck, ExportResult, ExportRun } from "./store/export";
 export { lintKey } from "./store/lint";
 export type {
   AssistantMessage,
@@ -80,6 +83,7 @@ export const useApp = create<AppState>()((...a) => ({
   ...createSettingsSlice(...a),
   ...createTemplatesSlice(...a),
   ...createLintSlice(...a),
+  ...createExportSlice(...a),
 }));
 
 /** Saves review marks and comments still waiting for the user to pause, right away. */
@@ -122,6 +126,15 @@ export const dismissToast = (id: number) => useApp.getState().dismissToast(id);
 
 /** Opens the app's settings, on General unless a section is asked for (`"keyboard"` lists the shortcuts). */
 export const openSettings = (section?: SettingsSection) => useApp.getState().openSettings(section);
+
+/** Opens the export dialog, on the format exported last unless one is asked for. */
+export const openExport = (kind?: ExportKind) => useApp.getState().openExport(kind);
+
+/**
+ * Shows `path` (a file or a folder) in the system's file manager. That it cannot be shown is said
+ * as that, never as a failure to save: the file is there.
+ */
+export const revealSaved = (path: string) => revealSavedIn(useApp, path);
 
 /** Runs `action`, showing what goes wrong in the app's toasts; undefined when it failed. */
 export const reportingErrors = <T>(action: () => Promise<T>, prefix = "") => reportingErrorsIn(useApp, action, prefix);

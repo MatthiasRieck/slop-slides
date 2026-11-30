@@ -138,7 +138,7 @@ pub fn edit_slides<'i>(
 /// `html` with `edits`, each worked out against `html` itself. Where several start at one
 /// place, text put in comes before what replaces the text there, and of the texts put in at
 /// one place the one noted last comes first: as when they are made one after the other.
-fn apply(html: &str, mut edits: Vec<Edit>) -> String {
+pub(super) fn apply(html: &str, mut edits: Vec<Edit>) -> String {
     if edits.is_empty() {
         return html.to_string();
     }

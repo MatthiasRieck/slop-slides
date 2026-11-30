@@ -1,9 +1,12 @@
 //! Exports for the agent's export_deck tool (see mcp.rs): the deck as a standalone HTML file,
-//! a PDF, a PowerPoint file, an MP4 video or a folder of slide images, as the Export menu makes
+//! a PDF, a PowerPoint file, an MP4 video or a folder of slide images, as the export dialog makes
 //! them. A standalone HTML file needs no webview, so the tool writes it itself. The others are
 //! made by the app, like render_slide's images (see render.rs): the tool leaves a request in
 //! the session's inbox and waits for the answer there, and the app serves the inbox while a
 //! turn runs.
+//!
+//! The slide images are made here for the Export dialog too ([`images`], [`ImageOptions`]): as
+//! PNG or JPEG files, at a multiple of the slides' size.
 
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
@@ -12,8 +15,10 @@ use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::error::{Error, Result};
+use crate::export_job::{Job, Phase, Progress};
+use crate::export_snapshot::{ExportSlide, Pick, Snapshot};
 use crate::inbox::{Inbox, Reporter, Serving};
-use crate::{capture, deck, export_window, html, pdf, render, video};
+use crate::{capture, export_window, pdf, render, video};
 
 /// Longest wait for an export that says nothing new of its progress: a video says how far it
 /// is as it goes, however long it takes, while the other exports are made in one go.
@@ -30,7 +35,7 @@ pub const FOLDER: &str = "exports";
 /// What the hidden window is for, as its errors name it.
 const TASK: &str = "exporting";
 
-/// What a deck is exported as: the choices of the Export menu.
+/// What a deck is exported as: the formats of the export dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Format {
@@ -229,17 +234,20 @@ pub fn ask(
     )
 }
 
-/// How far a video export is, in words, for the agent's tool.
-fn video_progress(progress: video::Progress) -> String {
-    let video::Progress { frame, frames, .. } = progress;
+/// How far an export is, in words, for the agent's tool.
+fn progress_words(progress: Progress) -> String {
+    let Progress { done, total, .. } = progress;
     match progress.phase {
-        video::Phase::Narration => {
-            format!("Saying the narration: {frame} of {frames} slides done")
+        Phase::Narration => {
+            format!("Saying the narration: {done} of {total} slides done")
         }
-        video::Phase::Video => {
-            let percent = u64::from(frame) * 100 / u64::from(frames.max(1));
-            format!("Recording the video: frame {frame} of {frames} ({percent}%)")
+        Phase::Slides => format!("Exporting the slides: {done} of {total} done"),
+        Phase::Pictures => format!("Capturing pictures: {done} of {total} done"),
+        Phase::Video => {
+            let percent = u64::from(done) * 100 / u64::from(total.max(1));
+            format!("Recording the video: frame {done} of {total} ({percent}%)")
         }
+        Phase::Writing => "Writing the file".to_string(),
     }
 }
 
@@ -285,45 +293,65 @@ async fn serve(
             request.dest
         )));
     }
-    make(app, &file, request, &dest, reporter).await
+    make(app, dir, &file, request, &dest, reporter).await
 }
 
-/// Exports the deck `file` as `request` asks, to `dest`, telling `reporter` how far a video
-/// is; what it made, in words.
+/// Exports the deck `file` (in the workspace `dir`) as `request` asks, to `dest`, telling
+/// `reporter` how far it is; what it made, in words. The exports are what they have always been
+/// for the agent: every shown slide (every slide, hidden or not, as images, and the whole deck
+/// as it is as HTML), with notes. Like the app's, each works from one snapshot of the deck (see
+/// [`Snapshot`]). They run beside the app's one export (see [`Job::unguarded`]) and neither
+/// holds the other up; only a video waits its turn, as one is recorded at a time, whoever asked
+/// (see [`crate::export_job::recording`]).
 async fn make(
     app: &AppHandle,
+    dir: &Path,
     file: &Path,
     request: &Request,
     dest: &Path,
     reporter: &Reporter,
 ) -> Result<String> {
+    let job = Job::unguarded(|progress: Progress| reporter.say(&progress_words(progress)));
+    let job = &job;
+    let pick = match request.format {
+        Format::Html | Format::Images => Pick::Whole,
+        Format::Pdf | Format::Pptx | Format::Video => Pick::Shown,
+    };
+    let snapshot = Snapshot::take(file, pick)?.within(Some(dir));
     let made = match request.format {
         Format::Html => {
-            deck::export(file, dest)?;
+            html(snapshot, dest, true, job).await?;
             None
         }
         Format::Pdf => {
-            pdf::export(app, file, dest).await?;
+            pdf::export(app, &snapshot, dest, job).await?;
             None
         }
         Format::Pptx => {
-            let slides = request.pptx_slides.unwrap_or_default();
-            crate::pptx::export(app, file, dest, slides).await?;
+            let options = crate::pptx::Options::of(request.pptx_slides.unwrap_or_default());
+            crate::pptx::export(app, &snapshot, dest, options, job).await?;
             None
         }
         Format::Video => {
             let options = request
                 .video
                 .unwrap_or(crate::narration::timeline::DEFAULTS);
-            video::export(app, file, dest, options, |progress| {
-                reporter.say(&video_progress(progress))
-            })
-            .await?;
+            video::export(app, &snapshot, dest, options, job).await?;
             None
         }
-        Format::Images => Some(images(app, file, dest).await?),
+        Format::Images => Some(images(app, &snapshot, dest, &ImageOptions::default(), job).await?),
     };
     Ok(report(request, made, dest))
+}
+
+/// Writes the slides of `snapshot` to `dest` as one HTML file that stands on its own (see
+/// [`Snapshot::standalone`]), with or without their `notes`, telling `job` it is writing. A
+/// failed or cancelled export leaves no file behind, and a file at `dest` as it was.
+pub async fn html(snapshot: Snapshot, dest: &Path, notes: bool, job: &Job<'_>) -> Result<()> {
+    crate::export_job::write_file(dest, job, move || {
+        Ok(snapshot.standalone(notes).into_bytes())
+    })
+    .await
 }
 
 /// What an export made, for the agent: the file and its size, or how many images.
@@ -356,54 +384,292 @@ fn size(bytes: u64) -> String {
     }
 }
 
-/// Saves every slide of the deck `file`, hidden ones too as the Export menu does, as
-/// `slide-NN.png` in `dir`, the slides' canvas width, every animation finished. Images of an
-/// earlier export there are replaced. How many it saved.
-async fn images(app: &AppHandle, file: &Path, dir: &Path) -> Result<usize> {
-    let deck = deck::load(file)?;
-    let ids: Vec<String> = deck.slides.iter().map(|s| s.id.clone()).collect();
-    if ids.is_empty() {
-        return Err(Error::msg("this deck has no slides to export"));
+/// What kind of file a slide image is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageFormat {
+    #[default]
+    Png,
+    Jpeg,
+}
+
+impl ImageFormat {
+    /// The extension its files are saved with.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ImageFormat::Png => "png",
+            ImageFormat::Jpeg => "jpg",
+        }
     }
-    std::fs::create_dir_all(dir)?;
-    remove_old_images(dir);
-    let (canvas, _) = html::slide_size(&deck::read_html(file)?).pixels();
-    let width = capture::slide_image_width(Some(canvas));
-    let (window, signals) = render::open(app, file, false)?;
+}
+
+/// The image sizes offered, as multiples of the slides' canvas width. Every image has the
+/// pixels its scale says. How much detail is in them depends on the platform: macOS draws the
+/// slide again at the size asked for, so 2× and 3× show finer detail; on Windows and Linux a
+/// capture has no more pixels than the export's window shows (at most 80% of the screen, see
+/// [`export_window::capture`]) and is stretched to the size, so a larger scale there is a
+/// larger image, not a sharper one.
+pub const IMAGE_SCALES: [f64; 4] = [0.5, 1.0, 2.0, 3.0];
+/// The most a JPEG keeps of the picture, and the scale its quality is on.
+const MAX_QUALITY: f64 = 100.0;
+/// The longest side a JPEG file can have.
+const JPEG_MAX_PX: u32 = u16::MAX as u32;
+
+/// How slide images are made, as the export dialog chose.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ImageOptions {
+    /// The slides that get an image, as the dialog chose them (see [`Pick::of`]); the export
+    /// itself is handed their [`Snapshot`].
+    pub slides: Option<Vec<ExportSlide>>,
+    pub format: ImageFormat,
+    /// How much of the picture a JPEG keeps, 1 to 100; a PNG keeps all of it.
+    pub quality: f64,
+    /// How many image pixels a slide pixel gets, one of [`IMAGE_SCALES`]: an image is the
+    /// canvas width times this wide (with the detail the platform's capture has, see there).
+    pub scale: f64,
+}
+
+impl Default for ImageOptions {
+    /// Every shown slide as a PNG the slides' own size.
+    fn default() -> Self {
+        ImageOptions {
+            slides: None,
+            format: ImageFormat::Png,
+            quality: 90.0,
+            scale: 1.0,
+        }
+    }
+}
+
+impl ImageOptions {
+    pub fn check(&self) -> Result<()> {
+        if !IMAGE_SCALES.contains(&self.scale) {
+            return Err(Error::msg(format!(
+                "unsupported image scale: {}",
+                self.scale
+            )));
+        }
+        if self.format == ImageFormat::Jpeg && !(1.0..=MAX_QUALITY).contains(&self.quality) {
+            return Err(Error::msg(format!(
+                "JPEG quality must be 1 to {MAX_QUALITY}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// How wide the images of slides `canvas` pixels wide are: the canvas times the scale,
+    /// within the size limit.
+    pub fn width(&self, canvas: u32) -> u32 {
+        (f64::from(canvas) * self.scale)
+            .round()
+            .clamp(1.0, f64::from(crate::size::MAX_PX)) as u32
+    }
+
+    /// The size of the images of slides `canvas` (w, h) pixels: [`ImageOptions::width`] wide, in
+    /// the slides' shape.
+    pub fn size(&self, canvas: (u32, u32)) -> (u32, u32) {
+        let width = self.width(canvas.0);
+        let height = f64::from(width) * f64::from(canvas.1) / f64::from(canvas.0.max(1));
+        (width, (height.round() as u32).max(1))
+    }
+
+    /// The quality as the JPEG encoder takes it.
+    fn jpeg_quality(&self) -> u8 {
+        self.quality.round().clamp(1.0, MAX_QUALITY) as u8
+    }
+}
+
+/// Saves the slides of `snapshot` (the deck as the export holds it, see
+/// [`crate::export_snapshot`]) in `dir` as `slide-NN.png` or `slide-NN.jpg`, as `options` say,
+/// numbered from 1 in the deck's order, each the slides' canvas width times the scale, every
+/// animation finished, telling `job` after each. A slide is shown by its place in the
+/// snapshot's page, so one without an id, or with the id of another, has its image like any
+/// other. Images of the same kind an earlier export left there are replaced. How many it saved;
+/// a cancelled or failed export leaves none of them (see [`RunImages`]).
+pub async fn images(
+    app: &AppHandle,
+    snapshot: &Snapshot,
+    dir: &Path,
+    options: &ImageOptions,
+    job: &Job<'_>,
+) -> Result<usize> {
+    options.check()?;
+    if snapshot.is_empty() {
+        return Err(Error::msg(crate::export_job::NO_SLIDES));
+    }
+    job.check()?;
+    let mut run = RunImages::in_dir(dir)?;
+    let canvas = snapshot.canvas();
+    let size = options.size(canvas);
+    let (format, quality) = (options.format, options.jpeg_quality());
+    remove_old_images(dir, format);
+    let count = snapshot.len();
+    let served = snapshot.serve();
+    let (window, signals) = render::open_served(app, &served, canvas)?;
     let mut helper = export_window::Helper {
         window: &window,
         signals,
         task: TASK,
     };
     let saved = async {
-        helper.answer("ready").await?;
-        for (i, id) in ids.iter().enumerate() {
-            let shown = render::show(&mut helper, id, None)
-                .await?
-                .ok_or_else(|| Error::msg(format!("the deck has no slide `{id}`")))?;
+        job.unless_cancelled(helper.answer("ready")).await?;
+        for (i, index) in snapshot.indexes().iter().enumerate() {
+            job.report(Phase::Slides, i, count);
+            job.check()?;
+            let shown = render::show_at(&mut helper, *index).await?;
             let (rect, viewport) = export_window::geometry(&shown)?;
-            let png = export_window::capture(helper.window, rect, viewport, width).await?;
-            std::fs::write(dir.join(crate::files::slide_image_name(i, ids.len())), png)?;
+            // The fitted slide sits at a fraction of a point; keep its edge, which blends
+            // with the page around it, out of the image, which is stretched over the slide.
+            let rect = export_window::inside_whole_points(rect);
+            let png = export_window::capture(helper.window, rect, viewport, size.0).await?;
+            let image = tauri::async_runtime::spawn_blocking(move || {
+                image_file(png, size, format, quality)
+            })
+            .await
+            .map_err(|e| Error::msg(format!("cannot save the slide image: {e}")))??;
+            let name = crate::files::slide_image_name(i, count, format.extension());
+            run.save(&name, &image)?;
         }
-        Ok(ids.len())
+        job.report(Phase::Slides, count, count);
+        // Cancelled as the last image was saved is cancelled all the same.
+        job.check()?;
+        Ok::<usize, Error>(count)
     }
     .await;
     let _ = window.destroy();
-    saved
+    let saved = saved?;
+    run.keep();
+    Ok(saved)
 }
 
-/// Removes the `slide-NN.png` images an earlier export left in `dir`, so a deck with fewer
-/// slides leaves none of its old ones behind.
-fn remove_old_images(dir: &Path) {
+/// The images one export has saved in its folder. Unless the export gets to keep them
+/// ([`RunImages::keep`]), they are removed again when this is dropped: a cancelled or failed
+/// export leaves none of its images behind, and not the folder either when it made it.
+/// Whatever else is in the folder stays, and the folder with it.
+struct RunImages {
+    dir: PathBuf,
+    /// Whether the folder was made for this export.
+    made_dir: bool,
+    saved: Vec<PathBuf>,
+    kept: bool,
+}
+
+impl RunImages {
+    /// For images in `dir`, which is made if it is not there.
+    fn in_dir(dir: &Path) -> Result<RunImages> {
+        let made_dir = !dir.exists();
+        std::fs::create_dir_all(dir)?;
+        Ok(RunImages {
+            dir: dir.to_path_buf(),
+            made_dir,
+            saved: Vec::new(),
+            kept: false,
+        })
+    }
+
+    /// Saves `image` as `name` in the folder.
+    fn save(&mut self, name: &str, image: &[u8]) -> Result<()> {
+        let path = self.dir.join(name);
+        // Counted before it is written: a file half written is the export's too.
+        self.saved.push(path.clone());
+        Ok(std::fs::write(path, image)?)
+    }
+
+    /// The export worked: its images stay.
+    fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for RunImages {
+    fn drop(&mut self) {
+        if self.kept {
+            return;
+        }
+        for image in &self.saved {
+            let _ = std::fs::remove_file(image);
+        }
+        if self.made_dir {
+            // Only an empty folder can be removed this way.
+            let _ = std::fs::remove_dir(&self.dir);
+        }
+    }
+}
+
+/// The file of a slide image: the captured `png` as `format`, `size` (w, h) pixels. A capture
+/// of another size is stretched over it: one with fewer pixels (a snapshot of the window has no
+/// more than the screen shows, see [`export_window::capture`]), and one a few pixels off the
+/// slide's shape, as its edge was left out (see [`export_window::inside_whole_points`]). So the
+/// images are the size asked for on every platform and screen.
+fn image_file(png: Vec<u8>, size: (u32, u32), format: ImageFormat, quality: u8) -> Result<Vec<u8>> {
+    if format == ImageFormat::Png && png_size(&png) == Some(size) {
+        return Ok(png);
+    }
+    let image = capture::stretch(&capture::decode_png(&png)?, size.0, size.1);
+    match format {
+        ImageFormat::Png => capture::encode_png(&image),
+        ImageFormat::Jpeg => encode_jpeg(&image, quality),
+    }
+}
+
+/// The width and height the PNG `bytes` say they have, from the header every PNG starts with.
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let header = bytes.strip_prefix(SIGNATURE)?;
+    if header.get(4..8)? != b"IHDR" {
+        return None;
+    }
+    let side = |at: usize| Some(u32::from_be_bytes(header.get(at..at + 4)?.try_into().ok()?));
+    Some((side(8)?, side(12)?))
+}
+
+/// `image` as a JPEG of `quality` (1 to 100). A JPEG has no transparency: what is see-through
+/// shows white behind it.
+pub fn encode_jpeg(image: &capture::Image, quality: u8) -> Result<Vec<u8>> {
+    let failed = |e: &dyn std::fmt::Display| Error::msg(format!("cannot encode the JPEG: {e}"));
+    if image.width == 0
+        || image.height == 0
+        || image.width > JPEG_MAX_PX
+        || image.height > JPEG_MAX_PX
+    {
+        return Err(failed(&format!(
+            "{}×{} pixels is not a size a JPEG can have",
+            image.width, image.height
+        )));
+    }
+    let rgb: Vec<u8> = image
+        .rgba
+        .chunks_exact(4)
+        .flat_map(|px| {
+            let alpha = u32::from(px[3]);
+            [px[0], px[1], px[2]]
+                .map(|c| ((u32::from(c) * alpha + 255 * (255 - alpha) + 127) / 255) as u8)
+        })
+        .collect();
+    let mut out = Vec::new();
+    jpeg_encoder::Encoder::new(&mut out, quality.clamp(1, 100))
+        .encode(
+            &rgb,
+            image.width as u16,
+            image.height as u16,
+            jpeg_encoder::ColorType::Rgb,
+        )
+        .map_err(|e| failed(&e))?;
+    Ok(out)
+}
+
+/// Removes the `slide-NN` images of the kind `format` an earlier export left in `dir`, so a
+/// deck with fewer slides leaves none of its old ones behind. Images of the other kind are
+/// not this export's to remove: the agent's export, which makes PNGs into a folder it may be
+/// told to write over, has only ever removed PNGs.
+fn remove_old_images(dir: &Path, format: ImageFormat) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for path in entries.flatten().map(|e| e.path()) {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        let number = name
-            .strip_prefix("slide-")
-            .and_then(|rest| rest.strip_suffix(".png"));
-        if number.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+        if crate::files::is_slide_image_name(name, &[format.extension()]) {
             let _ = std::fs::remove_file(path);
         }
     }
@@ -413,6 +679,90 @@ fn remove_old_images(dir: &Path) {
 mod tests {
     use super::*;
     use crate::test_support::TempDir;
+
+    #[tokio::test]
+    async fn the_html_export_writes_a_whole_file_or_none() {
+        let ws = workspace();
+        let file = ws.write(
+            "talk/deck.html",
+            "<main class=\"deck\"><section class=\"slide\" id=\"a\">A</section>\
+             <section class=\"slide\" id=\"b\">B</section></main>",
+        );
+        let dest = ws.join("talk/Talk.html");
+        let names = || {
+            let mut names: Vec<String> = std::fs::read_dir(ws.join("talk"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        let loaded = crate::deck::load(&file).unwrap();
+        let only_b = [ExportSlide::of(&loaded, 1)];
+        let of = |pick| Snapshot::take(&file, pick).unwrap();
+
+        let heard = std::sync::Mutex::new(Vec::new());
+        let job = Job::unguarded(|p: Progress| heard.lock().unwrap().push(p));
+        html(of(Pick::Listed(&only_b)), &dest, true, &job)
+            .await
+            .unwrap();
+        let written = std::fs::read_to_string(&dest).unwrap();
+        assert!(written.contains("id=\"b\"") && !written.contains("id=\"a\""));
+        assert_eq!(
+            *heard.lock().unwrap(),
+            [Progress {
+                phase: Phase::Writing,
+                done: 0,
+                total: 0
+            }]
+        );
+
+        // Cancelled while it writes: the file there stays as it was, with nothing beside it.
+        let cancelled = Job::cancelling(|p| p.phase == Phase::Writing);
+        let error = html(of(Pick::Whole), &dest, true, &cancelled)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), crate::export_job::CANCELLED);
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), written);
+        // An export of no slides does not get as far as a file.
+        let error = Snapshot::take(&file, Pick::Listed(&[])).err().unwrap();
+        assert_eq!(error.to_string(), "no slides to export");
+        assert_eq!(names(), ["Talk.html", "deck.html"]);
+
+        // The agent's export is the whole deck as it is, with the runtime current.
+        html(of(Pick::Whole), &dest, true, &Job::silent())
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&dest).unwrap(),
+            crate::html::ensure_runtime(&std::fs::read_to_string(&file).unwrap())
+        );
+    }
+
+    #[tokio::test]
+    async fn the_html_export_is_of_the_deck_as_it_was_when_the_export_started() {
+        let ws = workspace();
+        let slides = |ids: &[&str]| {
+            let slides: String = ids
+                .iter()
+                .map(|id| format!("<section class=\"slide\" id=\"{id}\">Slide-{id}</section>"))
+                .collect();
+            format!("<main class=\"deck\">{slides}</main>")
+        };
+        let file = ws.write("talk/deck.html", slides(&["a", "b", "c"]));
+        let loaded = crate::deck::load(&file).unwrap();
+        let only_b = [ExportSlide::of(&loaded, 1)];
+        let snapshot = Snapshot::take(&file, Pick::Listed(&only_b)).unwrap();
+        // The deck changes before the file is written: a slide goes in at the front.
+        std::fs::write(&file, slides(&["n", "a", "b", "c"])).unwrap();
+        let dest = ws.join("talk/Talk.html");
+        html(snapshot, &dest, true, &Job::silent()).await.unwrap();
+        let written = std::fs::read_to_string(&dest).unwrap();
+        assert!(written.contains("Slide-b"), "{written}");
+        for other in ["Slide-a", "Slide-c", "Slide-n"] {
+            assert!(!written.contains(other), "{other} is in {written}");
+        }
+    }
 
     fn workspace() -> TempDir {
         let ws = TempDir::canonical("export");
@@ -432,7 +782,7 @@ mod tests {
     }
 
     #[test]
-    fn formats_are_the_export_menu_choices() {
+    fn formats_are_the_export_dialogs() {
         for format in Format::ALL {
             assert_eq!(Format::parse(format.name()).unwrap(), format);
             let json = serde_json::to_string(&format).unwrap();
@@ -565,25 +915,100 @@ mod tests {
         );
     }
 
-    #[test]
-    fn old_slide_images_are_removed_and_nothing_else() {
-        let ws = TempDir::canonical("export");
-        for name in [
-            "slide-01.png",
-            "slide-12.png",
-            "slide-.png",
-            "slide-a.png",
-            "notes.png",
-        ] {
-            std::fs::write(ws.join(name), "x").unwrap();
-        }
-        remove_old_images(&ws);
-        let mut left: Vec<String> = std::fs::read_dir(&ws)
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        left.sort();
-        assert_eq!(left, ["notes.png", "slide-.png", "slide-a.png"]);
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn old_slide_images_of_the_same_kind_are_removed_and_nothing_else() {
+        let ws = TempDir::canonical("export");
+        let fill = || {
+            for name in [
+                "slide-01.png",
+                "slide-12.png",
+                "slide-03.jpg",
+                "slide-.png",
+                "slide-a.png",
+                "slide-01.gif",
+                "notes.png",
+            ] {
+                std::fs::write(ws.join(name), "x").unwrap();
+            }
+        };
+        // The agent's export makes PNGs: it removes the PNGs there, and no JPEG.
+        fill();
+        remove_old_images(&ws, ImageOptions::default().format);
+        assert_eq!(
+            names_in(&ws),
+            [
+                "notes.png",
+                "slide-.png",
+                "slide-01.gif",
+                "slide-03.jpg",
+                "slide-a.png"
+            ]
+        );
+        fill();
+        remove_old_images(&ws, ImageFormat::Jpeg);
+        assert_eq!(
+            names_in(&ws),
+            [
+                "notes.png",
+                "slide-.png",
+                "slide-01.gif",
+                "slide-01.png",
+                "slide-12.png",
+                "slide-a.png"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cancelled_or_failed_image_export_leaves_none_of_its_images() {
+        let ws = TempDir::canonical("export");
+        // A folder made for the export goes with its images.
+        let dir = ws.join("Talk");
+        let mut run = RunImages::in_dir(&dir).unwrap();
+        run.save("slide-01.png", b"one").unwrap();
+        run.save("slide-02.png", b"two").unwrap();
+        assert_eq!(names_in(&dir), ["slide-01.png", "slide-02.png"]);
+        drop(run);
+        assert!(!dir.exists(), "nothing is left of it");
+
+        // A folder that was there stays, with what else is in it.
+        let old = ws.join("pics");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("notes.txt"), "mine").unwrap();
+        std::fs::write(old.join("slide-09.jpg"), "earlier").unwrap();
+        let mut run = RunImages::in_dir(&old).unwrap();
+        run.save("slide-01.png", b"one").unwrap();
+        // An image that could not be written whole is the export's too.
+        assert!(run.save("gone/slide-02.png", b"two").is_err());
+        drop(run);
+        assert_eq!(names_in(&old), ["notes.txt", "slide-09.jpg"]);
+        let empty = ws.join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        drop(RunImages::in_dir(&empty).unwrap());
+        assert!(empty.is_dir(), "it was not made for the export");
+        // A folder made for the export that something else was put in stays.
+        let shared = ws.join("shared");
+        let mut run = RunImages::in_dir(&shared).unwrap();
+        run.save("slide-01.png", b"one").unwrap();
+        std::fs::write(shared.join("other.txt"), "x").unwrap();
+        drop(run);
+        assert_eq!(names_in(&shared), ["other.txt"]);
+
+        // An export that worked keeps its images.
+        let done = ws.join("Done");
+        let mut run = RunImages::in_dir(&done).unwrap();
+        run.save("slide-01.png", b"one").unwrap();
+        run.keep();
+        assert_eq!(names_in(&done), ["slide-01.png"]);
     }
 
     #[test]
@@ -610,28 +1035,266 @@ mod tests {
     }
 
     #[test]
-    fn says_how_far_a_video_is() {
-        let at = |phase, frame, frames| {
-            video_progress(video::Progress {
-                phase,
-                frame,
-                frames,
-            })
-        };
+    fn says_how_far_an_export_is() {
+        let at = |phase, done, total| progress_words(Progress { phase, done, total });
         assert_eq!(
-            at(video::Phase::Narration, 3, 12),
+            at(Phase::Narration, 3, 12),
             "Saying the narration: 3 of 12 slides done"
         );
         assert_eq!(
-            at(video::Phase::Video, 18_900, 75_600),
+            at(Phase::Video, 18_900, 75_600),
             "Recording the video: frame 18900 of 75600 (25%)"
         );
         assert_eq!(
-            at(video::Phase::Video, 0, 0),
+            at(Phase::Video, 0, 0),
             "Recording the video: frame 0 of 0 (0%)"
         );
         // More frames than a u32 holds a hundredfold of.
-        assert!(at(video::Phase::Video, u32::MAX, u32::MAX).ends_with("(100%)"));
+        assert!(at(Phase::Video, u32::MAX, u32::MAX).ends_with("(100%)"));
+        assert_eq!(at(Phase::Slides, 2, 9), "Exporting the slides: 2 of 9 done");
+        assert_eq!(at(Phase::Pictures, 1, 4), "Capturing pictures: 1 of 4 done");
+        assert_eq!(at(Phase::Writing, 0, 0), "Writing the file");
+    }
+
+    #[test]
+    fn reads_image_options_from_the_frontend() {
+        let parsed: ImageOptions = serde_json::from_str(
+            r##"{"slides":[{"id":"a","index":0,"hash":"h1"},{"id":"#3","index":2,"hash":"h3"}],"format":"jpeg","quality":80,"scale":0.5}"##,
+        )
+        .unwrap();
+        let chosen = |id: &str, index, hash: &str| ExportSlide {
+            id: id.into(),
+            index,
+            hash: hash.into(),
+        };
+        assert_eq!(
+            parsed,
+            ImageOptions {
+                slides: Some(vec![chosen("a", 0, "h1"), chosen("#3", 2, "h3")]),
+                format: ImageFormat::Jpeg,
+                quality: 80.0,
+                scale: 0.5,
+            }
+        );
+        let every: ImageOptions =
+            serde_json::from_str(r#"{"slides":null,"format":"png","quality":90,"scale":2}"#)
+                .unwrap();
+        assert_eq!(every.slides, None);
+        assert_eq!((every.format, every.scale), (ImageFormat::Png, 2.0));
+        // Left out, an option is what the images have always been.
+        let plain: ImageOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(plain, ImageOptions::default());
+        assert_eq!((plain.format, plain.scale), (ImageFormat::Png, 1.0));
+        assert!(serde_json::from_str::<ImageOptions>(r#"{"format":"gif"}"#).is_err());
+        // Slides are named as the deck had them, never by a bare id.
+        assert!(serde_json::from_str::<ImageOptions>(r#"{"slides":["a"]}"#).is_err());
+    }
+
+    fn image_options(format: ImageFormat, quality: f64, scale: f64) -> ImageOptions {
+        ImageOptions {
+            slides: None,
+            format,
+            quality,
+            scale,
+        }
+    }
+
+    #[test]
+    fn only_the_offered_image_sizes_and_qualities_are_accepted() {
+        for scale in IMAGE_SCALES {
+            assert!(image_options(ImageFormat::Png, 90.0, scale).check().is_ok());
+        }
+        for scale in [0.0, 0.25, 1.5, 4.0, -1.0, f64::NAN, f64::INFINITY] {
+            let error = image_options(ImageFormat::Png, 90.0, scale)
+                .check()
+                .unwrap_err()
+                .to_string();
+            assert!(error.starts_with("unsupported image scale: "), "{error}");
+        }
+        for quality in [1.0, 50.5, 100.0] {
+            assert!(image_options(ImageFormat::Jpeg, quality, 1.0)
+                .check()
+                .is_ok());
+        }
+        for quality in [0.0, 0.9, 100.1, -5.0, f64::NAN] {
+            let error = image_options(ImageFormat::Jpeg, quality, 1.0)
+                .check()
+                .unwrap_err()
+                .to_string();
+            assert_eq!(error, "JPEG quality must be 1 to 100");
+        }
+        // A PNG has no quality to get wrong.
+        assert!(image_options(ImageFormat::Png, 0.0, 1.0).check().is_ok());
+        assert!(ImageOptions::default().check().is_ok());
+    }
+
+    #[test]
+    fn images_are_the_canvas_width_times_the_scale_within_the_size_limit() {
+        let width = |canvas, scale| image_options(ImageFormat::Png, 90.0, scale).width(canvas);
+        assert_eq!(width(1920, 1.0), 1920);
+        assert_eq!(width(1920, 0.5), 960);
+        assert_eq!(width(1920, 2.0), 3840);
+        assert_eq!(width(1920, 3.0), 5760);
+        assert_eq!(width(1081, 0.5), 541, "rounded");
+        assert_eq!(width(4000, 3.0), crate::size::MAX_PX);
+        assert_eq!(width(1, 0.5), 1);
+        assert_eq!(width(0, 1.0), 1);
+        // As the agent's images have always been.
+        assert_eq!(
+            ImageOptions::default().width(1280),
+            capture::slide_image_width(Some(1280))
+        );
+    }
+
+    #[test]
+    fn image_files_are_named_by_their_kind() {
+        assert_eq!(ImageFormat::Png.extension(), "png");
+        assert_eq!(ImageFormat::Jpeg.extension(), "jpg");
+        for format in [ImageFormat::Png, ImageFormat::Jpeg] {
+            let name = crate::files::slide_image_name(0, 3, format.extension());
+            assert!(crate::files::is_slide_image_name(
+                &name,
+                &[format.extension()]
+            ));
+        }
+        assert_eq!(
+            image_options(ImageFormat::Jpeg, 79.6, 1.0).jpeg_quality(),
+            80
+        );
+    }
+
+    /// A picture with detail in it: a diagonal gradient with a dark square.
+    fn picture(width: u32, height: u32) -> capture::Image {
+        let rgba = (0..height)
+            .flat_map(|y| {
+                (0..width).flat_map(move |x| {
+                    let dark = (4..12).contains(&x) && (4..12).contains(&y);
+                    let v = if dark {
+                        20
+                    } else {
+                        ((x * 5 + y * 3) % 256) as u8
+                    };
+                    [v, 255 - v, (x * 7 % 256) as u8, 255]
+                })
+            })
+            .collect();
+        capture::Image {
+            width,
+            height,
+            rgba,
+        }
+    }
+
+    /// The size a JPEG says it has, in its frame header, and its component count.
+    fn jpeg_frame(bytes: &[u8]) -> Option<(u32, u32, u8)> {
+        let mut at = 2;
+        while at + 4 <= bytes.len() {
+            assert_eq!(bytes[at], 0xff, "a marker at {at}");
+            let marker = bytes[at + 1];
+            let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+            if (0xc0..=0xc2).contains(&marker) {
+                let be = |i: usize| u32::from(u16::from_be_bytes([bytes[i], bytes[i + 1]]));
+                return Some((be(at + 7), be(at + 5), bytes[at + 9]));
+            }
+            at += 2 + length;
+        }
+        None
+    }
+
+    #[test]
+    fn encodes_jpegs_of_the_images_size_smaller_at_lower_quality() {
+        let image = picture(64, 36);
+        let fine = encode_jpeg(&image, 95).unwrap();
+        let coarse = encode_jpeg(&image, 20).unwrap();
+        for jpeg in [&fine, &coarse] {
+            assert_eq!(jpeg[..2], [0xff, 0xd8], "starts a JPEG");
+            assert_eq!(jpeg[jpeg.len() - 2..], [0xff, 0xd9], "and ends it");
+            assert_eq!(jpeg_frame(jpeg), Some((64, 36, 3)), "RGB of its size");
+        }
+        assert!(
+            coarse.len() < fine.len(),
+            "{} vs {}",
+            coarse.len(),
+            fine.len()
+        );
+        // Odd sizes too, and sizes a JPEG cannot have are refused.
+        assert_eq!(
+            jpeg_frame(&encode_jpeg(&picture(13, 7), 90).unwrap()),
+            Some((13, 7, 3))
+        );
+        let empty = capture::Image {
+            width: 0,
+            height: 0,
+            rgba: Vec::new(),
+        };
+        let error = encode_jpeg(&empty, 90).unwrap_err().to_string();
+        assert!(error.starts_with("cannot encode the JPEG"), "{error}");
+        let long = capture::Image {
+            width: JPEG_MAX_PX + 1,
+            height: 1,
+            rgba: vec![0; (JPEG_MAX_PX as usize + 1) * 4],
+        };
+        assert!(encode_jpeg(&long, 90).is_err());
+    }
+
+    #[test]
+    fn a_jpeg_shows_white_behind_what_is_see_through() {
+        let flat = |px: [u8; 4]| capture::Image {
+            width: 16,
+            height: 16,
+            rgba: px.repeat(256),
+        };
+        // Black that is fully see-through is white; the same file as white itself.
+        let clear = encode_jpeg(&flat([0, 0, 0, 0]), 90).unwrap();
+        assert_eq!(clear, encode_jpeg(&flat([255, 255, 255, 255]), 90).unwrap());
+        assert_ne!(clear, encode_jpeg(&flat([0, 0, 0, 255]), 90).unwrap());
+        // Half see-through black is mid grey.
+        let half = encode_jpeg(&flat([0, 0, 0, 128]), 90).unwrap();
+        assert_eq!(half, encode_jpeg(&flat([127, 127, 127, 255]), 90).unwrap());
+    }
+
+    #[test]
+    fn images_have_the_slides_shape_at_every_scale() {
+        let size = |canvas, scale| image_options(ImageFormat::Png, 90.0, scale).size(canvas);
+        assert_eq!(size((1920, 1080), 1.0), (1920, 1080));
+        assert_eq!(size((1920, 1080), 0.5), (960, 540));
+        assert_eq!(size((1280, 720), 3.0), (3840, 2160));
+        assert_eq!(size((1000, 333), 0.5), (500, 167));
+        assert_eq!(size((8000, 2), 0.5), (4000, 1));
+        // Held to the size limit, the shape stays.
+        assert_eq!(size((8000, 4000), 2.0), (10_000, 5000));
+    }
+
+    #[test]
+    fn a_capture_becomes_the_image_file_asked_for() {
+        let image = picture(40, 20);
+        let png = capture::encode_png(&image).unwrap();
+        assert_eq!(png_size(&png), Some((40, 20)));
+        assert_eq!(png_size(b"not a png"), None);
+        assert_eq!(png_size(&png[..12]), None);
+        let size_of = |png: &[u8]| {
+            let decoded = capture::decode_png(png).unwrap();
+            (decoded.width, decoded.height)
+        };
+
+        // A capture of the size asked is saved as it came.
+        let same = image_file(png.clone(), (40, 20), ImageFormat::Png, 90).unwrap();
+        assert_eq!(same, png);
+        // One with fewer pixels, as a window snapshot is at a larger scale, is stretched.
+        let larger = image_file(png.clone(), (80, 40), ImageFormat::Png, 90).unwrap();
+        assert_eq!(size_of(&larger), (80, 40));
+        // One whose edge was left out (1920×1077 of a 1920×1080 slide, say) fills the slide's
+        // shape, as a PNG and as a JPEG.
+        let trimmed = capture::encode_png(&picture(40, 18)).unwrap();
+        let whole = image_file(trimmed.clone(), (40, 20), ImageFormat::Png, 90).unwrap();
+        assert_eq!(size_of(&whole), (40, 20));
+        let whole = image_file(trimmed, (80, 40), ImageFormat::Jpeg, 80).unwrap();
+        assert_eq!(jpeg_frame(&whole), Some((80, 40, 3)));
+        let jpeg = image_file(png.clone(), (40, 20), ImageFormat::Jpeg, 80).unwrap();
+        assert_eq!(jpeg_frame(&jpeg), Some((40, 20, 3)));
+        let large_jpeg = image_file(png, (120, 60), ImageFormat::Jpeg, 80).unwrap();
+        assert_eq!(jpeg_frame(&large_jpeg), Some((120, 60, 3)));
+        assert!(image_file(b"junk".to_vec(), (40, 20), ImageFormat::Jpeg, 80).is_err());
     }
 
     #[test]

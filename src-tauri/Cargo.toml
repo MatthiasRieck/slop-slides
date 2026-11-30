@@ -32,6 +32,8 @@ log = "0.4"
 base64 = "0.23.1"
 cssparser = "0.37"
 png = "0.18"
+# Slide images as JPEG (see src/export.rs): an encoder in plain Rust.
+jpeg-encoder = "0.6"
 
 # Voice input in the chat composer (see src/voice.rs): microphone capture, the speech-to-text
 # model's download, and whisper.cpp to run it.
@@ -118,6 +120,9 @@ opt-level = 3
 [profile.dev.package.png]
 opt-level = 3
 
+[profile.dev.package.jpeg-encoder]
+opt-level = 3
+
 [profile.dev.package.fdeflate]
 opt-level = 3
 
@@ -129,3 +134,9 @@ opt-level = 3
 
 [profile.dev.package.v_frame]
 opt-level = 3
+
+# test: an app without a webview, for the commands that go by the window that called them.
+# Not on Windows, where a test binary built with it does not start (it needs the common
+# controls manifest only the app itself has).
+[target.'cfg(not(windows))'.dev-dependencies]
+tauri = { version = "2", features = ["test"] }

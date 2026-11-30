@@ -135,11 +135,24 @@ pub fn create_export_dir(parent: &Path, title: &str) -> Result<PathBuf> {
     unreachable!("unbounded")
 }
 
-/// File name of the `index`th (0-based) of `total` exported slides: `slide-01.png`, with
-/// enough digits that the files sort in slide order.
-pub fn slide_image_name(index: usize, total: usize) -> String {
+/// File name of the `index`th (0-based) of `total` exported slides, with the file `extension`
+/// of its kind of image: `slide-01.png`, with enough digits that the files sort in slide
+/// order.
+pub fn slide_image_name(index: usize, total: usize, extension: &str) -> String {
     let digits = total.max(1).to_string().len().max(2);
-    format!("slide-{:0digits$}.png", index + 1)
+    format!("slide-{:0digits$}.{extension}", index + 1)
+}
+
+/// Whether `name` is a slide image's, as [`slide_image_name`] names them with one of
+/// `extensions`.
+pub fn is_slide_image_name(name: &str, extensions: &[&str]) -> bool {
+    name.strip_prefix("slide-")
+        .and_then(|rest| rest.rsplit_once('.'))
+        .is_some_and(|(number, extension)| {
+            !number.is_empty()
+                && number.bytes().all(|b| b.is_ascii_digit())
+                && extensions.contains(&extension)
+        })
 }
 
 #[cfg(test)]
@@ -272,10 +285,32 @@ mod tests {
 
     #[test]
     fn slide_images_sort_in_slide_order() {
-        assert_eq!(slide_image_name(0, 1), "slide-01.png");
-        assert_eq!(slide_image_name(8, 12), "slide-09.png");
-        assert_eq!(slide_image_name(99, 120), "slide-100.png");
-        assert_eq!(slide_image_name(4, 120), "slide-005.png");
-        assert_eq!(slide_image_name(0, 0), "slide-01.png");
+        assert_eq!(slide_image_name(0, 1, "png"), "slide-01.png");
+        assert_eq!(slide_image_name(8, 12, "png"), "slide-09.png");
+        assert_eq!(slide_image_name(99, 120, "png"), "slide-100.png");
+        assert_eq!(slide_image_name(4, 120, "png"), "slide-005.png");
+        assert_eq!(slide_image_name(0, 0, "png"), "slide-01.png");
+        assert_eq!(slide_image_name(2, 12, "jpg"), "slide-03.jpg");
+    }
+
+    #[test]
+    fn knows_slide_image_names_by_their_number_and_extension() {
+        let kinds = ["png", "jpg"];
+        for name in ["slide-01.png", "slide-120.jpg", "slide-7.png"] {
+            assert!(is_slide_image_name(name, &kinds), "{name}");
+            assert!(is_slide_image_name(&slide_image_name(3, 40, "jpg"), &kinds));
+        }
+        for name in [
+            "slide-.png",
+            "slide-a.png",
+            "slide-01.gif",
+            "slide-01",
+            "slide-01.png.bak",
+            "notes.png",
+            "slide-1.2.png",
+        ] {
+            assert!(!is_slide_image_name(name, &kinds), "{name}");
+        }
+        assert!(!is_slide_image_name("slide-01.jpg", &["png"]));
     }
 }

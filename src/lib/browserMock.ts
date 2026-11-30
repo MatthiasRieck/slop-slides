@@ -3,9 +3,36 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
+import type { ExportProgress } from "./api";
+import { EXPORT_CANCELLED, EXPORT_FILES, EXPORT_PROGRESS } from "./export";
 import { PROVIDER_IDS } from "./models";
 import { defaultSettings, patchSettings, SETTINGS_CHANGED, type SettingsPatch } from "./settings";
 import { loadJson } from "./storage";
+
+/** How long a pretended export waits between two of its progress events, in milliseconds. */
+export const MOCK_EXPORT_TICK_MS = 250;
+/** How many events each step of a pretended export sends before it is done. */
+const MOCK_EXPORT_TICKS = 12;
+
+/** The steps the backend's exports go through, by command, and how long each pretended one is. */
+const MOCK_EXPORTS: Record<string, [phase: ExportProgress["phase"], total: number][]> = {
+  export_deck: [["writing", 0]],
+  export_pdf: [
+    ["slides", 12],
+    ["writing", 0],
+  ],
+  export_pptx: [
+    ["slides", 12],
+    ["pictures", 30],
+    ["writing", 0],
+  ],
+  export_images: [["slides", 12]],
+  export_video: [
+    ["narration", 4],
+    ["video", 1800],
+    ["writing", 0],
+  ],
+};
 
 export function installBrowserMock() {
   mockWindows("main");
@@ -17,6 +44,42 @@ export function installBrowserMock() {
   };
   /** The app's settings, kept while the page is open: the preview has no file to keep them in. */
   let settings = defaultSettings();
+  /** The pretended export that is running (its run id, and what stops it); null when none is. */
+  let exporting: { run: string; stop: () => void } | null = null;
+  const running = () => exporting;
+  /** The runs cancelled before they started: they fail as cancelled as soon as they do. */
+  const cancelled = new Set<string>();
+  /**
+   * Pretends to export: nothing is written, but the steps of `command` go by with their progress
+   * events, a few seconds each, until done or cancelled, so the preview shows an export running.
+   * As the backend's, it is known by its `run`: its events name it, and only its own cancel stops it.
+   */
+  const pretendExport = async (command: string, run: string) => {
+    if (cancelled.delete(run)) throw new Error(EXPORT_CANCELLED);
+    if (exporting) throw new Error("an export is already running");
+    let stopped = false;
+    const job = {
+      run,
+      stop: () => {
+        stopped = true;
+      },
+    };
+    exporting = job;
+    try {
+      for (const [phase, total] of MOCK_EXPORTS[command] ?? []) {
+        for (let tick = 0; tick <= (total > 0 ? MOCK_EXPORT_TICKS : 1); tick++) {
+          if (stopped) throw new Error(EXPORT_CANCELLED);
+          const done = Math.round((total * tick) / MOCK_EXPORT_TICKS);
+          void emit(EXPORT_PROGRESS, { run, phase, done, total } satisfies ExportProgress);
+          await new Promise((resolve) => setTimeout(resolve, MOCK_EXPORT_TICK_MS));
+        }
+      }
+      if (stopped) throw new Error(EXPORT_CANCELLED);
+      return command === "export_images" ? 12 : null;
+    } finally {
+      if (exporting === job) exporting = null;
+    }
+  };
   mockIPC(
     async (cmd, args) => {
       const a = (args ?? {}) as Record<string, unknown>;
@@ -133,6 +196,30 @@ export function installBrowserMock() {
           return fromServer("changes", { id: String(a.id) });
         case "save_deck_source":
           throw new Error("Saving is not available in the browser preview.");
+        // Where an export is saved: the preview has no save dialog, and takes the name offered.
+        case "plugin:dialog|save":
+          return `/preview/${String((a.options as { defaultPath?: string } | undefined)?.defaultPath ?? "deck")}`;
+        // The folder slide images go into; any other folder asked for is not picked.
+        case "plugin:dialog|open":
+          return (a.options as { title?: string } | undefined)?.title === EXPORT_FILES.images.title ? "/preview" : null;
+        case "create_image_export_dir":
+          return `${String(a.parent)}/slides`;
+        case "export_deck":
+        case "export_pdf":
+        case "export_pptx":
+        case "export_images":
+        case "export_video":
+          return pretendExport(cmd, String(a.run));
+        case "cancel_export":
+          // That run only; one not started yet is remembered.
+          if (running()?.run === a.run) running()?.stop();
+          else cancelled.add(String(a.run));
+          return null;
+        case "abandon_exports":
+          // The preview is one window: whatever runs is its own.
+          running()?.stop();
+          cancelled.clear();
+          return null;
         case "save_asset":
           return `assets/${String(a.name)}`;
         case "copy_to_clipboard":

@@ -125,41 +125,6 @@ describe("the slides the stage shows side by side", () => {
   });
 });
 
-describe("slide image export", () => {
-  it("remembers the folder and which slides to save", async () => {
-    const useApp = await freshStore();
-    useApp.setState({ deck: DECK });
-    useApp.getState().startImageExport("/out/Talk");
-    expect(useApp.getState().imageExport).toEqual({ dir: "/out/Talk", slides: ["intro", "#2", "outro"] });
-    useApp.getState().endImageExport();
-    expect(useApp.getState().imageExport).toBeNull();
-  });
-
-  it("does not start without slides", async () => {
-    const useApp = await freshStore();
-    useApp.getState().startImageExport("/out/Talk");
-    useApp.setState({ deck: { ...DECK, slides: [] } });
-    useApp.getState().startImageExport("/out/Talk");
-    expect(useApp.getState().imageExport).toBeNull();
-  });
-
-  it("is abandoned when the deck closes or another opens", async () => {
-    const useApp = await freshStore();
-    useApp.setState({ deck: DECK, imageExport: { dir: "/out", slides: ["intro"] } });
-    await useApp.getState().closeDeck();
-    expect(useApp.getState().imageExport).toBeNull();
-    backend({
-      open_workspace: () => ({ path: "/decks/talk", name: "talk" }),
-      open_deck: () => DECK,
-      load_chat: () => [],
-      agent_running: () => false,
-    });
-    useApp.setState({ imageExport: { dir: "/out", slides: ["intro"] } });
-    await useApp.getState().openDeck("/decks/talk/deck.html");
-    expect(useApp.getState().imageExport).toBeNull();
-  });
-});
-
 describe("slide rail changes", () => {
   const edited = (previous: string, source: string, deck: Deck = deckFor(DECK_HTML)) => ({
     deck,

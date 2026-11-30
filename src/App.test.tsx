@@ -38,6 +38,9 @@ beforeEach(() => {
     presenting: false,
     toasts: [],
     settingsSection: null,
+    exportDialog: null,
+    exportRun: null,
+    exportResult: null,
   });
 });
 
@@ -240,6 +243,19 @@ describe("App", () => {
     expect(settings()).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(settings()).toBeNull();
+  });
+
+  it("shows the export dialog over an open deck, from Ctrl+E and from the store, until it is closed", () => {
+    useApp.setState({ workspace: WORKSPACE, deck: deckFor(DECK_HTML) });
+    render(<App />);
+    expect(screen.queryByRole("dialog", { name: "Export" })).toBeNull();
+    fireEvent.keyDown(document.body, { key: "e", ctrlKey: true });
+    expect(screen.getByRole("dialog", { name: "Export" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "HTML file" }).getAttribute("aria-selected")).toBe("true");
+    act(() => useApp.getState().openExport("video"));
+    expect(screen.getByRole("tab", { name: "Video" }).getAttribute("aria-selected")).toBe("true");
+    act(() => useApp.getState().closeExport());
+    expect(screen.queryByRole("dialog", { name: "Export" })).toBeNull();
   });
 
   it("opens the settings on Ctrl+, in an open folder", () => {

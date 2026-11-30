@@ -2,8 +2,7 @@
 // inspector), composed from shadcn/ui's `Field`: one look for a control under its quiet label.
 import { type ReactNode, useId } from "react";
 
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -63,26 +62,5 @@ export function NumberField(props: {
         />
       )}
     </LabeledField>
-  );
-}
-
-/** A checkbox with a title and a line saying what it does. */
-export function CheckField(props: {
-  title: string;
-  description: ReactNode;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <Field orientation="horizontal">
-      <Checkbox id={id} checked={props.checked} onCheckedChange={props.onChange} />
-      <FieldContent>
-        <FieldLabel htmlFor={id} className="text-xs">
-          {props.title}
-        </FieldLabel>
-        <FieldDescription className="text-2xs">{props.description}</FieldDescription>
-      </FieldContent>
-    </Field>
   );
 }

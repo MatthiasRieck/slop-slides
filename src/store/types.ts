@@ -3,6 +3,7 @@ import type { StateCreator, StoreApi } from "zustand";
 import type { ChatSlice } from "./chat";
 import type { ComposerSlice } from "./composer";
 import type { EditingSlice } from "./editing";
+import type { ExportSlice } from "./export";
 import type { HistorySlice } from "./history";
 import type { LintSlice } from "./lint";
 import type { ModelsSlice } from "./models";
@@ -31,7 +32,8 @@ export type AppState = WorkspaceSlice &
   UiSlice &
   SettingsSlice &
   TemplatesSlice &
-  LintSlice;
+  LintSlice &
+  ExportSlice;
 
 /** The store, as helpers outside the slices reach it. */
 export type AppStore = StoreApi<AppState>;

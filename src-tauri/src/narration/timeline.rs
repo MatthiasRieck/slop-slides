@@ -22,6 +22,8 @@ pub const DEFAULTS: video::Options = video::Options {
     narration: true,
     pause_before: 0.5,
     pause_after: 1.0,
+    resolution: 0,
+    quality: video::Quality::Standard,
 };
 
 /// A shown slide on the timeline. Times are seconds from the start of the show.

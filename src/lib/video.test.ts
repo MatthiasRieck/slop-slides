@@ -11,10 +11,11 @@ import {
   saveVideoOptions,
   secondsProblem,
   slideFrames,
+  VIDEO_QUALITIES,
+  VIDEO_RESOLUTIONS,
   type VideoOptions,
-  videoPercent,
-  videoPhase,
-  videoPhaseShort,
+  videoPixels,
+  videoSizeHint,
 } from "./video";
 
 const options = (overrides: Partial<VideoOptions> = {}): VideoOptions => ({ ...DEFAULT_VIDEO_OPTIONS, ...overrides });
@@ -72,13 +73,39 @@ describe("video options", () => {
       narration: true,
       pauseBefore: 0.5,
       pauseAfter: 1,
+      resolution: 0,
+      quality: "standard",
     });
   });
 
   it("remembers the last choice", () => {
-    const chosen = { secondsPerSlide: 3, fps: 60, animate: false, narration: false, pauseBefore: 0, pauseAfter: 2 };
+    const chosen: VideoOptions = {
+      secondsPerSlide: 3,
+      fps: 60,
+      animate: false,
+      narration: false,
+      pauseBefore: 0,
+      pauseAfter: 2,
+      resolution: 1080,
+      quality: "high",
+    };
     saveVideoOptions(chosen);
     expect(loadVideoOptions()).toEqual(chosen);
+  });
+
+  it("takes each size and quality the backend encodes, and the defaults for any other", () => {
+    for (const resolution of VIDEO_RESOLUTIONS) {
+      for (const quality of VIDEO_QUALITIES) {
+        localStorage.setItem("slopslide.video", JSON.stringify({ resolution, quality }));
+        expect(loadVideoOptions()).toEqual({ ...DEFAULT_VIDEO_OPTIONS, resolution, quality });
+      }
+    }
+    localStorage.setItem("slopslide.video", JSON.stringify({ resolution: 480, quality: "best" }));
+    expect(loadVideoOptions()).toEqual(DEFAULT_VIDEO_OPTIONS);
+    localStorage.setItem("slopslide.video", JSON.stringify({ resolution: "1080", quality: 2 }));
+    expect(loadVideoOptions()).toEqual(DEFAULT_VIDEO_OPTIONS);
+    // The slides' own size, and the encoder as it always was.
+    expect(DEFAULT_VIDEO_OPTIONS).toMatchObject({ resolution: 0, quality: "standard" });
   });
 
   it("fills in what older saved choices lack", () => {
@@ -120,20 +147,32 @@ describe("video options, shared", () => {
   });
 });
 
-describe("video export progress", () => {
-  it("says what it is doing in full and in short", () => {
-    const speaking = { phase: "narration", frame: 1, frames: 4 } as const;
-    expect(videoPhase(speaking)).toBe("Generating narration 2 of 4");
-    expect(videoPhaseShort(speaking)).toBe("Narration 2/4");
-    const rendering = { phase: "video", frame: 45, frames: 100 } as const;
-    expect(videoPhase(rendering)).toBe("Rendering video 45%");
-    expect(videoPhaseShort(rendering)).toBe("45%");
+describe("videoPixels", () => {
+  it("is the slides' own size in even pixels, up to 4K, when no height is asked for", () => {
+    expect(videoPixels({ width: 1920, height: 1080 }, 0)).toEqual({ width: 1920, height: 1080 });
+    expect(videoPixels({ width: 1080, height: 1350 }, 0)).toEqual({ width: 1080, height: 1350 });
+    expect(videoPixels({ width: 1281, height: 721 }, 0)).toEqual({ width: 1282, height: 722 });
+    expect(videoPixels({ width: 7680, height: 4320 }, 0)).toEqual({ width: 3840, height: 2160 });
+    expect(videoPixels({ width: 1080, height: 5000 }, 0)).toEqual({ width: 466, height: 2160 });
+    expect(videoPixels({ width: 0, height: 0 }, 0)).toEqual({ width: 2, height: 2 });
   });
 
-  it("never counts past the last slide or over 100%", () => {
-    expect(videoPhase({ phase: "narration", frame: 4, frames: 4 })).toBe("Generating narration 4 of 4");
-    expect(videoPercent({ phase: "video", frame: 300, frames: 100 })).toBe(100);
-    expect(videoPercent({ phase: "video", frame: 0, frames: 0 })).toBe(0);
-    expect(videoPercent({ phase: "video", frame: 199, frames: 200 })).toBe(99);
+  it("is as high as asked for, the width following the slides' shape", () => {
+    expect(videoPixels({ width: 1920, height: 1080 }, 720)).toEqual({ width: 1280, height: 720 });
+    expect(videoPixels({ width: 1920, height: 1080 }, 2160)).toEqual({ width: 3840, height: 2160 });
+    expect(videoPixels({ width: 1440, height: 1080 }, 1440)).toEqual({ width: 1920, height: 1440 });
+    expect(videoPixels({ width: 1080, height: 1920 }, 1080)).toEqual({ width: 608, height: 1080 });
+  });
+
+  it("promises a video's size in detail only on macOS, which draws each frame at that size", () => {
+    expect(videoSizeHint(true)).toBe("The video's height; its width follows the slides' shape. Never larger than 4K.");
+    expect(videoSizeHint(false)).toMatch(
+      /^The video's height; .* Never larger than 4K\. A video larger .* is scaled up/,
+    );
+    expect(videoSizeHint(false)).toMatch(/may not show more detail/);
+  });
+
+  it("stays within 4K however wide the slides are", () => {
+    expect(videoPixels({ width: 4000, height: 1000 }, 2160)).toEqual({ width: 3840, height: 960 });
   });
 });

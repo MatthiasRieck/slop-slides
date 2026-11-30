@@ -687,3 +687,83 @@ fn serves_a_template_with_its_runtime_and_a_tag() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[test]
+fn an_export_window_is_served_its_snapshot_not_the_file() {
+    // Not a canonical folder: on Windows that has a verbatim prefix, which no URL carries
+    // (see `file_url`).
+    let root = TempDir::new("proto");
+    let file = root.write("talk/deck.html", THREE);
+    let url_file = url_path(&file);
+    let page = "<html><body><main class=\"deck\"><section class=\"slide\" id=\"only\">Snapshot</section></main></body></html>";
+    let served = snapshots::serve(&file, page.to_string(), &[]);
+    let url = served.url("static&print");
+    let (address, query) = url.split_once('?').unwrap();
+    assert!(address.ends_with("/talk/deck.html"), "{address}");
+    let token = param(Some(query), snapshots::PARAM).unwrap();
+    assert!(has_param(Some(query), "print") && has_param(Some(query), "static"));
+
+    // The file changes under the export: its window still gets the snapshot, runtime current.
+    std::fs::write(&file, "<main class=\"deck\"></main>").unwrap();
+    let found = find_snapshot(&token, &url_file).unwrap();
+    assert_eq!(found.mime, "text/html");
+    assert!(
+        found.tag.is_none(),
+        "never answered from the webview's cache"
+    );
+    let answer = respond(found, Some(query), &HeaderMap::new());
+    let body = String::from_utf8(answer.body().to_vec()).unwrap();
+    assert!(body.contains("Snapshot") && body.contains("slopslide:runtime-js"));
+    assert_eq!(said(&answer, header::CACHE_CONTROL), Some("no-store"));
+
+    // Another file, or a made-up token, gets nothing; nor does anyone once the export ended.
+    let other = root.write("talk/other.html", THREE);
+    assert_eq!(
+        find_snapshot(&token, &url_path(&other)).unwrap_err(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(find_snapshot("0123", &url_file).is_err());
+    drop(served);
+    assert_eq!(
+        find_snapshot(&token, &url_file).unwrap_err(),
+        StatusCode::NOT_FOUND
+    );
+    // Without a token the query changes nothing: the page is the file as it is.
+    assert_eq!(page_for(Some("only=1&v=1"), THREE.into()), THREE.as_bytes());
+}
+
+#[test]
+fn a_running_export_keeps_its_assets_when_the_workspace_is_closed() {
+    // Not a canonical folder: on Windows that has a verbatim prefix, which no URL carries
+    // (see `file_url`).
+    let root = TempDir::new("proto");
+    let file = root.write("ws/talk/deck.html", THREE);
+    let asset = root.write("ws/talk/assets/a.svg", "<svg/>");
+    let shared = root.write("ws/shared/b.svg", "<svg/>");
+    let secret = root.write("secret.txt", "x");
+    let open = OpenWorkspace::default();
+    let read = |path: &Path| read_in_workspace(&open, &url_path(path)).map(|(mime, _)| mime);
+
+    // The window that started the export has closed its folder (or was never there).
+    assert_eq!(read(&asset), Err(StatusCode::FORBIDDEN));
+    let served = snapshots::serve(
+        &file,
+        THREE.to_string(),
+        &[root.join("ws/talk"), root.join("ws")],
+    );
+    assert_eq!(read(&asset), Ok("image/svg+xml"));
+    assert_eq!(read(&shared), Ok("image/svg+xml"), "the workspace's too");
+    assert_eq!(read(&secret), Err(StatusCode::FORBIDDEN));
+    assert_eq!(
+        read(&root.join("ws/talk/../../secret.txt")),
+        Err(StatusCode::FORBIDDEN),
+        "no way up"
+    );
+    // Another export's page does not end this one's.
+    let second = snapshots::serve(&file, THREE.to_string(), &[root.join("ws/talk")]);
+    drop(second);
+    assert_eq!(read(&asset), Ok("image/svg+xml"));
+    drop(served);
+    assert_eq!(read(&asset), Err(StatusCode::FORBIDDEN));
+    assert_eq!(read(&shared), Err(StatusCode::FORBIDDEN));
+}

@@ -17,8 +17,7 @@ export const NarrationTimeline = lazyPart(() => import("./NarrationTimeline").th
 export const Presenter = lazyPart(() => import("./Presenter").then((m) => m.Presenter));
 export const RewindDialog = lazyPart(() => import("./RewindDialog").then((m) => m.RewindDialog));
 export const SettingsDialog = lazyPart(() => import("./settings/SettingsDialog").then((m) => m.SettingsDialog));
-export const SlideImageExport = lazyPart(() => import("./SlideImageExport").then((m) => m.SlideImageExport));
-export const VideoExportPanel = lazyPart(() => import("./VideoExport").then((m) => m.VideoExportPanel));
+export const ExportDialog = lazyPart(() => import("./export/ExportDialog").then((m) => m.ExportDialog));
 
 /** In the order they are likely to be wanted. */
 const PARTS = [
@@ -28,8 +27,7 @@ const PARTS = [
   ChangesView,
   ChangesRail,
   DeckSettings,
-  VideoExportPanel,
-  SlideImageExport,
+  ExportDialog,
   RewindDialog,
   SettingsDialog,
   SvgEditor,

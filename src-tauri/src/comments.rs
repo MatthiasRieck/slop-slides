@@ -20,10 +20,11 @@ use crate::app_block::{Block, BySlide};
 
 pub const START: &str = "<!-- slopslide:comments (managed by SlopSlide, do not edit) -->";
 pub const END: &str = "<!-- /slopslide:comments -->";
+pub const SCRIPT_ID: &str = "slopslide-comments";
 const BLOCK: Block = Block {
     start: START,
     end: END,
-    script_id: "slopslide-comments",
+    script_id: SCRIPT_ID,
     name: "comments",
     entries: "comments",
     problem: "a missing id or text, a bad position, a bad area, or a bad time",

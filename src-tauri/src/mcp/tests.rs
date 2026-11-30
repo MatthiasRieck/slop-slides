@@ -361,7 +361,7 @@ fn export_tool_asks_the_app_for_other_formats() {
     let video = call(
         &dir,
         "tools/call",
-        json!({"name": EXPORT_TOOL, "arguments": {"format": "video", "fps": 60, "narration": false}}),
+        json!({"name": EXPORT_TOOL, "arguments": {"format": "video", "fps": 60, "narration": false, "resolution": 1080, "quality": "high"}}),
     );
     assert_eq!(video["result"]["isError"], false, "{video}");
     for arguments in [
@@ -389,6 +389,8 @@ fn export_tool_asks_the_app_for_other_formats() {
         Some(video::Options {
             fps: 60,
             narration: false,
+            resolution: 1080,
+            quality: video::Quality::High,
             ..narration::timeline::DEFAULTS
         })
     );
@@ -498,6 +500,22 @@ fn export_tool_refuses_bad_requests_without_asking_the_app() {
             "is a number",
         ),
         (json!({"format": "video", "animate": 1}), "true or false"),
+        (
+            json!({"format": "video", "resolution": 1000}),
+            "unsupported video height: 1000",
+        ),
+        (
+            json!({"format": "video", "resolution": "hd"}),
+            "resolution is a height in whole pixels",
+        ),
+        (
+            json!({"format": "video", "quality": "best"}),
+            "quality is one of draft, standard, high",
+        ),
+        (
+            json!({"format": "video", "quality": 3}),
+            "quality is one of draft, standard, high",
+        ),
         (
             json!({"format": "html", "dest": "deck.html", "overwrite": true}),
             "the deck itself",

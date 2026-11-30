@@ -3,9 +3,9 @@
 //!
 //! The deck names its provider, voice and language in `<meta>` tags (see
 //! [`crate::html::narration_provider`]). Each slide's audio is a WAV file next to the deck,
-//! `narration/<slide id>.wav`, and `narration/manifest.json` keeps the fingerprint of the
-//! script, provider, voice and language it was made from, so a changed slide is said again and
-//! an unchanged one never is.
+//! `narration/<slide id>.wav` (slides that share an id each have their own, see [`keys`]), and
+//! `narration/manifest.json` keeps the fingerprint of the script, provider, voice and language
+//! it was made from, so a changed slide is said again and an unchanged one never is.
 //!
 //! A slide's audio can also be the presenter's own voice, recorded in the presenter view (see
 //! [`crate::voice::Voice::record_narration`]) and marked so in the manifest. It is the slide's
@@ -39,7 +39,6 @@ pub use generate::Outcome;
 pub use manifest::{audio_dir, audio_file, file_stem, fingerprint, kept_audio};
 use manifest::{Entry, Manifest};
 pub use recordings::{append_recording, delete_recording, playable, refusal, set_audio, Refusal};
-use settings::settings;
 pub use settings::{language, provider_of, Language, Settings, DEFAULT_LANGUAGE, LANGUAGES};
 pub use words::{time_words, words, TimingProgress, TIMING_EVENT};
 
@@ -136,28 +135,63 @@ impl Narration {
         slides: Option<&[String]>,
         progress: impl Fn(RenderProgress),
     ) -> Result<Vec<SlideAudio>> {
+        let wanted = |job: &Job| slides.map_or(true, |s| s.contains(&job.slide));
+        self.render_by(file, None, wanted, progress, |p| service(home, p))
+            .await
+    }
+
+    /// Like [`Narration::render`], for the deck as `snapshot` has it rather than as the file is
+    /// by the time its turn comes: what an export says is the narration of the slides it was
+    /// started for (see [`crate::export_snapshot`]), whatever was changed in the deck since.
+    /// The slides are named by their `places` in the snapshot (from 0), as one may have no id
+    /// or share it with another. Returns the audio of the snapshot's slides.
+    pub async fn render_of(
+        &self,
+        home: &Path,
+        file: &Path,
+        snapshot: &Deck,
+        places: &[usize],
+        progress: impl Fn(RenderProgress),
+    ) -> Result<Vec<SlideAudio>> {
+        let wanted = |job: &Job| places.contains(&job.place);
+        self.render_by(file, Some(snapshot), wanted, progress, |p| service(home, p))
+            .await
+    }
+
+    /// Says the narration of the `wanted` slides of `snapshot` (or of the deck `file` as it is)
+    /// that has no up-to-date audio yet, with what `service` gives for the deck's provider.
+    async fn render_by<S, Saying>(
+        &self,
+        file: &Path,
+        snapshot: Option<&Deck>,
+        wanted: impl Fn(&Job) -> bool,
+        progress: impl Fn(RenderProgress),
+        service: impl FnOnce(Provider) -> Result<S>,
+    ) -> Result<Vec<SlideAudio>>
+    where
+        S: Fn(Job) -> Saying,
+        Saying: std::future::Future<Output = Result<cloud::Said>>,
+    {
         let _one_at_a_time = self.render.lock().await;
-        let deck = deck::load(file)?;
-        let todo: Vec<Job> = jobs(file, &deck)
-            .into_iter()
-            .filter(|j| slides.map_or(true, |s| s.contains(&j.slide)))
-            .collect();
-        if todo.is_empty() {
-            return Ok(statuses(file, &deck));
-        }
-        let provider = todo[0].provider;
-        let Some((key, _)) = cloud::key(home, provider) else {
-            return Err(Error::msg(format!(
-                "Add your {} API key in the Narration tab first.",
-                provider.name()
-            )));
+        let loaded;
+        let deck = match snapshot {
+            Some(deck) => deck,
+            None => {
+                loaded = deck::load(file)?;
+                &loaded
+            }
         };
+        let todo: Vec<Job> = jobs(file, deck).into_iter().filter(wanted).collect();
+        if todo.is_empty() {
+            return Ok(statuses(file, deck));
+        }
+        let say = service(todo[0].provider)?;
         let stop = Arc::new(Notify::new());
         *self.running.lock().unwrap() = Some((deck.id.clone(), stop.clone()));
         // Cleared however this ends, also when the caller drops it (a cancelled video export).
         let _clear = Clear(&self.running);
         tokio::select! {
-            said = say_all(&key, file, &deck.id, &todo, &progress) => said?,
+            said = say_all(&say, file, &deck.id, &todo, &progress) => said?,
             _ = stop.notified() => return Err(Error::msg(CANCELLED)),
         };
         progress(RenderProgress {
@@ -166,8 +200,31 @@ impl Narration {
             done: todo.len(),
             total: todo.len(),
         });
-        Ok(statuses(file, &deck::load(file)?))
+        match snapshot {
+            Some(deck) => Ok(statuses(file, deck)),
+            None => Ok(statuses(file, &deck::load(file)?)),
+        }
     }
+}
+
+/// Narration being said by a hosted service.
+type Hosted = std::pin::Pin<Box<dyn std::future::Future<Output = Result<cloud::Said>> + Send>>;
+
+/// The hosted service of `provider` saying a job, with the key the app in `home` has for it.
+fn service(home: &Path, provider: Provider) -> Result<impl Fn(Job) -> Hosted> {
+    let Some((key, _)) = cloud::key(home, provider) else {
+        return Err(Error::msg(format!(
+            "Add your {} API key in the Narration tab first.",
+            provider.name()
+        )));
+    };
+    Ok(move |job: Job| {
+        let key = key.clone();
+        let saying: Hosted = Box::pin(async move {
+            cloud::say(job.provider, &key, &job.text, &job.voice, job.language.name).await
+        });
+        saying
+    })
 }
 
 /// Empties the running render's slot when dropped.
@@ -179,15 +236,19 @@ impl Drop for Clear<'_> {
     }
 }
 
-/// Says each job with the hosted service `key` is for; dropping the future (on cancel) drops
-/// the request.
-async fn say_all(
-    key: &str,
+/// Says each job with `say`; dropping the future (on cancel) drops the request. A slide's audio
+/// is kept under its [`keys`] name, so slides that share an id each keep their own.
+async fn say_all<S, Saying>(
+    say: &S,
     file: &Path,
     deck: &str,
     todo: &[Job],
     progress: &impl Fn(RenderProgress),
-) -> Result<()> {
+) -> Result<()>
+where
+    S: Fn(Job) -> Saying,
+    Saying: std::future::Future<Output = Result<cloud::Said>>,
+{
     let dir = audio_dir(file);
     fs::create_dir_all(&dir)?;
     for (done, job) in todo.iter().enumerate() {
@@ -197,14 +258,12 @@ async fn say_all(
             done,
             total: todo.len(),
         });
-        let dest = audio_file(file, &job.slide);
+        let dest = audio_file(file, &job.key);
         let part = dest.with_extension("wav.part");
-        let said = cloud::say(job.provider, key, &job.text, &job.voice, job.language.name)
-            .await
-            .and_then(|said| {
-                audio::write_wav(&part, &said.samples, audio::RATE)?;
-                Ok((said.samples.len(), said.words))
-            });
+        let said = say(job.clone()).await.and_then(|said| {
+            audio::write_wav(&part, &said.samples, audio::RATE)?;
+            Ok((said.samples.len(), said.words))
+        });
         let (samples, words) = match said {
             Ok(said) => said,
             Err(e) => {
@@ -216,7 +275,7 @@ async fn say_all(
         Manifest::update(&dir, |manifest| {
             let seconds = samples as f64 / f64::from(audio::RATE);
             let made = Entry::made(job.fingerprint.clone(), seconds, words);
-            manifest.slides.insert(job.slide.clone(), made);
+            manifest.slides.insert(job.key.clone(), made);
         })?;
     }
     Ok(())
@@ -254,6 +313,10 @@ pub struct SlideAudio {
 #[derive(Debug, Clone)]
 struct Job {
     slide: String,
+    /// Its place in the deck, from 0.
+    place: usize,
+    /// The name its audio is kept under (see [`keys`]).
+    key: String,
     text: String,
     provider: Provider,
     voice: String,
@@ -300,21 +363,47 @@ pub fn spoken(narration: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// The slides whose narration has no up-to-date audio.
+/// The name each slide of `deck` keeps its audio under, in slide order: its id. Slides that
+/// share an id (which the linter reports, and an export works with all the same) cannot share
+/// their audio: the first keeps the id, and each one after it gets the id with its number among
+/// them, which is no id a slide can have. So each has audio of its own, said once.
+fn keys(deck: &Deck) -> Vec<String> {
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    deck.slides
+        .iter()
+        .map(|slide| {
+            let nth = seen.entry(slide.id.as_str()).or_insert(0);
+            *nth += 1;
+            match *nth {
+                1 => slide.id.clone(),
+                nth => format!("{} ({nth})", slide.id),
+            }
+        })
+        .collect()
+}
+
+/// The slides whose narration has no up-to-date audio. Who says them is what `deck` names, as
+/// [`statuses`] judges the audio by: the file is not read for that again, so a deck an export
+/// holds is said as it was when the export started.
 fn jobs(file: &Path, deck: &Deck) -> Vec<Job> {
-    let (provider, voice, language) = settings(file);
+    let (provider, voice, language) = deck.narration.resolved();
     let audio = statuses(file, deck);
+    let keys = keys(deck);
     deck.slides
         .iter()
         .zip(audio)
-        .filter(|(_, a)| matches!(a.state, AudioState::Missing | AudioState::Stale))
-        .map(|(slide, _)| Job {
+        .zip(keys)
+        .enumerate()
+        .filter(|(_, ((_, a), _))| matches!(a.state, AudioState::Missing | AudioState::Stale))
+        .map(|(place, ((slide, _), key))| Job {
             slide: slide.id.clone(),
+            place,
+            key,
             text: spoken(&slide.narration),
             provider,
-            voice: voice.clone(),
+            voice: voice.to_string(),
             language,
-            fingerprint: fingerprint(provider, &spoken(&slide.narration), &voice, language.id),
+            fingerprint: fingerprint(provider, &spoken(&slide.narration), voice, language.id),
         })
         .collect()
 }
@@ -327,11 +416,12 @@ pub fn statuses(file: &Path, deck: &Deck) -> Vec<SlideAudio> {
     let manifest = Manifest::read(&dir);
     deck.slides
         .iter()
-        .map(|slide| {
+        .zip(keys(deck))
+        .map(|(slide, key)| {
             let entry = manifest
                 .slides
-                .get(&slide.id)
-                .filter(|e| e.path(&dir, &slide.id).is_file());
+                .get(&key)
+                .filter(|e| e.path(&dir, &key).is_file());
             let seconds = entry.map(|e| e.seconds);
             let text = spoken(&slide.narration);
             let recorded = entry.is_some_and(|e| e.recorded);
@@ -358,14 +448,20 @@ pub fn statuses(file: &Path, deck: &Deck) -> Vec<SlideAudio> {
         .collect()
 }
 
-/// The up-to-date audio of each slide that has it, by slide id: its samples at `rate`.
-pub fn ready_audio(file: &Path, deck: &Deck) -> BTreeMap<String, (Vec<f32>, u32)> {
-    statuses(file, deck)
-        .into_iter()
-        .filter(|a| a.state == AudioState::Ready)
-        .filter_map(|a| {
-            let read = audio::read(&kept_audio(file, &a.slide)).ok()?;
-            Some((a.slide, read))
+/// The up-to-date audio of the slides of `deck` at `places` (each one's place in the deck,
+/// from 0) that have it, by place: its samples and their rate. A slide is asked for by its
+/// place, as two slides may share an id: each has the audio kept for it (see [`keys`]).
+pub fn ready_audio(file: &Path, deck: &Deck, places: &[usize]) -> BTreeMap<usize, (Vec<f32>, u32)> {
+    let audio = statuses(file, deck);
+    let keys = keys(deck);
+    places
+        .iter()
+        .filter_map(|place| {
+            if audio.get(*place)?.state != AudioState::Ready {
+                return None;
+            }
+            let read = audio::read(&kept_audio(file, keys.get(*place)?)).ok()?;
+            Some((*place, read))
         })
         .collect()
 }
@@ -595,7 +691,16 @@ mod tests {
             ),
             ("b", "Say B.", "marin", "English")
         );
-        assert_eq!(ready_audio(&file, &deck).keys().collect::<Vec<_>>(), ["a"]);
+        assert_eq!(
+            ready_audio(&file, &deck, &[0, 1, 2, 9])
+                .keys()
+                .collect::<Vec<_>>(),
+            [&0]
+        );
+        assert!(
+            ready_audio(&file, &deck, &[1]).is_empty(),
+            "only those asked"
+        );
 
         // Another voice makes all of it out of date.
         let file = deck_with(
@@ -614,6 +719,220 @@ mod tests {
         // A missing audio file is missing, whatever the manifest says.
         fs::remove_file(audio.join("a.wav")).unwrap();
         assert_eq!(states(&deck)[0], AudioState::Missing);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_export_hears_the_audio_of_its_snapshots_slides_by_their_place() {
+        let dir = temp_dir();
+        let said = |id: &str, text: &str| {
+            format!(
+                r#"<section class="slide" id="{id}"><aside class="narration">{text}</aside></section>"#
+            )
+        };
+        // Two slides share an id; only the first one's narration has been said.
+        let slides = [
+            said("a", "Say A."),
+            said("twin", "One."),
+            said("twin", "Two."),
+        ];
+        let file = deck_with(&dir, "deck.html", "", &slides.join(""));
+        let snapshot = deck::load(&file).unwrap();
+        let audio = audio_dir(&file);
+        fs::create_dir_all(&audio).unwrap();
+        audio::write_wav(&audio.join("a.wav"), &[0.0; 12_000], audio::RATE).unwrap();
+        audio::write_wav(&audio.join("twin.wav"), &[0.0; 24_000], audio::RATE).unwrap();
+        let mut manifest = Manifest::default();
+        for (id, text) in [("a", "Say A."), ("twin", "One.")] {
+            let made = Entry::made(
+                fingerprint(Provider::OpenAi, text, "marin", "en"),
+                0.5,
+                None,
+            );
+            manifest.slides.insert(id.into(), made);
+        }
+        manifest.write(&audio).unwrap();
+        let ready = ready_audio(&file, &snapshot, &[0, 1, 2]);
+        assert_eq!(ready.keys().collect::<Vec<_>>(), [&0, &1]);
+        assert_eq!(ready[&1].0.len(), 24_000);
+        assert!(
+            !ready.contains_key(&2),
+            "the other twin is not given the first one's voice"
+        );
+
+        // The deck changes while its narration is said: a slide goes in at the front. Going by
+        // the file as it is now, every place is another slide; the snapshot's are its own.
+        let mut changed = vec![said("n", "New.")];
+        changed.extend(slides.iter().cloned());
+        deck_with(&dir, "deck.html", "", &changed.join(""));
+        let now = deck::load(&file).unwrap();
+        assert_eq!(
+            ready_audio(&file, &now, &[0, 1, 2])
+                .keys()
+                .collect::<Vec<_>>(),
+            [&1, &2]
+        );
+        let ready = ready_audio(&file, &snapshot, &[0, 1, 2]);
+        assert_eq!(ready.keys().collect::<Vec<_>>(), [&0, &1]);
+        assert_eq!(
+            ready[&0].0.len(),
+            12_000,
+            "slide a's voice at slide a's place"
+        );
+
+        // Saying the snapshot's narration looks at the snapshot, not at the file: with nothing
+        // of it left to say, it needs no key and reports the snapshot's slides.
+        let snapshot =
+            deck::load(&deck_with(&dir, "said.html", "", &slides[..1].join(""))).unwrap();
+        fs::write(dir.join("said.html"), "<main class=\"deck\"></main>").unwrap();
+        let narration = Narration::default();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let live = rt
+            .block_on(narration.render(&dir, &dir.join("said.html"), None, |_| {}))
+            .unwrap();
+        assert!(live.is_empty(), "the file has no slides by now");
+        let heard = rt
+            .block_on(narration.render_of(&dir, &file, &snapshot, &[0], |_| {}))
+            .unwrap();
+        assert_eq!(heard.len(), 1);
+        assert_eq!(
+            (heard[0].slide.as_str(), heard[0].state),
+            ("a", AudioState::Ready)
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A service that says a job as silence a tenth of a second long for each letter of its
+    /// text, and counts what it was asked to say.
+    fn silence(
+        said: &std::cell::RefCell<Vec<String>>,
+    ) -> impl Fn(Job) -> std::future::Ready<Result<cloud::Said>> + '_ {
+        move |job: Job| {
+            said.borrow_mut().push(job.text.clone());
+            std::future::ready(Ok(cloud::Said {
+                samples: vec![0.0; job.text.len() * (audio::RATE as usize / 10)],
+                words: None,
+            }))
+        }
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn slides_that_share_an_id_or_have_none_are_each_said_once_with_their_own_audio() {
+        let dir = temp_dir();
+        let said = |id: &str, text: &str| {
+            format!(
+                r#"<section class="slide"{id}><aside class="narration">{text}</aside></section>"#
+            )
+        };
+        let twin = r#" id="twin""#;
+        let slides = [
+            said(r#" id="a""#, "A."),
+            said(twin, "First twin."),
+            said(twin, "The second twin."),
+            said("", "A slide without an id."),
+        ];
+        let file = deck_with(&dir, "deck.html", "", &slides.join(""));
+        let snapshot = deck::load(&file).unwrap();
+        assert_eq!(keys(&snapshot), ["a", "twin", "twin (2)", "#4"]);
+        let narration = Narration::default();
+        let rt = runtime();
+        let asked = std::cell::RefCell::new(Vec::new());
+        let render = |places: &[usize]| {
+            let wanted = |job: &Job| places.contains(&job.place);
+            rt.block_on(narration.render_by(
+                &file,
+                Some(&snapshot),
+                wanted,
+                |_| {},
+                |_| Ok(silence(&asked)),
+            ))
+            .unwrap()
+        };
+
+        // Only the first twin is exported: it alone is said, and it has its own voice.
+        let states = |audio: &[SlideAudio]| audio.iter().map(|a| a.state).collect::<Vec<_>>();
+        let (missing, ready) = (AudioState::Missing, AudioState::Ready);
+        assert_eq!(states(&render(&[1])), [missing, ready, missing, missing]);
+        assert_eq!(*asked.borrow(), ["First twin."]);
+        let tenth = audio::RATE as usize / 10;
+        let heard = ready_audio(&file, &snapshot, &[0, 1, 2, 3]);
+        assert_eq!(heard.keys().collect::<Vec<_>>(), [&1]);
+        assert_eq!(heard[&1].0.len(), "First twin.".len() * tenth);
+
+        // Then both twins and the slide without an id: what is left of them is said, each
+        // keeps its own audio, and none takes another's.
+        assert_eq!(states(&render(&[1, 2, 3])), [missing, ready, ready, ready]);
+        assert_eq!(asked.borrow().len(), 3);
+        let heard = ready_audio(&file, &snapshot, &[1, 2, 3]);
+        for (place, text) in [
+            (1, "First twin."),
+            (2, "The second twin."),
+            (3, "A slide without an id."),
+        ] {
+            assert_eq!(heard[&place].0.len(), text.len() * tenth, "slide {place}");
+        }
+
+        // Nothing is said, or paid for, a second time.
+        render(&[1, 2, 3]);
+        assert_eq!(asked.borrow().len(), 3);
+        // The app's own render of the deck finds the same audio up to date.
+        assert_eq!(
+            states(&statuses(&file, &deck::load(&file).unwrap())),
+            [missing, ready, ready, ready]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_snapshots_narration_is_said_in_the_voice_the_snapshot_names() {
+        let dir = temp_dir();
+        let slides =
+            r#"<section class="slide" id="a"><aside class="narration">Say A.</aside></section>"#;
+        let file = deck_with(&dir, "deck.html", "", slides);
+        let snapshot = deck::load(&file).unwrap();
+        assert_eq!(snapshot.narration.voice, "marin");
+        // The deck gets another voice while the export waits for its turn.
+        deck_with(
+            &dir,
+            "deck.html",
+            "<meta name=\"slopslide-narration-voice\" content=\"ash\">",
+            slides,
+        );
+        assert_eq!(deck::load(&file).unwrap().narration.voice, "ash");
+        let todo = jobs(&file, &snapshot);
+        assert_eq!(todo[0].voice, "marin");
+        assert_eq!(
+            todo[0].fingerprint,
+            fingerprint(Provider::OpenAi, "Say A.", "marin", "en")
+        );
+
+        let asked = std::cell::RefCell::new(Vec::new());
+        let narration = Narration::default();
+        let audio = runtime()
+            .block_on(narration.render_by(
+                &file,
+                Some(&snapshot),
+                |_| true,
+                |_| {},
+                |_| Ok(silence(&asked)),
+            ))
+            .unwrap();
+        assert_eq!(
+            audio[0].state,
+            AudioState::Ready,
+            "what was paid for is heard"
+        );
+        assert_eq!(ready_audio(&file, &snapshot, &[0]).len(), 1);
         fs::remove_dir_all(dir).unwrap();
     }
 

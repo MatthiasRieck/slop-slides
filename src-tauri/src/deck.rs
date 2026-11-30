@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::assets::{bring_assets, mime_for};
+use crate::assets::bring_assets;
 use crate::comments::{self, Comments};
 use crate::deck_cache::{self, Cached};
 use crate::error::{Error, Result};
@@ -914,15 +914,18 @@ fn same_text(a: &str, b: &str) -> bool {
     a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 }
 
-/// Writes a standalone copy of the deck with attached assets embedded as data URIs.
+/// Writes a standalone copy of the whole deck to `dest`, as it is, with attached assets
+/// embedded as data URIs and the player runtime current. An export of some of the slides, or
+/// without the notes, is made from an export's snapshot (see [`crate::export_snapshot`]), as
+/// this one is.
 pub fn export(file: &Path, dest: &Path) -> Result<()> {
-    let source = html::ensure_runtime(&read_html(file)?);
-    let standalone = html::inline_assets(&source, |rel| {
-        let path = resolve_in_deck(folder(file), rel).ok()?;
-        Some((mime_for(rel).to_string(), fs::read(path).ok()?))
-    });
-    fs::write(dest, standalone)?;
-    Ok(())
+    use crate::export_snapshot::{Pick, Snapshot};
+    let part = crate::export_job::PartFile::new(dest);
+    fs::write(
+        part.path(),
+        Snapshot::take(file, Pick::Whole)?.standalone(true),
+    )?;
+    part.commit()
 }
 
 /// Lints the deck file; asset references are checked against the files next to it, and during
@@ -2137,6 +2140,27 @@ mod tests {
         assert_eq!(slide_ids(&out), ["a", "b", "c"]);
         assert_eq!(sections(&out), [(0, "Part two", 2)]);
         assert!(reorder(&deck.file(), vec!["a".into(), "b".into(), "c".into()]).is_err());
+    }
+
+    #[test]
+    fn export_holds_the_whole_deck_as_it_is() {
+        let deck = TempDeck::new(crate::export_snapshot::tests::DECK);
+        let whole = deck.0.join("whole.html");
+        export(&deck.file(), &whole).unwrap();
+        let out = fs::read_to_string(&whole).unwrap();
+        let slides = html::find_slides(&out);
+        assert_eq!(slides.len(), 4, "hidden slides too");
+        assert_eq!(
+            slides.iter().filter(|s| s.hidden.is_some()).count(),
+            2,
+            "as hidden as they are"
+        );
+        assert_eq!(html::find_sections(&out).len(), 3);
+        assert!(out.contains("<aside class=\"narration\">Spoken</aside>"));
+        assert_eq!(
+            out,
+            html::ensure_runtime(crate::export_snapshot::tests::DECK)
+        );
     }
 
     #[test]

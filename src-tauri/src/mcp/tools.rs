@@ -311,7 +311,7 @@ const EXPORT: Tool = Tool {
     describe: || {
         (
             format!(
-                "Export a deck as the app's Export menu does, when the user \
+                "Export a deck as the app's export dialog does, when the user \
                 asks for an export: `html` (one standalone HTML file with its assets inlined), \
                 `pdf` (one page per shown slide, selectable text), `pptx` (PowerPoint, one slide \
                 per shown slide: of editable shapes and text, which the app opening it lays out \
@@ -371,6 +371,16 @@ const EXPORT: Tool = Tool {
                     "type": "number",
                     "description": format!("video: seconds the slide stays after its narration, 0 to {}. Default {}.", video::MAX_PAUSE, narration::timeline::DEFAULTS.pause_after),
                 },
+                "resolution": {
+                    "type": "integer",
+                    "enum": video::RESOLUTIONS,
+                    "description": "video: its height in pixels, the width following the slides' shape; 0 for the slides' own size. Default 0.",
+                },
+                "quality": {
+                    "type": "string",
+                    "enum": video::Quality::ALL.iter().map(|q| q.name()).collect::<Vec<_>>(),
+                    "description": "video: how much of the picture the encoder keeps: draft is a smaller file, high a larger one that takes longer. Default standard.",
+                },
             }, "required": ["format"] }),
         )
     },
@@ -421,6 +431,19 @@ fn video_options(arguments: &Value) -> Result<video::Options> {
             .as_u64()
             .and_then(|fps| u32::try_from(fps).ok())
             .ok_or_else(|| Error::msg("fps is a whole number of frames per second"))?;
+    }
+    if !arguments["resolution"].is_null() {
+        options.resolution = arguments["resolution"]
+            .as_u64()
+            .and_then(|pixels| u32::try_from(pixels).ok())
+            .ok_or_else(|| Error::msg("resolution is a height in whole pixels"))?;
+    }
+    if !arguments["quality"].is_null() {
+        options.quality = video::Quality::parse(
+            arguments["quality"]
+                .as_str()
+                .ok_or_else(|| Error::msg("quality is one of draft, standard, high"))?,
+        )?;
     }
     options.check()?;
     Ok(options)

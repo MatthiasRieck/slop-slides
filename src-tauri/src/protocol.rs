@@ -17,7 +17,9 @@
 //! too, to zoom and pan the slide being shown. None of them ever becomes part of the deck file
 //! or an export: the page gets tags that load them from `slop://localhost/.app/<version>/`
 //! (see [`scripts`]). With `?print`, a deck is served with its player runtime brought up to
-//! date, as an export has it, for printing to PDF (see pdf.rs). With `?embed&slide=<id>`, the
+//! date, as an export has it, for printing to PDF (see pdf.rs); with `&snapshot=<token>` too,
+//! an export's window gets the page its export works from in place of the file (see
+//! [`snapshots`]). With `?embed&slide=<id>`, the
 //! previews' query, a deck is served cut down to that slide (see [`html::single_slide`]).
 //!
 //! Responses say how they may be kept (see [`cache`]): the webview asks again by entity tag and
@@ -41,6 +43,7 @@ use crate::workspace::OpenWorkspace;
 mod cache;
 mod head;
 mod scripts;
+pub mod snapshots;
 
 use cache::{cache_policy, Origin, Ranged};
 
@@ -146,7 +149,7 @@ impl Found {
 /// called off the main thread (see `lib.rs`); nothing in it touches a window.
 pub fn handle(app: &AppHandle, request: Request<Vec<u8>>) -> Answer {
     let uri = request.uri();
-    match find(app, uri.path()) {
+    match find(app, uri.path(), uri.query()) {
         Ok(found) => respond(found, uri.query(), request.headers()),
         Err(status) => refuse(status),
     }
@@ -160,9 +163,12 @@ fn refuse(status: StatusCode) -> Answer {
         .unwrap()
 }
 
-fn find(app: &AppHandle, raw_path: &str) -> Result<Found, StatusCode> {
+fn find(app: &AppHandle, raw_path: &str, query: Option<&str>) -> Result<Found, StatusCode> {
     let (prefix, rel) = split_path(raw_path)?;
     if prefix == FILE_PREFIX {
+        if let Some(token) = param(query, snapshots::PARAM) {
+            return find_snapshot(&token, &rel);
+        }
         return find_in_workspace(&app.state::<OpenWorkspace>(), &rel);
     }
     if prefix == TEMPLATE_PREFIX {
@@ -269,8 +275,8 @@ fn content(found: Found, query: Option<&str>, range: Option<&str>) -> Result<Con
 }
 
 /// A page as its frame asked for it: cut down to the one slide a preview shows (`embed` with
-/// `slide`), with its player runtime current for `print`, and with the tags of the app's scripts
-/// for the stage and the show. Without any of those it is the file as it is.
+/// `slide`), with its player runtime current for `print`, and with the tags of the app's
+/// scripts for the stage and the show. Without any of those it is the file as it is.
 fn page_for(query: Option<&str>, bytes: Vec<u8>) -> Vec<u8> {
     let slide = param(query, "slide").filter(|_| has_param(query, "embed"));
     let print = has_param(query, "print");
@@ -392,13 +398,28 @@ fn absolute(path: &str) -> PathBuf {
     }
 }
 
-/// A file of the open workspace, by its absolute path without the leading `/`.
+/// A file of the open workspace, by its absolute path without the leading `/`; or one a
+/// running export's page may load (see [`snapshots`]), whether its workspace is still open or
+/// not.
 fn find_in_workspace(workspace: &OpenWorkspace, path: &str) -> Result<Found, StatusCode> {
     let file = absolute(path);
-    if !workspace.contains(&file) {
+    if !workspace.contains(&file) && !snapshots::allows(&file) {
         return Err(StatusCode::FORBIDDEN);
     }
     Found::file(file, crate::assets::mime_for(path))
+}
+
+/// The page a running export works from, served as `token` in place of the deck file at `path`
+/// (see [`snapshots`]). It is never the file as it is now, and is gone once the export has
+/// ended.
+fn find_snapshot(token: &str, path: &str) -> Result<Found, StatusCode> {
+    let page = snapshots::page(token, &absolute(path)).ok_or(StatusCode::NOT_FOUND)?;
+    Ok(Found {
+        mime: "text/html",
+        body: Body::Shared(page),
+        origin: Origin::Live,
+        tag: None,
+    })
 }
 
 /// A session file, by its absolute path without the leading `/` (`C:/…` on Windows).

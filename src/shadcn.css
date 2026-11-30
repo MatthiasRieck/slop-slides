@@ -642,3 +642,30 @@
     -webkit-text-fill-color: currentColor;
   }
 }
+
+/*
+ * The bar of a progress whose length is not known (an export writing its file): a part of it
+ * crosses the track, over and over. For those who ask for less motion it stands still, dimmed,
+ * over the whole track.
+ */
+@theme inline {
+  @keyframes progress-indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
+  }
+}
+
+@utility progress-indeterminate {
+  width: 40%;
+  animation: progress-indeterminate 1.4s ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    width: 100%;
+    opacity: 0.4;
+    animation: none;
+  }
+}

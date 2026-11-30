@@ -20,6 +20,7 @@ const DECK = `<!DOCTYPE html><html><head></head><body>
 interface Helper {
   ready: () => void;
   show: (id: string, at?: number | null) => void;
+  showAt: (index: number, at?: number | null) => void;
 }
 
 const box = (left: number, top: number, width: number, height: number) => ({
@@ -144,6 +145,60 @@ describe("the render helper", () => {
     const { render, answers, slide } = helper();
     render.show("a&b");
     expect(answered(answers.at(-1) as string).get("shown")).toBe("a&b");
+    expect(answered(answers.at(-1) as string).get("missing")).toBe("1");
+    expect(slide("intro").classList.contains("active")).toBe(true);
+  });
+
+  it("shows a slide by its place, for slides without an id or with the id of another", () => {
+    const { render, answers, window, resizes } = helper();
+    // As an outside edit left the deck: the first slide has no id, the others share one.
+    const slides = Array.from(window.document.querySelectorAll<HTMLElement>(".deck > .slide"));
+    slides[0]!.removeAttribute("id");
+    slides[2]!.id = "secret";
+    render.showAt(2, null);
+    expect(slides.map((el) => el.classList.contains("active"))).toEqual([false, false, true]);
+    expect(resizes).toHaveBeenCalled();
+    vi.advanceTimersByTime(150);
+    const shown = answered(answers.at(-1) as string);
+    expect(shown.get("shown")).toBe("2");
+    expect(shown.get("rect")).toBe("0,0,960,540");
+    expect(shown.has("missing")).toBe(false);
+    render.showAt(0, null);
+    expect(slides.map((el) => el.classList.contains("active"))).toEqual([true, false, false]);
+    // A hidden slide has its place too.
+    render.showAt(1, null);
+    expect(slides.map((el) => el.classList.contains("active"))).toEqual([false, true, false]);
+  });
+
+  it("shows the slide the app placed there, whatever else the page takes for a slide", () => {
+    const { render, answers, window } = helper();
+    // The player shows a <div class="slide"> as a slide; the app counts only the sections, and
+    // wrote each one's place on it (see html::with_places).
+    const deck = window.document.querySelector(".deck") as HTMLElement;
+    const extra = window.document.createElement("div");
+    extra.className = "slide";
+    extra.id = "x";
+    deck.prepend(extra);
+    const counted = Array.from(window.document.querySelectorAll<HTMLElement>("section.slide"));
+    for (const [place, el] of counted.entries()) el.setAttribute("data-slopslide-place", String(place));
+    const active = () => Array.from(window.document.querySelectorAll(".slide.active")).map((el) => el.id);
+    render.showAt(0, null);
+    expect(active()).toEqual(["intro"]);
+    vi.advanceTimersByTime(150);
+    expect(answered(answers.at(-1) as string).get("shown")).toBe("0");
+    expect(answered(answers.at(-1) as string).has("missing")).toBe(false);
+    render.showAt(2, null);
+    expect(active()).toEqual(["long"]);
+    // The element the app does not count is at no place: the place after the last is missing.
+    render.showAt(3, null);
+    expect(answered(answers.at(-1) as string).get("missing")).toBe("1");
+    expect(active()).toEqual(["long"]);
+  });
+
+  it("leaves the shown slide alone when there is no slide at the place asked", () => {
+    const { render, answers, slide } = helper();
+    render.showAt(3, null);
+    expect(answered(answers.at(-1) as string).get("shown")).toBe("3");
     expect(answered(answers.at(-1) as string).get("missing")).toBe("1");
     expect(slide("intro").classList.contains("active")).toBe(true);
   });

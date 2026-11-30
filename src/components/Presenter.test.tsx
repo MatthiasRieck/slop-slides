@@ -19,7 +19,7 @@ vi.mock("./PresenterTools", async (original) => {
 });
 
 import { LASER_SIZE, TRAIL_FADE_MS, TRAIL_GLOW, TRAIL_HOLD_MS } from "../lib/ink";
-import { saveVideoOptions } from "../lib/video";
+import { DEFAULT_VIDEO_OPTIONS, saveVideoOptions } from "../lib/video";
 import { useNarration } from "../narrationStore";
 import { useApp } from "../store";
 import { lastError } from "../store/errors";
@@ -499,6 +499,7 @@ describe("Presenter", () => {
       playNarration.mockReset();
       useNarration.setState({ audio: {}, audioDeck: null });
       saveVideoOptions({
+        ...DEFAULT_VIDEO_OPTIONS,
         secondsPerSlide: 3,
         fps: 30,
         animate: true,
@@ -635,6 +636,7 @@ describe("Presenter", () => {
     it("speaks the narration whatever the video export was last set to", async () => {
       // A video exported without narration leaves that choice stored; it is the video's, not the show's.
       saveVideoOptions({
+        ...DEFAULT_VIDEO_OPTIONS,
         secondsPerSlide: 3,
         fps: 30,
         animate: true,

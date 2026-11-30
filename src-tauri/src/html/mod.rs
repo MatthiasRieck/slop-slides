@@ -12,6 +12,7 @@
 //! - [`spans`]: where the slides and section markers are, and hashes of them;
 //! - [`slides`] and [`sections`]: adding, removing, moving and copying them;
 //! - [`single`]: the deck cut down to one slide, for a preview;
+//! - [`select`]: the deck with only some of its slides, for an export of those;
 //! - [`slide_attrs`]: a slide's own attributes (hidden, locked, timing);
 //! - [`batch`]: one change to many slides at once;
 //! - [`locked`]: putting locked slides back after the agent changed them;
@@ -36,6 +37,7 @@ mod placeholder;
 mod runtime;
 mod scan;
 mod sections;
+mod select;
 mod single;
 mod slide_attrs;
 mod slides;
@@ -67,6 +69,9 @@ pub use runtime::{ensure_runtime, without_runtime};
 pub(crate) use runtime::{CSS_START, JS_START};
 pub(crate) use scan::{find_ci, has_class, parse_tag, Attr, Tag, VOID_ELEMENTS};
 pub use sections::{add_section, delete_section, rename_section};
+#[cfg(test)]
+pub use select::PLACE_ATTR;
+pub use select::{keep_slides, show_all, show_only, with_places, without_notes};
 pub use single::{single_slide, Others};
 pub use slide_attrs::{is_locked, parse_duration, parse_narration_start, parse_time, set_time};
 #[cfg(test)]

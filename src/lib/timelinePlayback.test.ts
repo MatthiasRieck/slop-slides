@@ -95,6 +95,43 @@ describe("playTimeline", () => {
     expect(on.tick.mock.calls.length).toBe(calls);
   });
 
+  it("ticks on a slide as it gets to it, never before and never back on the one it left", async () => {
+    for (const early of [0, 1]) {
+      const order: string[] = [];
+      const on = {
+        slide: (index: number) => order.push(`slide ${index}`),
+        ended: () => {},
+        tick: (time: number) => order.push(time >= 2 ? "b" : "a"),
+      };
+      const began = performance.now();
+      // A clock a hair behind the timers is as a timer that runs early.
+      const clock = vi.spyOn(performance, "now").mockImplementation(() => Math.max(began, Date.now() - base - early));
+      const base = Date.now() - began;
+      const stop = playTimeline("deck", timeline, 0, on);
+      await vi.advanceTimersByTimeAsync(2500);
+      stop();
+      clock.mockRestore();
+      const change = order.indexOf("slide 1");
+      expect(order.slice(0, change).every((each) => each === "a")).toBe(true);
+      expect(order[change + 1]).toBe("b");
+      expect(order.slice(change + 1).every((each) => each === "b")).toBe(true);
+    }
+  });
+
+  it("tells of a slide when a tick gets there before the slide's own timer", async () => {
+    const on = { ...events(), tick: vi.fn() };
+    const began = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(began);
+    const stop = playTimeline("deck", timeline, 0, on);
+    clock.mockReturnValue(began + 2050);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(on.slide.mock.calls).toEqual([[1]]);
+    clock.mockRestore();
+    await vi.advanceTimersByTimeAsync(2400);
+    expect(on.slide).toHaveBeenCalledOnce();
+    stop();
+  });
+
   it("tells nothing more once it ended, though a tick was due as it ended", async () => {
     // 1 s to play: the end and the tenth tick fall on the same moment.
     const order: string[] = [];

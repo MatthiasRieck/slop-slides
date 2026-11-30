@@ -1019,6 +1019,8 @@ html:active-view-transition .deck > .slide {
       var effect = animation.effect;
       var target = effect && effect.target;
       // CSS transitions (the slide's fade) are not the slide's timeline.
+      // A preview has no slide before this one to fade from, only black: it is there at once.
+      if (embed && target === slide && animation.transitionProperty === "opacity") animation.finish();
       if (typeof animation.animationName !== "string" || !target || !slide.contains(target)) return;
       if (animation.playState === "paused" && !ended.has(animation) && !held.has(animation)) return;
       if (!driven.has(animation)) {

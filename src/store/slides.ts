@@ -32,6 +32,10 @@ export interface SlidesSlice {
    */
   setDeck: (deck: Deck) => void;
   select: (slide: string | null) => void;
+  /** The slide highlighted for a moment, for the user to see which one is meant. */
+  flashed: string | null;
+  /** Selects a slide and highlights it for a moment. */
+  showSlide: (slide: string) => void;
   /** Puts another of the slides the stage shows side by side (see `stageSlides`) to work on, keeping the picks. */
   activateSlide: (slide: string) => void;
   /**
@@ -287,10 +291,16 @@ export function editRail(app: AppStore, change: (id: string) => Promise<RailEdit
   });
 }
 
+/** How long a slide shown to the user stays highlighted. */
+export const FLASH_MS = 2000;
+/** What ends the highlight on now. */
+let flashing: ReturnType<typeof setTimeout> | undefined;
+
 export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
   deck: null,
   selected: null,
   revealRev: 0,
+  flashed: null,
   railSelected: [],
   collapsedSections: [],
   replayRev: 0,
@@ -298,6 +308,13 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
   setDeck: (deck) => {
     // Only a deck that changed can have a history that did.
     if (showDeck(app, deck)) void refreshHistory(app);
+  },
+
+  showSlide: (slide) => {
+    get().select(slide);
+    set({ flashed: slide });
+    clearTimeout(flashing);
+    flashing = setTimeout(() => set({ flashed: null }), FLASH_MS);
   },
 
   select: (slide) => set((s) => ({ selected: slide, railSelected: unpicked(s), revealRev: s.revealRev + 1 })),

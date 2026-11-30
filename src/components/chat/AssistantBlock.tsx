@@ -13,6 +13,7 @@ import { formatElapsed, replyActivity } from "./activity";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { CopyButton } from "./CopyButton";
 import { ON_HOVER } from "./messageStyles";
+import { QuestionCard } from "./QuestionCard";
 import { ToolRow, ToolSteps } from "./ToolRow";
 import { groupParts } from "./toolCalls";
 import { useElapsed } from "./useElapsed";
@@ -61,6 +62,8 @@ export const AssistantBlock = memo(function AssistantBlock(props: { message: Ass
             </Bubble>
           ) : part.kind === "approval" ? (
             <ApprovalCard key={key} part={part} />
+          ) : part.kind === "questions" ? (
+            <QuestionCard key={key} part={part} />
           ) : (
             <ApprovalReview key={key} part={part} />
           );

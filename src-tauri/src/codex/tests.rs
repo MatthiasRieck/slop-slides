@@ -43,7 +43,7 @@ fn configures_the_builtin_mcp_server_as_preapproved() {
             "-c",
             "mcp_servers.slopslide.default_tools_approval_mode=\"approve\"",
             "-c",
-            "mcp_servers.slopslide.tool_timeout_sec=3600",
+            "mcp_servers.slopslide.tool_timeout_sec=86460",
         ]
     );
 }

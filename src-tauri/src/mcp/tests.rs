@@ -59,7 +59,10 @@ fn ignores_notifications_and_rejects_unknown_methods() {
 fn lists_the_lint_tool() {
     let res = call(Path::new("/nonexistent"), "tools/list", json!({}));
     let tools = res["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
+    assert_eq!(tools[8]["name"], ASK_TOOL);
+    assert_eq!(tools[8]["inputSchema"]["required"], json!(["questions"]));
+    assert!(crate::agent::SYSTEM_PROMPT.contains(ASK_TOOL));
     assert_eq!(tools[7]["name"], EXPORT_TOOL);
     assert_eq!(tools[7]["inputSchema"]["required"], json!(["format"]));
     assert_eq!(
@@ -98,6 +101,7 @@ fn recognizes_its_claude_tool_names() {
     assert!(is_claude_tool("mcp__slopslide__narration_timeline"));
     assert!(is_claude_tool("mcp__slopslide__narration_beats"));
     assert!(is_claude_tool("mcp__slopslide__export_deck"));
+    assert!(is_claude_tool("mcp__slopslide__ask_user"));
     assert!(!is_claude_tool("mcp__slopslide__"));
     assert!(!is_claude_tool("mcp__slopslides__lint_deck"));
     assert!(!is_claude_tool("mcp__github__push"));
@@ -115,6 +119,8 @@ fn shows_its_tools_alike_for_every_provider() {
         display_name("slopslide-set_narration_audio"),
         NARRATION_TOOL
     );
+    assert_eq!(display_name("mcp__slopslide__ask_user"), ASK_TOOL);
+    assert_eq!(display_name("slopslide-ask_user"), ASK_TOOL);
     assert_eq!(display_name("lint_deck"), TOOL);
     assert_eq!(display_name("mcp__github__push"), "mcp__github__push");
     assert_eq!(display_name("github-push"), "github-push");
@@ -430,6 +436,7 @@ fn export_with_progress(meta: Value) -> (Vec<Value>, Value) {
         &dir,
         &|_| Some(session.clone()),
         &|notification| notifications.borrow_mut().push(notification),
+        &Client::default(),
     )
     .unwrap();
     app.join().unwrap();
@@ -1096,4 +1103,90 @@ fn the_tools_work_in_the_turns_session_not_the_workspaces() {
         Some(of_workspace)
     );
     assert_eq!(turn_session(None, None, &workspace), None);
+}
+
+const ASKED_DECK: &str =
+    "<html><body><main class=\"deck\"><section class=\"slide\" id=\"a\"></section></main></body></html>";
+
+#[test]
+fn ask_tool_gives_the_agent_the_users_answer() {
+    let dir = temp_deck(ASKED_DECK);
+    let questions = std::sync::Arc::new(crate::questions::Questions::default());
+    let watching = questions.start("chat", &dir.join("session"));
+    let workspace = dir.to_path_buf();
+    let tool = std::thread::spawn(move || {
+        call(
+            &workspace,
+            "tools/call",
+            json!({"name": ASK_TOOL, "arguments": {
+                "path": "./deck.html",
+                "questions": [{"question": "Red?", "slide": "a", "options": [{"label": "Yes"}]}],
+            }}),
+        )
+    });
+    let id = loop {
+        if let Some(crate::questions::Change::Asked { id, request }) = watching.changes().pop() {
+            assert_eq!(
+                request.path, "deck.html",
+                "as the app names the file it has open"
+            );
+            break id;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    let answers = vec![vec!["Yes".to_string()]];
+    questions
+        .respond("chat", &id, &crate::questions::Reply::Answered { answers })
+        .unwrap();
+    let res = tool.join().unwrap();
+    assert_eq!(res["result"]["isError"], false);
+    assert_eq!(
+        res["result"]["content"][0]["text"],
+        "The user answered:\n\nRed?\n→ Yes"
+    );
+}
+
+#[test]
+fn ask_tool_refuses_what_it_cannot_ask() {
+    let dir = temp_deck(ASKED_DECK);
+    for (arguments, wrong) in [
+        (json!({}), "questions is required"),
+        (
+            json!({"questions": [{"question": "Red?", "slide": "gone"}]}),
+            "no slide `gone`",
+        ),
+        (
+            json!({"path": "none.html", "questions": [{"question": "Red?", "slide": "a"}]}),
+            "outside workspace or missing",
+        ),
+    ] {
+        let res = call(
+            &dir,
+            "tools/call",
+            json!({"name": ASK_TOOL, "arguments": arguments}),
+        );
+        assert_eq!(res["result"]["isError"], true);
+        let text = res["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(wrong), "{text}");
+    }
+}
+
+#[test]
+fn hears_what_the_client_takes_back_and_that_it_is_gone() {
+    let client = Client::default();
+    let (sender, lines) = std::sync::mpsc::channel();
+    // As far as the listener has read: its input has not closed.
+    let input = "{\"id\":1}\n\n{\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":\"r1\"}}\n";
+    assert_eq!(cancels("{\"params\":{\"requestId\":1}}"), None);
+    assert!(!client.cancelled(&json!("r1")));
+    client
+        .heard()
+        .cancelled
+        .extend(input.lines().filter_map(cancels));
+    assert!(client.cancelled(&json!("r1")));
+    assert!(!client.cancelled(&json!(1)));
+    client.listen(input.as_bytes(), &sender);
+    drop(sender);
+    assert_eq!(lines.iter().count(), 2, "blank lines are none");
+    assert!(client.cancelled(&json!(1)), "gone");
 }

@@ -1,6 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Copy, Eye, EyeOff, Lock, LockOpen, MessageSquare, Search, Trash2 } from "lucide-react";
+import { CircleHelp, Copy, Eye, EyeOff, Lock, LockOpen, MessageSquare, Search, Trash2 } from "lucide-react";
 import { memo, useEffect, useRef } from "react";
 
 import { useSettled } from "../../hooks/useSettled";
@@ -9,6 +9,8 @@ import { scrollBehavior } from "../../lib/motion";
 import { pixelsOf } from "../../lib/slideSize";
 import { cn, plural } from "../../lib/utils";
 import { useApp } from "../../store";
+import { isAskedAbout } from "../../store/questions";
+import { SlideFlash } from "../SlideFlash";
 import { SlideFrame, useSlideVersion } from "../SlideFrame";
 
 /** How a slide in the rail eases into and out of being hidden or locked. */
@@ -23,12 +25,13 @@ export const noLayoutAnimation = () => false;
 export const EDITED_THUMBNAIL_DELAY = 400;
 
 /** What a screen reader says of a slide's row: "Slide 3, hidden, locked, 2 comments". */
-export function slideLabel(index: number, slide: Slide, comments: number): string {
+export function slideLabel(index: number, slide: Slide, comments: number, asked = false): string {
   return [
     `Slide ${index + 1}`,
     slide.hidden && "hidden",
     slide.locked && "locked",
     comments > 0 && plural(comments, "comment"),
+    asked && "the agent has a question",
   ]
     .filter(Boolean)
     .join(", ");
@@ -65,6 +68,8 @@ export const Thumbnail = memo(function Thumbnail(props: {
   const selected = useApp((s) => s.selected === slide.id);
   const picked = useApp((s) => s.railSelected.includes(slide.id));
   const comments = useApp((s) => s.comments[slide.id]?.length ?? 0);
+  const asked = useApp((s) => isAskedAbout(s, slide.id));
+  const flashed = useApp((s) => s.flashed === slide.id);
   // The editor's own saves come in bursts; anything else (the agent, an undo) shows at once.
   const ownSave = useApp((s) => s.editing && s.editSaved[slide.id] === slide.hash);
   const version = useSettled(useSlideVersion(slide), ownSave ? EDITED_THUMBNAIL_DELAY : 0);
@@ -139,7 +144,7 @@ export const Thumbnail = memo(function Thumbnail(props: {
           }}
           type="button"
           data-thumbnail
-          aria-label={slideLabel(index, slide, comments)}
+          aria-label={slideLabel(index, slide, comments, asked)}
           aria-current={selected ? "true" : undefined}
           aria-pressed={picked || selected}
           title={props.editing ? `Slide ${index + 1}` : `Slide ${index + 1} · double-click to edit`}
@@ -172,6 +177,7 @@ export const Thumbnail = memo(function Thumbnail(props: {
               showed its own menu there in place of the slide's. */}
           <span aria-hidden data-thumbnail-cover className="absolute inset-0" />
         </button>
+        {flashed && <SlideFlash className="-inset-1 rounded-lg" />}
         <RailMark shown={slide.hidden} className="inset-0 flex items-center justify-center text-foreground/80">
           <HiddenMark />
         </RailMark>
@@ -189,6 +195,15 @@ export const Thumbnail = memo(function Thumbnail(props: {
               <Search className="size-2.5" />
               {props.matches}
             </RailCount>
+          )}
+          {asked && (
+            <span
+              data-testid="question-mark"
+              title="The agent has a question about this slide"
+              className="pointer-events-auto flex items-center rounded bg-primary p-0.5 text-primary-foreground"
+            >
+              <CircleHelp aria-hidden className="size-3" />
+            </span>
           )}
           {comments > 0 && (
             <RailCount testId="comment-count" title={plural(comments, "comment")}>

@@ -121,7 +121,11 @@ shorter tour with screenshots and clips; "How it works" below refers to
   offers **Retry**, and any message of yours can go back into the message box (the pencil under
   it). Links in replies open in your browser, or in the app for a file of the folder. ⌘L goes to
   the message box from anywhere, the up arrow in the empty box brings back the last message, and
-  Esc there stops the agent. When the agent needs an approval or finishes while you are in
+  Esc there stops the agent. When something is yours to decide, the
+  agent asks in the chat, with every provider: pick an answer or write your own, or **Skip** to
+  leave it to the agent; a message sent meanwhile goes to the agent as your answer. A question about a slide says
+  which one, the slide carries a mark in the rail, and pressing the question goes to the slide
+  and highlights it. When the agent needs an approval or an answer, or finishes while you are in
   another app, the app asks for your attention (the Dock icon bounces, the taskbar button
   lights up). The microphone button dictates: click to
   start, and what you say shows up at the cursor as you speak; click again to keep it (Esc
@@ -175,7 +179,7 @@ shorter tour with screenshots and clips; "How it works" below refers to
   settings** (the file menu) are the open deck's: its title, slide size and style; **Done** or
   Escape goes back to the mode they opened from.
 - **Sidebar:** its toggle (⌘\) carries a mark while the chat is out of sight and the agent
-  works (a spinner) or waits for an approval (a dot), and so does the Chat tab. A tab closes
+  works (a spinner) or waits for an approval or an answer (a dot), and so does the Chat tab. A tab closes
   from the × on its trailing edge or with a middle click.
 - **Messages:** what goes wrong shows at the bottom right of the window and stays until
   dismissed; what is only worth knowing (what an import changed, a file the agent made, with

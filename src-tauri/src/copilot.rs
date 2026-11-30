@@ -23,6 +23,9 @@ use crate::providers::ModelInfo;
 use crate::{mcp, rewind};
 
 const METHOD_NOT_FOUND: i64 = -32601;
+/// How long Copilot lets a tool of the app's MCP server run, in milliseconds: ask_user waits for
+/// the user, and has to give up before Copilot does.
+const MCP_TOOL_TIMEOUT_MS: u64 = (crate::questions::WAIT_SECS + 60) * 1000;
 const DETACH_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn spawn(bin: &Path, dir: Option<&Path>) -> Result<(Child, Conn)> {
@@ -244,6 +247,7 @@ fn session_config(args: &TurnArgs<'_>) -> Value {
             "command": args.lint_server,
             "args": mcp::launch_args(args.dir, args.session_dir),
             "tools": ["*"],
+            "timeout": MCP_TOOL_TIMEOUT_MS,
         }),
     );
     json!({
@@ -890,6 +894,7 @@ def event(kind, data, id=None):
             json!({"type": "http", "url": "https://x/mcp", "tools": ["*"]})
         );
         assert_eq!(servers["slopslide"]["command"], "/Apps/SlopSlide");
+        assert_eq!(servers["slopslide"]["timeout"], 86_460_000);
         assert!(
             servers.get("from-plugin").is_none(),
             "Copilot starts plugins' servers itself"

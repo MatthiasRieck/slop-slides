@@ -5,8 +5,9 @@ import { useContentSize } from "../../hooks/useContentSize";
 import type { Slide } from "../../lib/api";
 import type { Pixels } from "../../lib/slideSize";
 import { cn } from "../../lib/utils";
-import { SKETCH_TARGET_ATTR } from "../../store";
+import { SKETCH_TARGET_ATTR, useApp } from "../../store";
 import { AnnotationLayer, type Annotations } from "../PresenterTools";
+import { SlideFlash } from "../SlideFlash";
 import { CurrentSlide } from "./CurrentSlide";
 import { arenaAround, gridCells, gridLayout, inPreview, type Neighbor } from "./grid";
 import { useShownView, useStageView } from "./stageView";
@@ -146,6 +147,7 @@ export function StageArea(props: {
                 {active && (
                   <InkBox ref={props.inkRef} scale={fitScale}>
                     {props.ink}
+                    <StageFlash slide={cell.slide.id} />
                   </InkBox>
                 )}
               </div>
@@ -188,6 +190,12 @@ function InkBox(props: { ref: RefObject<HTMLDivElement | null>; scale: number; c
       {props.children}
     </div>
   );
+}
+
+/** The highlight on `slide` while it is the one shown to the user (see `showSlide`). */
+function StageFlash({ slide }: { slide: string }) {
+  const flashed = useApp((s) => s.flashed === slide);
+  return flashed ? <SlideFlash className="inset-0" /> : null;
 }
 
 /** The ink on the stage's slide, drawn at the size the view has zoomed it to; a pan does not render it. */

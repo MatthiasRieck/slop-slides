@@ -122,6 +122,15 @@ impl Inbox {
         take(&session.join(self.requests))
     }
 
+    /// The requests in the inbox of `session`, left where they are, oldest first, skipping what
+    /// cannot be read.
+    pub fn list<T: DeserializeOwned>(&self, session: &Path) -> Vec<(String, T)> {
+        files(&session.join(self.requests))
+            .iter()
+            .filter_map(|file| read(file))
+            .collect()
+    }
+
     /// Answers the request `name` in the inbox of `session`.
     pub fn answer<T: Serialize>(
         &self,
@@ -133,7 +142,7 @@ impl Inbox {
     }
 
     /// Forgets requests and answers a previous turn left behind.
-    fn clear(&self, session: &Path) {
+    pub fn clear(&self, session: &Path) {
         let _ = std::fs::remove_dir_all(session.join(self.requests));
         let _ = std::fs::remove_dir_all(session.join(self.results));
     }
@@ -207,7 +216,7 @@ impl Drop for Serving {
 }
 
 /// Writes `value` to `dir`/`name`.json in one step, so the reader never sees half of it.
-fn put<T: Serialize + ?Sized>(dir: &Path, name: &str, value: &T) -> Result<()> {
+pub(crate) fn put<T: Serialize + ?Sized>(dir: &Path, name: &str, value: &T) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     let temp = dir.join(format!("{name}.tmp"));
     std::fs::write(
@@ -218,8 +227,8 @@ fn put<T: Serialize + ?Sized>(dir: &Path, name: &str, value: &T) -> Result<()> {
     Ok(())
 }
 
-/// Drains the `inbox` folder of requests, oldest first, skipping what cannot be read.
-fn take<T: DeserializeOwned>(inbox: &Path) -> Vec<(String, T)> {
+/// The `.json` files of the `inbox` folder, oldest first.
+fn files(inbox: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(inbox) else {
         return Vec::new();
     };
@@ -233,18 +242,25 @@ fn take<T: DeserializeOwned>(inbox: &Path) -> Vec<(String, T)> {
         })
         .collect();
     files.sort();
-    let mut requests = Vec::new();
-    for (_, file) in files {
-        let request = std::fs::read(&file)
-            .ok()
-            .and_then(|raw| serde_json::from_slice(&raw).ok());
-        let _ = std::fs::remove_file(&file);
-        let name = file.file_stem().and_then(|name| name.to_str());
-        if let (Some(name), Some(request)) = (name, request) {
-            requests.push((name.to_string(), request));
-        }
-    }
-    requests
+    files.into_iter().map(|(_, file)| file).collect()
+}
+
+/// The request in `file` and its name; None when it cannot be read.
+fn read<T: DeserializeOwned>(file: &Path) -> Option<(String, T)> {
+    let request = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    Some((file.file_stem()?.to_str()?.to_string(), request))
+}
+
+/// Drains the `inbox` folder of requests, oldest first, skipping what cannot be read.
+fn take<T: DeserializeOwned>(inbox: &Path) -> Vec<(String, T)> {
+    files(inbox)
+        .into_iter()
+        .filter_map(|file| {
+            let request = read(&file);
+            let _ = std::fs::remove_file(&file);
+            request
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -154,6 +154,17 @@ pub fn respond_approval(
     agent.approvals.respond(&chat, &id, decision)
 }
 
+/// Replies to the agent's questions `id` in `chat` (see [`crate::questions`]).
+#[tauri::command]
+pub fn respond_question(
+    agent: State<AgentManager>,
+    chat: String,
+    id: String,
+    reply: crate::questions::Reply,
+) -> Result<()> {
+    agent.questions.respond(&chat, &id, &reply)
+}
+
 #[tauri::command]
 pub fn interrupt_agent(agent: State<AgentManager>, id: String) {
     agent.interrupt(&id);

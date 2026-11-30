@@ -1582,3 +1582,38 @@ describe("what the rail says after a change", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("the slides the agent asks about", () => {
+  it("carry a mark while the question waits, and the one shown to the user is highlighted", () => {
+    const question = { question: "Keep it?", slide: "outro", options: [], multiSelect: false };
+    const ask = (status: "pending" | "answered") =>
+      useApp.setState({
+        workspace: { path: "/decks/talk", name: "talk" },
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            parts: [{ kind: "questions", id: "q1", path: "deck.html", questions: [question], status }],
+            status: "streaming",
+            thinking: false,
+            error: null,
+            costUsd: null,
+            durationMs: null,
+            createdAt: 0,
+          },
+        ],
+      });
+    ask("pending");
+    afterThis(() => useApp.setState({ messages: [], flashed: null }));
+    render(<SlideRail />);
+    const asked = screen.getByRole("button", { name: /^Slide 3.*the agent has a question/ });
+    expect(screen.getAllByTestId("question-mark")).toHaveLength(1);
+    expect(screen.queryByTestId("slide-flash")).toBeNull();
+    act(() => useApp.getState().showSlide("outro"));
+    expect(asked.closest("li")!.contains(screen.getByTestId("slide-flash"))).toBe(true);
+    act(() => {
+      ask("answered");
+    });
+    expect(screen.queryByTestId("question-mark")).toBeNull();
+  });
+});

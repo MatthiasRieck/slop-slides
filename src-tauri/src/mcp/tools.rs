@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::narration_tools;
-use super::{EXPORT_TOOL, OPEN_TOOL, RENDER_TOOL, TIMELINE_TOOL, TOOL};
+use super::{ASK_TOOL, EXPORT_TOOL, OPEN_TOOL, RENDER_TOOL, TIMELINE_TOOL, TOOL};
 use crate::deck;
 use crate::error::{Error, Result};
 use crate::export;
 use crate::lint;
 use crate::narration;
 use crate::pptx;
+use crate::questions;
 use crate::render;
 use crate::video;
 
@@ -27,6 +28,8 @@ pub(super) struct Call<'a> {
     pub session: &'a dyn Fn(&Path) -> Option<PathBuf>,
     /// Tells the caller how far a long call is, in words; it may be said any number of times.
     pub progress: &'a dyn Fn(&str),
+    /// Whether the caller no longer waits for the call.
+    pub cancelled: &'a dyn Fn() -> bool,
 }
 
 impl Call<'_> {
@@ -46,7 +49,7 @@ pub(super) struct Tool {
 }
 
 /// Every tool, in the order `tools/list` gives them.
-const TOOLS: [Tool; 8] = [
+const TOOLS: [Tool; 9] = [
     LINT,
     OPEN,
     RENDER,
@@ -55,6 +58,7 @@ const TOOLS: [Tool; 8] = [
     narration_tools::BEATS,
     narration_tools::GENERATE,
     EXPORT,
+    ASK,
 ];
 
 /// The `tools/list` entries.
@@ -496,4 +500,94 @@ pub(super) fn export_deck(
     }
     let session = session.ok_or_else(|| Error::msg("no workspace session"))?;
     export::ask(session, &request, wait, hear)
+}
+
+const ASK: Tool = Tool {
+    name: ASK_TOOL,
+    describe: || {
+        (
+            format!(
+                "Ask the user questions in the chat and wait for the answers. Use it when you \
+                need a decision that is theirs and that changes what you make, instead of asking \
+                in your reply and instead of any other question tool. Give a question the options \
+                to pick from, the one you recommend first; the user can always answer in their \
+                own words. When a question is about one slide, give that slide's id as `slide`: \
+                the user can then press the question to see the slide. At most {} questions per \
+                call; ask them together.",
+                questions::MAX_QUESTIONS
+            ),
+            json!({ "type": "object", "properties": {
+                "path": deck_path_property(),
+                "questions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": questions::MAX_QUESTIONS,
+                    "items": { "type": "object", "properties": {
+                        "question": {
+                            "type": "string",
+                            "description": "The question, short and complete.",
+                        },
+                        "slide": {
+                            "type": "string",
+                            "description": "The id of the slide it is about; left out when it is about none or several.",
+                        },
+                        "options": {
+                            "type": "array",
+                            "maxItems": questions::MAX_OPTIONS,
+                            "description": "The answers to pick from; left out for an answer in the user's own words.",
+                            "items": { "type": "object", "properties": {
+                                "label": { "type": "string", "description": "The answer, in a few words." },
+                                "description": { "type": "string", "description": "What it means or leads to." },
+                            }, "required": ["label"] },
+                        },
+                        "multi_select": {
+                            "type": "boolean",
+                            "description": "Several options may be picked. Default false.",
+                        },
+                    }, "required": ["question"] },
+                },
+            }, "required": ["questions"] }),
+        )
+    },
+    call: |call| text_result(ask_user(call)),
+};
+
+/// Asks the user what the call asks, through the workspace's session, and waits for the reply.
+fn ask_user(call: &Call) -> Result<String> {
+    let asked = questions::parse(call.arguments)?;
+    let rel = deck_path(call.arguments);
+    if asked.iter().any(|question| question.slide.is_some()) {
+        let (_, file) = deck_argument(call.dir, call.arguments)?;
+        let deck = deck::load(&file)?;
+        let missing = asked
+            .iter()
+            .filter_map(|question| question.slide.as_deref())
+            .find(|id| !deck.slides.iter().any(|slide| slide.id == *id));
+        if let Some(id) = missing {
+            return Err(Error::msg(format!("{rel} has no slide `{id}`")));
+        }
+    }
+    let session = call
+        .session()
+        .ok_or_else(|| Error::msg("no workspace session"))?;
+    let request = questions::Request {
+        path: plain_path(rel),
+        questions: asked,
+    };
+    let reply = questions::ask(&session, &request, questions::WAIT, call.cancelled, &|| {
+        (call.progress)("Waiting for the user's answer")
+    })?;
+    Ok(questions::report(&request, &reply))
+}
+
+/// `rel` as the app names workspace files: `/`-separated, with nothing that stays in place.
+fn plain_path(rel: &str) -> String {
+    Path::new(rel)
+        .components()
+        .filter_map(|part| match part {
+            std::path::Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }

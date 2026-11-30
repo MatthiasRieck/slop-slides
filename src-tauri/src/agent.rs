@@ -19,6 +19,7 @@ use crate::error::{Error, Result};
 use crate::extensions::Extensions;
 use crate::mcp;
 use crate::permissions::{Approval, Approvals, LiveMode, PermissionMode};
+use crate::questions::{self, Question, Questions};
 use crate::rewind;
 use crate::sessions::Sessions;
 use crate::settings::Settings;
@@ -193,6 +194,7 @@ pub struct AgentManager {
     /// Shared with each turn's task, which takes its own entry out as it ends (see [`Ending`]).
     running: Arc<Mutex<HashMap<String, Running>>>,
     pub approvals: Arc<Approvals>,
+    pub questions: Arc<Questions>,
 }
 
 /// A chat's turn in progress: how to stop it and how to steer it.
@@ -284,6 +286,17 @@ pub enum AgentEvent {
         id: String,
         status: String,
         detail: Option<String>,
+    },
+    /// The agent asks the user `questions` (see [`crate::questions`]); `path` is the deck their
+    /// slides are in, relative to the workspace root.
+    QuestionsAsked {
+        id: String,
+        path: String,
+        questions: Vec<Question>,
+    },
+    /// The questions `id` were answered, or nobody waits for the answer any more.
+    QuestionsClosed {
+        id: String,
     },
     Started {
         session_id: Option<String>,
@@ -493,6 +506,7 @@ impl AgentManager {
             );
         }
         let approvals = self.approvals.clone();
+        let questions = self.questions.clone();
         let ending = Ending {
             running: self.running.clone(),
             chat: chat.clone(),
@@ -523,6 +537,7 @@ impl AgentManager {
                 chat: chat.clone(),
                 permission_mode: mode_rx,
                 approvals,
+                questions,
                 extensions,
                 steers: tokio::sync::Mutex::new(steers),
             };
@@ -609,7 +624,11 @@ impl AgentManager {
             Some(running) => running.steer.send(steer).is_ok(),
             None => false,
         };
-        sent && delivered.await.unwrap_or(false)
+        let delivered = sent && delivered.await.unwrap_or(false);
+        if delivered {
+            self.questions.message_sent(chat);
+        }
+        delivered
     }
 }
 
@@ -642,6 +661,7 @@ struct Turn {
     chat: String,
     permission_mode: LiveMode,
     approvals: Arc<Approvals>,
+    questions: Arc<Questions>,
     /// The user's MCP servers, skills, plugins and instructions.
     extensions: Extensions,
     /// Messages to send into the turn while it runs.
@@ -690,12 +710,33 @@ impl Turn {
     async fn run_with_open_requests(&self, prompt: &str, cancel: watch::Receiver<bool>) -> bool {
         let run = self.run(prompt, cancel);
         tokio::pin!(run);
+        let questions = self.questions.start(&self.chat, &self.session_dir);
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(100));
         loop {
             tokio::select! {
-                interrupted = &mut run => { self.open_requests(); return interrupted; }
-                _ = interval.tick() => self.open_requests(),
+                interrupted = &mut run => {
+                    self.open_requests();
+                    return interrupted;
+                }
+                _ = interval.tick() => {
+                    self.open_requests();
+                    self.report_questions(&questions);
+                }
             }
+        }
+    }
+
+    /// Tells the chat which questions the agent asked, and which are no longer open.
+    fn report_questions(&self, questions: &questions::Watching) {
+        for change in questions.changes() {
+            self.emit(&match change {
+                questions::Change::Asked { id, request } => AgentEvent::QuestionsAsked {
+                    id,
+                    path: request.path,
+                    questions: request.questions,
+                },
+                questions::Change::Closed { id } => AgentEvent::QuestionsClosed { id },
+            });
         }
     }
 
@@ -1504,6 +1545,7 @@ mod tests {
                     chat: "test".into(),
                     permission_mode: crate::permissions::fixed_mode(self.mode),
                     approvals,
+                    questions: Arc::default(),
                     extensions: Extensions::default(),
                     steers: tokio::sync::Mutex::new(no_steers()),
                 }
@@ -1644,6 +1686,70 @@ echo '{{"type":"stream_event","event":{{"type":"content_block_delta","delta":{{"
                 "the cut-short segment's result is not the turn's"
             );
             assert!(fx.errors().is_empty(), "{:?}", fx.errors());
+        }
+
+        /// Runs a turn that stays up until its input closes, with what it asks shown in the chat.
+        #[tokio::test]
+        async fn reports_the_agents_questions_while_the_turn_runs() {
+            let fx = Fixture::new(&format!("{INIT}\nexec sleep 30"));
+            let turn = fx.turn();
+            let (broker, events) = (turn.questions.clone(), fx.events.clone());
+            let (cancel, rx) = watch::channel(false);
+            let run = tokio::spawn(async move { turn.run_with_open_requests("Go", rx).await });
+            while fx.session().is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let session = fx.session_dir();
+            let request = questions::Request {
+                path: "deck.html".into(),
+                questions: questions::parse(
+                    &json!({"questions": [{"question": "Red?", "slide": "intro"}]}),
+                )
+                .unwrap(),
+            };
+            let shown = request.questions.clone();
+            let tool = std::thread::spawn(move || {
+                questions::ask(&session, &request, questions::WAIT, &|| false, &|| {})
+            });
+            let found = |wanted: &dyn Fn(&AgentEvent) -> Option<String>| {
+                events.lock().unwrap().iter().find_map(wanted)
+            };
+            let id = loop {
+                let asked = found(&|e| match e {
+                    AgentEvent::QuestionsAsked {
+                        id,
+                        path,
+                        questions,
+                    } => {
+                        assert_eq!((path.as_str(), questions), ("deck.html", &shown));
+                        Some(id.clone())
+                    }
+                    _ => None,
+                });
+                if let Some(id) = asked {
+                    break id;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            };
+            broker
+                .respond("test", &id, &questions::Reply::Skipped)
+                .unwrap();
+            assert_eq!(tool.join().unwrap().unwrap(), questions::Reply::Skipped);
+            while !events
+                .lock()
+                .unwrap()
+                .contains(&AgentEvent::QuestionsClosed { id: id.clone() })
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            cancel.send(true).unwrap();
+            assert!(run.await.unwrap());
+            assert!(
+                broker
+                    .respond("test", &id, &questions::Reply::Skipped)
+                    .is_err(),
+                "the turn is over"
+            );
         }
 
         #[tokio::test]

@@ -3,6 +3,7 @@ import { requestAttention } from "../lib/attention";
 import type { SlideComment } from "../lib/comments";
 import { inkBounds, type Stroke } from "../lib/ink";
 import type { Provider } from "../lib/models";
+import type { QuestionReply } from "../lib/questions";
 import { pixelsOf } from "../lib/slideSize";
 import { applyReplyEvent, replyProvider } from "./agentEvents";
 import { captureSlide } from "./capture";
@@ -11,8 +12,10 @@ import { showErrorIn } from "./errors";
 import { refreshHistory } from "./history";
 import {
   type AssistantMessage,
+  awaitedOf,
   type ChatMessage,
-  expireApprovals,
+  type ChatPart,
+  expireRequests,
   newId,
   newReply,
   persistChat,
@@ -61,7 +64,10 @@ export interface ChatSlice {
    */
   composerRevision: number;
 
-  /** Sends a message to the agent; while it works, the message waits in `queue`. */
+  /**
+   * Sends a message to the agent; while it works, the message waits in `queue`. While it waits
+   * for an answer to its questions, the message goes into the turn, as what the user says to them.
+   */
   send: (text: string, options: SendOptions) => Promise<void>;
   /**
    * Sends a message into the agent's running turn, to change what it does now rather than
@@ -79,6 +85,8 @@ export interface ChatSlice {
   retryLast: () => Promise<void>;
   /** Has the agent summarize the conversation so far, freeing up its context. */
   compact: () => Promise<void>;
+  /** Replies to the agent's questions `id`; rejects when they are no longer open. */
+  replyToQuestions: (id: string, reply: QuestionReply) => Promise<void>;
   interrupt: () => void;
   resetChat: () => Promise<void>;
   /** Goes on with a past conversation: in its deck `deck`, which opens, else in the chat on show, where it moves. */
@@ -106,7 +114,11 @@ export const createChatSlice: Slice<ChatSlice> = (set, get, app) => ({
     // A provider turned off in the settings takes no turn (the backend refuses it too).
     const off = turnedOffProvider(get());
     if (off) return showErrorIn(app, turnedOffMessage(off));
-    if (running) return enqueue(app, text, options);
+    if (running) {
+      if (awaitedOf(get().messages.findLast((m) => m.role === "assistant")) === "question")
+        return get().steer(text, options);
+      return enqueue(app, text, options);
+    }
     // Typed as a message, the command still compacts rather than reaching the agent as text.
     if (text.trim() === COMPACT_COMMAND) return get().compact();
     const draft = draftMessage(get(), text, options);
@@ -178,10 +190,26 @@ export const createChatSlice: Slice<ChatSlice> = (set, get, app) => ({
     await startTurn(app, chat, assistant.id, COMPACT_COMMAND, true);
   },
 
+  replyToQuestions: async (id, reply) => {
+    const { chatKey: chat } = get();
+    if (!chat) return;
+    await api.respondQuestion(chat, id, reply);
+    if (get().chatKey !== chat) return;
+    // The reply they are in may have ended, or they closed, by the time this is back.
+    set((s) => ({
+      messages: s.messages.map((m) =>
+        m.role === "assistant" && m.parts.some((p) => p.kind === "questions" && p.id === id)
+          ? { ...m, parts: m.parts.map((p) => (p.kind === "questions" && p.id === id ? replied(p, reply) : p)) }
+          : m,
+      ),
+    }));
+    persistChat(app);
+  },
+
   interrupt: () => {
     const { chatKey } = get();
     if (chatKey) {
-      updateLastAssistant(app, (m) => ({ ...m, parts: expireApprovals(m.parts) }));
+      updateLastAssistant(app, (m) => ({ ...m, parts: expireRequests(m.parts) }));
       void api.interruptAgent(chatKey);
     }
   },
@@ -226,6 +254,13 @@ export const createChatSlice: Slice<ChatSlice> = (set, get, app) => ({
     get().focusComposer();
   },
 });
+
+/** The questions `part` with the user's reply to them. */
+function replied(part: Extract<ChatPart, { kind: "questions" }>, reply: QuestionReply): ChatPart {
+  return reply.kind === "answered"
+    ? { ...part, status: "answered", answers: reply.answers }
+    : { ...part, status: "skipped" };
+}
 
 /**
  * Shows the chat about `key` (a deck's id, or a folder's path): loads it, and whether its agent
@@ -499,7 +534,7 @@ export function applyAgentEvent(app: AppStore, event: AgentEvent) {
     }
     default:
       // The turn waits for the user, who may be elsewhere.
-      if (event.type === "approvalRequested") requestAttention();
+      if (event.type === "approvalRequested" || event.type === "questionsAsked") requestAttention();
       return updateLastAssistant(app, (m, s) =>
         applyReplyEvent(m, event, { messages: s.messages, provider: s.selection.provider }),
       );

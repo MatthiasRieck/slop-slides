@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, onTestFinished as afterThis, beforeEach, describe, expect, it, vi } from "vitest";
 
 // jsdom loads no images; dropped ones measure as 1200×800.
 vi.mock("../lib/drop", async (importOriginal) => ({
@@ -68,6 +68,16 @@ describe("Stage", () => {
     expect(position()).toBe("1 / 3");
     act(() => useApp.getState().select("outro"));
     expect(position()).toBe("3 / 3");
+  });
+
+  it("highlights the slide shown to the user while it is", () => {
+    const undo = layOutStage();
+    afterThis(undo);
+    render(<Stage />);
+    act(() => useApp.getState().showSlide("outro"));
+    expect(screen.getByTestId("annotation-view").contains(screen.getByTestId("slide-flash"))).toBe(true);
+    act(() => useApp.setState({ flashed: null }));
+    expect(screen.queryByTestId("slide-flash")).toBeNull();
   });
 
   it("disables the arrows at either end", () => {

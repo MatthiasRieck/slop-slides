@@ -5,12 +5,13 @@ import type { ChatAttention } from "../store/attention";
 /** What each mark says, as its tooltip and to screen readers. */
 export const ATTENTION_LABELS: Record<ChatAttention, string> = {
   approval: "The agent is waiting for your approval",
+  question: "The agent is waiting for your answer",
   working: "The agent is working",
 };
 
 /**
  * The mark for a chat that is out of sight: a spinner while the agent works, a warning dot
- * while it waits for an approval. `className` places it.
+ * while it waits for an approval or an answer. `className` places it.
  */
 export function AttentionMark({ attention, className }: { attention: ChatAttention; className?: string }) {
   const label = ATTENTION_LABELS[attention];

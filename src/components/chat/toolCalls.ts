@@ -24,6 +24,7 @@ const APP_TOOLS: Record<string, { label: string; target: string }> = {
   narration_timeline: { label: "Read the narration timeline", target: "path" },
   narration_beats: { label: "Set the narration beats of", target: "slide" },
   generate_narration_audio: { label: "Generated narration audio", target: "path" },
+  ask_user: { label: "Asked you", target: "" },
   export_deck: { label: "Exported the deck as", target: "format" },
 };
 

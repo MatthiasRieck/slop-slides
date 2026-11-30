@@ -274,7 +274,7 @@ and is tried again with a click.
 The composer shows a permissions picker for every agent. Each agent remembers its own mode:
 
 - **Ask for approval** (default): the agent reads and edits files in the workspace, fetches
-  web pages, and uses SlopSlide's own tools (`lint_deck`, `open_file`, `render_slide`) without
+  web pages, and uses SlopSlide's own tools (`lint_deck`, `open_file`, `render_slide`, `ask_user`) without
   asking.
   Shell commands, files outside the workspace, and other tools ask first. (Codex runs
   commands inside its workspace sandbox and asks for anything beyond it.)
@@ -366,6 +366,8 @@ src-tauri/src/
                         linter to the agent as its `lint_deck` tool, and `render_slide`
   render.rs             renders slides in a hidden window for `render_slide`, answering
                         the MCP server through the session folder
+  questions.rs          the agent's questions to the user (`ask_user`), from the MCP server to the
+                        chat and back through the session folder
   agent.rs              manages turns; normalizes provider events for the UI
   extensions.rs         the user's MCP servers, skills, plugins and AGENTS.md, passed to
                         every provider (see below)
@@ -473,8 +475,8 @@ turns refuse to start if those limits are exceeded. Chats saved for a folder bef
 their own stay the folder's, and are listed under Past chats.
 
 Claude receives file tools (Read/Write/Edit/Glob/Grep plus web search/fetch), skills, the
-app's `lint_deck`, `open_file` and `render_slide` tools and the MCP servers from Extensions. Codex uses its
-configured tools and MCP servers, plus `lint_deck`, `open_file`, `render_slide` and the extensions, under the
+app's `lint_deck`, `open_file`, `render_slide` and `ask_user` tools and the MCP servers from Extensions. Codex uses its
+configured tools and MCP servers, plus `lint_deck`, `open_file`, `render_slide`, `ask_user` and the extensions, under the
 selected permission mode. Copilot uses its
 workspace-scoped read/write permission handler. You can also edit `deck.html` by hand in any
 editor; the app picks up the changes.

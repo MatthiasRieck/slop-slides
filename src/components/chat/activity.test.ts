@@ -23,6 +23,13 @@ const approval = (status: "pending" | "resolved"): ChatPart => ({
   status,
   approval: { id: "ap", title: "Run", reason: null, details: "ls", acceptLabel: "Allow", decisions: ["accept"] },
 });
+const question = (status: "pending" | "answered"): ChatPart => ({
+  kind: "questions",
+  id: "q",
+  path: "deck.html",
+  questions: [],
+  status,
+});
 
 describe("replyActivity", () => {
   it.each([
@@ -37,6 +44,8 @@ describe("replyActivity", () => {
     ],
     ["an approval waiting", reply({ parts: [tool, approval("pending")] }), "Waiting for your approval…"],
     ["an approval answered", reply({ parts: [approval("resolved")] }), "Working…"],
+    ["a question waiting", reply({ parts: [tool, question("pending")] }), "Waiting for your answer…"],
+    ["a question answered", reply({ parts: [question("answered")] }), "Working…"],
     ["compacting", reply({ compacting: true, thinking: true }), "Compacting the conversation…"],
   ])("says what the agent is doing with %s", (_, message, label) => {
     expect(replyActivity(message)).toBe(label);

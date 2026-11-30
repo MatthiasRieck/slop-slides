@@ -347,6 +347,12 @@ const CASES = [
     "respond_approval",
     { chat: "talk", id: "request-1", decision: "decline" },
   ],
+  [
+    "respondQuestion",
+    () => api.respondQuestion("talk", "q1", { kind: "answered", answers: [["Red"], []] }),
+    "respond_question",
+    { chat: "talk", id: "q1", reply: { kind: "answered", answers: [["Red"], []] } },
+  ],
   ["interruptAgent", () => api.interruptAgent("talk"), "interrupt_agent", { id: "talk" }],
   [
     "steerAgent",

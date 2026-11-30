@@ -160,6 +160,17 @@ it); draw depth in 2D instead.
 Never check slides with a browser, shell screenshots, or render scripts of your own: other
 engines show slides differently, and each command stops to ask the user for approval.
 
+## Ask the user with ask_user
+
+When you need a decision that is the user's and that changes what you make (the audience,
+which of two directions, what a slide should claim), call `ask_user` with up to 4 `questions`
+rather than asking in your reply: they see the questions in the chat, and you go on with their
+answers in the same turn. Give each question `options` to pick from where you can, the one you
+recommend first. When a question is about one slide, pass that slide's id as `slide` (and the
+deck's `path` if it is not `deck.html`), so that the user can jump to the slide from the
+question. Do not ask what you can find out yourself, what has a sensible default, or whether to
+go on. Use no other tool to ask.
+
 ## Export with export_deck
 
 When the user asks for an export (a PDF, a PowerPoint file, a video, slide images or a

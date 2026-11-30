@@ -2,7 +2,7 @@
 
 Every word of the narration appears on the slide the moment the voice says it.
 
-Open deck.html in SlopSlide, press Present and play the show (or export a video with
+Open deck.html in SlopSlides, press Present and play the show (or export a video with
 narration). Its audio in `narration/` was spoken by a voice model and is kept as audio made
 elsewhere, so it plays whatever the deck's narration provider; its words were timed ("Time
 words" in the Narration panel), so `narration/manifest.json` lists each slide's

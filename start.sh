@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start SlopSlide.
+# Start SlopSlides.
 #
 #   ./start.sh            desktop app in dev mode (hot reload)
 #   ./start.sh --release  build an optimized app for this OS, then launch it
@@ -43,27 +43,27 @@ if [[ ! -d node_modules || pnpm-lock.yaml -nt node_modules/.modules.yaml ]]; the
 fi
 
 if lsof -nP -iTCP:1420 -sTCP:LISTEN >/dev/null 2>&1 && [[ "$mode" != "--release" ]]; then
-  die "Port 1420 is already in use (another SlopSlide dev server?). Stop it and retry."
+  die "Port 1420 is already in use (another SlopSlides dev server?). Stop it and retry."
 fi
 
 case "$mode" in
   dev | --dev)
-    step "Starting SlopSlide (dev)"
+    step "Starting SlopSlides (dev)"
     exec pnpm app:dev
     ;;
   --release)
-    step "Building SlopSlide (release)"
+    step "Building SlopSlides (release)"
     case "$(uname -s)" in
       Darwin)
         pnpm tauri build --bundles app
-        app="src-tauri/target/release/bundle/macos/SlopSlide.app"
+        app="src-tauri/target/release/bundle/macos/SlopSlides.app"
         step "Launching $app"
         open "$app"
         ;;
       *)
         pnpm tauri build --no-bundle
-        step "Launching src-tauri/target/release/slopslide"
-        exec src-tauri/target/release/slopslide
+        step "Launching src-tauri/target/release/slopslides"
+        exec src-tauri/target/release/slopslides
         ;;
     esac
     ;;

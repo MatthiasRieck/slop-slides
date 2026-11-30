@@ -34,7 +34,7 @@ export function AboutSection() {
         {version && (
           <ItemActions>
             <Badge variant="outline" data-testid="app-version" className="selectable tabular-nums">
-              SlopSlide {version}
+              SlopSlides {version}
             </Badge>
           </ItemActions>
         )}

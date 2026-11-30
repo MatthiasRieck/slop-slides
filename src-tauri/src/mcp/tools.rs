@@ -172,7 +172,7 @@ const OPEN: Tool = Tool {
     name: OPEN_TOOL,
     describe: || {
         (
-            "Show a workspace file in SlopSlide. Use after creating a deck or to show the user another file.".into(),
+            "Show a workspace file in SlopSlides. Use after creating a deck or to show the user another file.".into(),
             json!({ "type": "object", "properties": {
                 "path": { "type": "string", "description": "Workspace-relative file path." }
             }, "required": ["path"] }),
@@ -205,7 +205,7 @@ fn open_file(call: &Call) -> Result<String> {
     let temp = inbox.join(format!("{name}.tmp"));
     std::fs::write(&temp, json!({"path": rel}).to_string())?;
     std::fs::rename(temp, inbox.join(format!("{name}.json")))?;
-    Ok(format!("Requested opening {rel} in SlopSlide."))
+    Ok(format!("Requested opening {rel} in SlopSlides."))
 }
 
 /// Drain the session inbox. Validate again before forwarding a request to the UI.

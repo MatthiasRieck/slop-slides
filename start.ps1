@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Set up and start SlopSlide on x64 Windows.
+Set up and start SlopSlides on x64 Windows.
 .DESCRIPTION
 ./start.ps1                 desktop dev mode with hot reload
 ./start.ps1 -Mode release   build an optimized executable and launch it
@@ -22,7 +22,7 @@ try {
     Require-BuildTool node 'Install Node.js 22 or newer from https://nodejs.org.'
     Require-BuildTool pnpm 'Install pnpm using npm install --global pnpm.'
     $nodeMajor = [int] ((Invoke-BuildCommand node @('-p', 'process.versions.node.split(".")[0]')))
-    if ($nodeMajor -lt 22) { throw 'SlopSlide requires Node.js 22 or newer.' }
+    if ($nodeMajor -lt 22) { throw 'SlopSlides requires Node.js 22 or newer.' }
     if ($Mode -ne 'browser') {
         Require-BuildTool cargo 'Install stable Rust with the x86_64-pc-windows-msvc toolchain from https://rustup.rs.'
         & "$PSScriptRoot/scripts/setup-windows.ps1"
@@ -34,7 +34,7 @@ try {
         'build' { Invoke-BuildCommand pnpm @('tauri', 'build') }
         'release' {
             Invoke-BuildCommand pnpm @('tauri', 'build', '--no-bundle')
-            Start-Process -FilePath (Join-Path $PSScriptRoot 'src-tauri/target/release/slopslide.exe') -WindowStyle Normal
+            Start-Process -FilePath (Join-Path $PSScriptRoot 'src-tauri/target/release/slopslides.exe') -WindowStyle Normal
         }
     }
 } finally {

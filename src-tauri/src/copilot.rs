@@ -143,7 +143,7 @@ impl Conn {
         self.write(&json!({
             "jsonrpc": "2.0",
             "id": id,
-            "error": { "code": METHOD_NOT_FOUND, "message": "Not supported by SlopSlide" },
+            "error": { "code": METHOD_NOT_FOUND, "message": "Not supported by SlopSlides" },
         }))
         .await
     }
@@ -255,7 +255,7 @@ fn session_config(args: &TurnArgs<'_>) -> Value {
         "systemMessage": { "mode": "append", "content": ext.system_prompt(SYSTEM_PROMPT) },
         "requestPermission": true,
         "streaming": true,
-        "clientName": "SlopSlide",
+        "clientName": "SlopSlides",
         "mcpServers": servers,
         "skillDirectories": ext.skill_folders(),
         "pluginDirectories": ext.plugins,
@@ -885,7 +885,7 @@ def event(kind, data, id=None):
             warnings: Vec::new(),
         };
         let mut args = args(Path::new("copilot"), Path::new("/talk"), "hi");
-        args.lint_server = Path::new("/Apps/SlopSlide");
+        args.lint_server = Path::new("/Apps/SlopSlides");
         args.extensions = &ext;
         let config = session_config(&args);
         let servers = &config["mcpServers"];
@@ -893,7 +893,7 @@ def event(kind, data, id=None):
             servers["docs"],
             json!({"type": "http", "url": "https://x/mcp", "tools": ["*"]})
         );
-        assert_eq!(servers["slopslide"]["command"], "/Apps/SlopSlide");
+        assert_eq!(servers["slopslide"]["command"], "/Apps/SlopSlides");
         assert_eq!(servers["slopslide"]["timeout"], 86_460_000);
         assert!(
             servers.get("from-plugin").is_none(),
@@ -1406,7 +1406,7 @@ while True:
     #[ignore = "requires a signed-in GitHub Copilot CLI, network access, and a built app binary"]
     fn real_copilot_permissions_test() {
         let bin = crate::env::resolve_copilot().expect("Copilot installed");
-        let lint = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/slopslide");
+        let lint = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/slopslides");
         assert!(lint.is_file(), "Build the app before running this test");
         let temp = TempDir::new("copilot-smoke");
         let dir = temp.canonicalize().unwrap();

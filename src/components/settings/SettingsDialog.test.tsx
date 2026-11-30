@@ -68,7 +68,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("searchbox", { name: "Filter shortcuts" })).toBeTruthy();
     expect(screen.queryByTestId("providers-section")).toBeNull();
     fireEvent.click(tab("About"));
-    expect((await screen.findByTestId("app-version")).textContent).toBe("SlopSlide 1.2.3");
+    expect((await screen.findByTestId("app-version")).textContent).toBe("SlopSlides 1.2.3");
     fireEvent.click(tab("General"));
     expect(screen.getByRole("radio", { name: "Ask each time" })).toBeTruthy();
   });

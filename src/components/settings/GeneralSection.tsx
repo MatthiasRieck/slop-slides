@@ -141,7 +141,7 @@ export function GeneralSection() {
             Folder for new decks
           </ItemTitle>
           <ItemDescription className="text-xs">
-            The SlopSlide library: new decks from the start screen are created here, unless you choose another location
+            The SlopSlides library: new decks from the start screen are created here, unless you choose another location
             for one. Decks you already have stay where they are.
           </ItemDescription>
         </ItemContent>

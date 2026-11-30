@@ -113,7 +113,7 @@ describe("FileViewer", () => {
   it("notes that a slideshow of another tool is shown as it is, without interrupting", () => {
     useApp.setState({ openedFile: { path: "show.html", absolute: "/ws/show.html", kind: "slideshow" } });
     render(<FileViewer />);
-    expect(screen.getByRole("note").textContent).toContain("Only SlopSlide decks open in the slide editor.");
+    expect(screen.getByRole("note").textContent).toContain("Only SlopSlides decks open in the slide editor.");
     expect(screen.queryByRole("alert")).toBeNull();
     // A plain page has no such note.
     act(() => useApp.setState({ openedFile: { path: "site.html", absolute: "/ws/site.html", kind: "webpage" } }));

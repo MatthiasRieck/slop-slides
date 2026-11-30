@@ -13,7 +13,7 @@ describe("AboutSection", () => {
     getVersion.mockResolvedValue("1.2.3");
     render(<AboutSection />);
     const version = await screen.findByTestId("app-version");
-    expect(version.textContent).toBe("SlopSlide 1.2.3");
+    expect(version.textContent).toBe("SlopSlides 1.2.3");
     expect(version.dataset.slot).toBe("badge");
     expect(screen.getByRole("heading", { level: 4, name: "Version" })).toBeTruthy();
     expect(screen.getByText("A desktop slide editor you drive by chatting.")).toBeTruthy();

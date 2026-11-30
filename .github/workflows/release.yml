@@ -44,7 +44,7 @@ jobs:
         with:
           workspaces: src-tauri -> target
       - run: pnpm install --frozen-lockfile
-      # Name the artifacts after the tag: v1.2.3 builds SlopSlide_1.2.3_... instead of the
+      # Name the artifacts after the tag: v1.2.3 builds SlopSlides_1.2.3_... instead of the
       # version checked into tauri.conf.json.
       - name: Set version from tag
         if: github.ref_type == 'tag'
@@ -58,8 +58,8 @@ jobs:
           # APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID secrets.
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: SlopSlide ${{ github.ref_name }}
-          releaseBody: See the assets below to download SlopSlide for your platform.
+          releaseName: SlopSlides ${{ github.ref_name }}
+          releaseBody: See the assets below to download SlopSlides for your platform.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

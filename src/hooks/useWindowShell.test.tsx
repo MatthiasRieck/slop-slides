@@ -178,8 +178,8 @@ describe("the window's title", () => {
     expect(windowTitle("Quarterly review", "talk")).toBe("Quarterly review — talk");
     expect(windowTitle(null, "talk")).toBe("talk");
     expect(windowTitle("", "talk")).toBe("talk");
-    expect(windowTitle(null, null)).toBe("SlopSlide");
-    expect(windowTitle("Orphan", null)).toBe("SlopSlide");
+    expect(windowTitle(null, null)).toBe("SlopSlides");
+    expect(windowTitle("Orphan", null)).toBe("SlopSlides");
   });
 
   it("follows what is open", () => {
@@ -191,7 +191,7 @@ describe("the window's title", () => {
     act(() => useApp.setState({ deck: null }));
     expect(appWindow.setTitle).toHaveBeenLastCalledWith("talk");
     act(() => useApp.setState({ workspace: null }));
-    expect(appWindow.setTitle).toHaveBeenLastCalledWith("SlopSlide");
+    expect(appWindow.setTitle).toHaveBeenLastCalledWith("SlopSlides");
     expect(appWindow.setTitle).toHaveBeenCalledTimes(4);
   });
 

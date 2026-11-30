@@ -1,4 +1,4 @@
-/* SlopSlide player. Keys, none of them with ⌘, Ctrl or Alt held:
+/* SlopSlides player. Keys, none of them with ⌘, Ctrl or Alt held:
    →/↓, Space, PageDown, Enter: next slide; ←/↑, PageUp, Backspace, Shift+Space: previous slide;
    Home/End: first/last slide; a number then Enter: that slide; B or . blanks the screen to
    black, W to white (a navigation key or a click brings the slide back); R: review marks.

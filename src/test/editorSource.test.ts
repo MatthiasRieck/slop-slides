@@ -21,7 +21,7 @@ describe("the slide editor's parts", () => {
   it("open the editor's closure in the first and close it in the last", () => {
     const first = EDITOR_PARTS[0]![1];
     const last = EDITOR_PARTS.at(-1)![1];
-    expect(first.startsWith("/* SlopSlide slide editor.")).toBe(true);
+    expect(first.startsWith("/* SlopSlides slide editor.")).toBe(true);
     expect(first.trimEnd().endsWith("(function () {")).toBe(true);
     expect(last.trimEnd().endsWith("})();")).toBe(true);
   });

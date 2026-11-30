@@ -420,7 +420,7 @@ enum Permission {
 /// everything under Full access are allowed outright, anything else asks the user.
 fn permission(request: &Value, mode: PermissionMode, session_dir: &Path) -> Permission {
     if request["subtype"] != "can_use_tool" {
-        return Permission::Answer(Err("SlopSlide does not support this request."));
+        return Permission::Answer(Err("SlopSlides does not support this request."));
     }
     let tool = request["tool_name"].as_str().unwrap_or_default();
     let input = &request["input"];

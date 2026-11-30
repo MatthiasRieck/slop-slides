@@ -15,7 +15,7 @@ import { ImportPptxButton, NewDeckForm, usePptxImport } from "./Home";
 
 /**
  * The main area when no deck is open: the open page as it is (any HTML that is not a
- * SlopSlide deck), an image, a note for files there is no viewer for yet, or, with nothing
+ * SlopSlides deck), an image, a note for files there is no viewer for yet, or, with nothing
  * open, a way to start a deck.
  */
 export function FileViewer() {
@@ -54,7 +54,7 @@ function PageView({ file }: { file: OpenedFile }) {
         <Alert role="note" className="shrink-0 rounded-none border-x-0 border-t-0 bg-muted/40 px-3 py-1.5">
           <MonitorPlay />
           <AlertDescription className="text-xs">
-            A slideshow made with another tool, shown as it is. Only SlopSlide decks open in the slide editor.
+            A slideshow made with another tool, shown as it is. Only SlopSlides decks open in the slide editor.
           </AlertDescription>
         </Alert>
       )}

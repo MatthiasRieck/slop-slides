@@ -1,6 +1,6 @@
 //! Workspaces: a folder the user opens to browse, holding any number of decks among their
 //! other files. The file tree lists it one folder at a time ([`list_dir`]); clicking a file
-//! opens it in the viewer its [`FileKind`] calls for: an HTML file that is a SlopSlide deck
+//! opens it in the viewer its [`FileKind`] calls for: an HTML file that is a SlopSlides deck
 //! in the editor, any other HTML page as it is.
 //!
 //! Each window opens one workspace, and one deck in it at a time; together the workspaces bound
@@ -34,7 +34,7 @@ const SNIFF_BYTES: u64 = 16 * 1024;
 #[serde(rename_all = "camelCase")]
 pub enum FileKind {
     Directory,
-    /// A SlopSlide deck: opens in the slide editor.
+    /// A SlopSlides deck: opens in the slide editor.
     Deck,
     /// A slideshow made with another tool (reveal.js, Marp, …): shown as it is.
     Slideshow,
@@ -65,7 +65,7 @@ const SLIDESHOW_MARKERS: &[&str] = &[
     "name=\"generator\" content=\"marp", // Marp CLI
 ];
 
-/// Tells a SlopSlide deck from other slideshows and plain web pages. A deck has any of: the
+/// Tells a SlopSlides deck from other slideshows and plain web pages. A deck has any of: the
 /// player runtime blocks, an app setting `<meta>`, or the slide container `<main class="deck">`
 /// (a new deck has no slides yet, so the slides themselves are no sign).
 pub fn classify(source: &str) -> FileKind {

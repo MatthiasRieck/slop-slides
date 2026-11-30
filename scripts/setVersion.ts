@@ -1,5 +1,5 @@
 // Stamps the release version onto the app so the bundled artifacts are named after the tag,
-// e.g. a v1.2.3 tag builds SlopSlide_1.2.3_aarch64.dmg.
+// e.g. a v1.2.3 tag builds SlopSlides_1.2.3_aarch64.dmg.
 //
 //   node scripts/setVersion.ts v1.2.3
 

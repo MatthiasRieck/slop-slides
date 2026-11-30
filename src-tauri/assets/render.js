@@ -1,4 +1,4 @@
-/* SlopSlide render helper (src-tauri/src/render.rs). The app runs it, after assets/overflow.js,
+/* SlopSlides render helper (src-tauri/src/render.rs). The app runs it, after assets/overflow.js,
    in the hidden window that renders slides for the agent; it never becomes part of a deck. Each
    step answers by navigating to /.render-signal?<answer>, which the app catches and cancels. */
 (function () {

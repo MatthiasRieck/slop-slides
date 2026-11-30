@@ -1,7 +1,17 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
+import type { ComponentProps } from "react";
+
 import { cn } from "@/lib/utils";
 
-function Slider({ className, defaultValue, value, min = 0, max = 100, ...props }: SliderPrimitive.Root.Props) {
+function Slider({
+  className,
+  defaultValue,
+  value,
+  min = 0,
+  max = 100,
+  getAriaValueText,
+  ...props
+}: SliderPrimitive.Root.Props & Pick<ComponentProps<typeof SliderPrimitive.Thumb>, "getAriaValueText">) {
   // One thumb per value: a single number is one thumb, and only a slider given no value at all
   // falls back to a range over the whole track.
   const given = value ?? defaultValue;
@@ -32,6 +42,7 @@ function Slider({ className, defaultValue, value, min = 0, max = 100, ...props }
           <SliderPrimitive.Thumb
             data-slot="slider-thumb"
             key={index}
+            getAriaValueText={getAriaValueText}
             className="relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 active:ring-3 has-[:focus-visible]:ring-3 disabled:pointer-events-none disabled:opacity-50"
           />
         ))}

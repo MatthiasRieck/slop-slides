@@ -28,7 +28,9 @@ shorter tour with screenshots and clips; "How it works" below refers to
 - **Middle:** the current slide on a fixed stage (1920×1080 unless the deck has another slide
   size), scaled to fit. Arrow keys navigate (through the slides a search found, while one is
   on), and the position under the slide ("3 / 20") is a field: click it, type a number, Enter.
-  The zoom is next to it: out, in (⌘- / ⌘+), and a menu with Fit (⌘0 or 0), 50%, 100% and 200%.
+  The zoom is next to it: out, in (⌘- / ⌘+), a slider between them, a menu with Fit, 50%, 100% and
+  200%, and a button that fits the slide to the screen (⌘0 or 0). However the view is moved, a tenth
+  of the slide stays in sight each way.
   A hidden or locked slide says so there, and the chip shows or unlocks it.
   The move button below it turns on edit mode: click an element to select it, drag it (or
   use the arrow keys) to move it, double-click (or press Enter) to edit its text (Enter

@@ -21,6 +21,16 @@ export const ZOOM_STEP = 1.25;
 /** The zoom levels the zoom menu offers, as the slide's own pixels to the screen's: 1 is 100%. */
 export const ZOOM_LEVELS = [0.5, 1, 2];
 
+/** How far the pasteboard zooms, as times the size the slide fits the stage at; as in pasteboard.js. */
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 8;
+
+/** Where zoom `k` is on the zoom slider, from 0 to 100: every step of it zooms by the same factor. */
+export const sliderOf = (k: number) => (100 * Math.log(k / MIN_ZOOM)) / Math.log(MAX_ZOOM / MIN_ZOOM);
+
+/** The zoom at `position` of the zoom slider. */
+export const zoomOf = (position: number) => MIN_ZOOM * (MAX_ZOOM / MIN_ZOOM) ** (position / 100);
+
 /**
  * What the keys ask of the view: ⌘+ (or ⌘=, the same key unshifted) zooms in, ⌘- out, and ⌘0
  * or a plain 0 goes back to the whole slide. Null for any other key.
@@ -114,6 +124,8 @@ export function usePasteboard(messages: FrameMessages) {
     zoomBy: useCallback((factor: number) => send({ zoomBy: factor }), [send]),
     /** Zooms to `k` times the size the slide fits the stage at, around the middle of the view. */
     zoomTo: useCallback((k: number) => send({ zoomTo: k }), [send]),
+    /** As `zoomTo`, for one of many zooms on the way, as the zoom slider passes them. */
+    zoomThrough: useCallback((k: number) => send({ zoomTo: k, live: true }), [send]),
     /** Where the slides beside the one shown are in its preview (see `Neighbor`); none when it is alone. */
     setNeighbors: useCallback(
       (cells: Neighbor[]) => {

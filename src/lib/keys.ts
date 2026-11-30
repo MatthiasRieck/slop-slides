@@ -102,9 +102,10 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 
 /**
  * Whether a key belongs to what it was pressed in, so that the app's shortcuts leave it alone:
- * any key in a text field, and a key without ⌘ or Ctrl in a keyboard widget (see
+ * any key in a text field (a slider's input, focused once dragged, is none), and a key without ⌘ or Ctrl in a keyboard widget (see
  * {@link isTypingTarget}).
  */
 export function keepsKey(event: KeyboardEvent): boolean {
-  return event.metaKey || event.ctrlKey ? isTextField(event.target) : isTypingTarget(event.target);
+  if (!event.metaKey && !event.ctrlKey) return isTypingTarget(event.target);
+  return isTextField(event.target) && !within(event.target, "input[type=range]");
 }

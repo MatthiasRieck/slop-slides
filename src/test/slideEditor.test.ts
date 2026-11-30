@@ -1723,7 +1723,7 @@ describe("slide editor", () => {
       expect(placement(e.$(".deck"))).toContain("translate(0px,0px)");
     });
 
-    it("pans when swiping on a trackpad, without limit", () => {
+    it("pans when swiping on a trackpad, until a tenth of the slide is left in view", () => {
       const e = editor();
       const event = wheel(e, { deltaX: 30, deltaY: 100 });
       expect(event.defaultPrevented).toBe(true);
@@ -1733,7 +1733,7 @@ describe("slide editor", () => {
       wheel(e, { deltaY: 7 }, { wheelDeltaY: -21 });
       expect(placement(e.$(".deck"))).toBe("translate(-30px,-107px) scale(1)");
       for (let i = 0; i < 50; i++) wheel(e, { deltaY: -400 });
-      expect(placement(e.$(".deck"))).toBe("translate(-30px,19893px) scale(1)");
+      expect(placement(e.$(".deck"))).toBe("translate(-30px,972px) scale(1)");
       expect(e.commits()).toEqual([]);
     });
 

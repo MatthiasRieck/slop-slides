@@ -821,6 +821,64 @@ describe("pasteboard", () => {
     expect(p.views().at(-1)).toMatchObject({ x: 0, y: 0, k: 1 });
   });
 
+  it("keeps a tenth of the slide in view each way, however it is moved", async () => {
+    const p = pasteboard();
+    const at = () => p.views().at(-1)!;
+    // A 1920x1080 slide, resting at 320,180 of a 2560x1440 window.
+    p.drag(p.$("h1"), 9000, 9000, 1);
+    expect(at()).toMatchObject({ x: 2560 - 192 - 320, y: 1440 - 108 - 180 });
+    p.drag(p.$("h1"), -20000, -20000, 1);
+    expect(at()).toMatchObject({ x: 192 - 1920 - 320, y: 108 - 1080 - 180 });
+    // A swipe past the limit does not have to be swiped back.
+    for (let i = 0; i < 20; i++) p.wheel({ deltaX: -1000, deltaY: 1 }, 1000 + i);
+    p.wheel({ deltaX: 10, deltaY: 1 }, 1020);
+    await p.frame();
+    expect(at().x).toBe(2048 - 10);
+    // Zoomed in, it is a tenth of the window.
+    p.fromParent({ type: "slop:camera", x: 99999, y: 0, k: 8 });
+    expect(at().x).toBe(2560 - 256 - 320);
+    p.fromParent({ type: "slop:camera", home: true });
+    expect(at()).toMatchObject({ x: 0, y: 0, k: 1 });
+  });
+
+  it("brings the slide back into reach when the window shrinks, but not when it has no size", () => {
+    const p = pasteboard();
+    const resize = (w: number, h: number) => {
+      Object.defineProperty(p.window, "innerWidth", { value: w, configurable: true });
+      Object.defineProperty(p.window, "innerHeight", { value: h, configurable: true });
+      p.window.dispatchEvent(new p.window.Event("resize"));
+    };
+    p.fromParent({ type: "slop:camera", x: 2000, y: 0, k: 1 });
+    resize(0, 0);
+    expect(p.views().at(-1)!.x).toBe(2000);
+    resize(1920, 1080);
+    expect(p.views().at(-1)!.x).toBe(1920 - 192);
+  });
+
+  it("keeps the slide among the ones beside it, as the window reaches past what shows", () => {
+    const p = pasteboard();
+    p.fromParent({ type: "slop:neighbors", cells: [{ slide: "outro", x: 2300, y: 180, locked: false }] });
+    p.fromParent({ type: "slop:camera", x: -9999, y: 0, k: 1 });
+    // The slides lie between 320 and 4220, across.
+    expect(p.views().at(-1)!.x).toBe(192 - 1920);
+    p.fromParent({ type: "slop:camera", x: 9999, y: 0, k: 1 });
+    expect(p.views().at(-1)!.x).toBe(4220 - 192 - 320);
+    p.fromParent({ type: "slop:neighbors", cells: [] });
+    expect(p.views().at(-1)!.x).toBe(2048);
+  });
+
+  it("zooms live for the zoom slider, laying the slide out once it rests", async () => {
+    const p = pasteboard();
+    const deck = p.$(".deck");
+    p.fromParent({ type: "slop:camera", zoomTo: 1.5, live: true });
+    p.fromParent({ type: "slop:camera", zoomTo: 2, live: true });
+    await p.frame();
+    expect(p.views()).toHaveLength(1);
+    expect([p.views()[0]!.k, deck.style.zoom, scaled(deck)]).toEqual([2, "1", 2]);
+    await rest();
+    expect([deck.style.zoom, deck.style.willChange]).toEqual(["2", ""]);
+  });
+
   it("zooms in, out and back with Ctrl or ⌘ and + - 0, keeping the keys from the app and the webview", () => {
     const p = pasteboard();
     const mod = (key: string, init: KeyboardEventInit = { ctrlKey: true }) => {

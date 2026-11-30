@@ -532,6 +532,29 @@ describe("Presenter", () => {
       expect(told()).toEqual([false, true, false]);
     });
 
+    it("loads the page as playing when the deck changes under a playing show, without reloading it to say so", async () => {
+      render(<Presenter />);
+      const src = frame().getAttribute("src")!;
+      expect(src).toContain("&show");
+      expect(src).not.toContain("playing");
+      fromFrame({ type: "slop:slide", id: "intro", index: 0 });
+      fireEvent.click(screen.getByLabelText("Play"));
+      // Playing or not is told by message: a new address would load the page again.
+      expect(frame().getAttribute("src")).toBe(src);
+      // The deck changed: the page that loads next plays from its first frame, and is told again.
+      act(() => useApp.setState({ deck: { ...useApp.getState().deck!, shellHash: "changed" } }));
+      expect(frame().getAttribute("src")).toContain("v=changed&show&playing");
+      const post = vi.spyOn(frame().contentWindow!, "postMessage");
+      fireEvent.load(frame());
+      expect(post).toHaveBeenCalledWith({ type: "slop:playing", playing: true }, "*");
+      // Paused, it keeps its address; the next page to load does not play.
+      const playingSrc = frame().getAttribute("src");
+      fireEvent.click(screen.getByLabelText("Pause"));
+      expect(frame().getAttribute("src")).toBe(playingSrc);
+      act(() => useApp.setState({ deck: { ...useApp.getState().deck!, shellHash: "again" } }));
+      expect(frame().getAttribute("src")).toContain("v=again&show#");
+    });
+
     it("shows each slide for the set time, then moves on, stopping after the last", async () => {
       render(<Presenter />);
       const post = vi.spyOn(frame().contentWindow!, "postMessage");

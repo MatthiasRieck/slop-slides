@@ -635,39 +635,51 @@ describe("player: in the presenter", () => {
       endTime: number,
       startTime: number | null = 1000,
       name: string | null = "rise",
-    ) => ({
-      animationName: name,
-      effect: { target, getComputedTiming: () => ({ delay, endTime }) },
-      currentTime: 0 as number | null,
-      startTime,
-      playState: "running",
-      play() {
-        this.playState = "running";
-      },
-      pause() {
-        this.playState = "paused";
-      },
-      finish() {
-        this.currentTime = endTime;
-        this.playState = "finished";
-      },
-    });
+    ) => {
+      let over = () => {};
+      return {
+        animationName: name,
+        effect: { target, getComputedTiming: () => ({ delay, endTime }) },
+        currentTime: 0 as number | null,
+        startTime,
+        playState: "running",
+        finished: new Promise<void>((resolve) => {
+          over = resolve;
+        }),
+        play() {
+          this.playState = "running";
+        },
+        pause() {
+          this.playState = "paused";
+        },
+        finish() {
+          this.currentTime = endTime;
+          this.playState = "finished";
+          over();
+        },
+      };
+    };
     type Fake = ReturnType<typeof fake>;
     const shown = (at: string, parent: PlayerOptions["parent"], animations: (doc: Document) => Fake[]) => {
       let all: Fake[] = [];
+      const timeline = { currentTime: 1000 };
       const p = player({
         at,
         parent,
         setup: (window) => {
-          Object.assign(window.document, { timeline: { currentTime: 1000 }, getAnimations: () => all });
+          Object.assign(window.document, { timeline, getAnimations: () => [...all] });
         },
       });
       const set = () => {
         all = animations(p.doc);
         return all;
       };
+      /** What the browser lists from now on: one over without keeping its last frame is not among them. */
+      const list = (listed: Fake[]) => {
+        all = listed;
+      };
       const tell = (data: object) => p.window.dispatchEvent(new p.window.MessageEvent("message", { data }));
-      return { p, set, tell };
+      return { p, set, list, tell, timeline };
     };
     const INF = Number.POSITIVE_INFINITY;
     // What a slide timed to its narration has: an entrance, a word, something that leaves again,
@@ -681,7 +693,7 @@ describe("player: in the presenter", () => {
         fake(intro, 480, 1180),
         fake(intro, 3200, 3600),
         fake(intro, 8000, 8400),
-        fake(intro, 5000, INF),
+        fake(intro.querySelector("button")!, 5000, INF),
         fake(intro, 0, INF, 0),
         fake(intro, 2000, 2400, 0),
         fake(end, 2000, 2400),
@@ -772,7 +784,339 @@ describe("player: in the presenter", () => {
       expect(word.currentTime).toBe(1500);
     });
 
+    it("takes a delay of a second or more for timed, as the linter does", () => {
+      const { p, set } = shown("", undefined, (doc) => {
+        const intro = doc.getElementById("intro")!;
+        return [fake(intro, 999, 1400), fake(intro, 1000, 1400)];
+      });
+      const [entrance, timed] = set();
+      p.key("ArrowRight");
+      p.key("ArrowLeft");
+      expect([entrance!.playState, timed!.playState]).toEqual(["running", "finished"]);
+    });
+
+    it("plays what it settled though the browser no longer lists it", () => {
+      const parent = { postMessage: vi.fn() };
+      const { set, list, tell } = shown("#end", parent, cast);
+      const all = set();
+      const [flash, loop] = [all[1]!, all[3]!];
+      tell({ type: "slop:go", key: "Home" });
+      expect(flash.playState).toBe("finished");
+      // Over, and not keeping its last frame: no longer one of the document's animations.
+      list(all.filter((a) => a !== flash));
+      tell({ type: "slop:playing", playing: true });
+      tell({ type: "slop:clock", slide: "intro", at: 3.3 });
+      expect(flash.currentTime).toBe(3300);
+      // Paused and played again, the same.
+      tell({ type: "slop:playing", playing: false });
+      expect(flash.currentTime).toBe(3600);
+      tell({ type: "slop:playing", playing: true });
+      tell({ type: "slop:clock", slide: "intro", at: 3.4 });
+      expect(flash.currentTime).toBe(3400);
+      expect(loop.currentTime).toBe(3400);
+
+      // Not once its slide is gone and back: those animations were cancelled, and new ones run.
+      tell({ type: "slop:playing", playing: false });
+      tell({ type: "slop:go", key: "End" });
+      flash.playState = "idle";
+      flash.currentTime = null;
+      tell({ type: "slop:go", key: "Home" });
+      tell({ type: "slop:clock", slide: "intro", at: 2 });
+      expect(flash.currentTime).toBe(null);
+      // Nor one cancelled while its slide stays (the deck's styles changed).
+      const again = fake(flash.effect.target, 3200, 3600);
+      list([again]);
+      tell({ type: "slop:go", key: "End" });
+      tell({ type: "slop:go", key: "Home" });
+      expect(again.playState).toBe("finished");
+      list([]);
+      again.playState = "idle";
+      again.currentTime = null;
+      tell({ type: "slop:clock", slide: "intro", at: 2 });
+      expect(again.currentTime).toBe(null);
+    });
+
+    it("lets an element come in before its loop joins the others", async () => {
+      // Two crates, each popping in and then bobbing for good, the second a while after the first.
+      const made = shown("", { postMessage: vi.fn() }, (doc) => {
+        const [a, b] = [doc.getElementById("intro")!, doc.querySelector("#intro button")!];
+        return [fake(a, 0, 400), fake(a, 1200, INF), fake(b, 0, 400), fake(b, 2000, INF), fake(a, 2000, INF, 0)];
+      });
+      const [popA, bobA, popB, bobB, across] = made.set();
+      // One more loop, on an element with no entrance, and an entrance already over.
+      const free = fake(made.p.doc.querySelector("#intro .nested")!, 0, INF);
+      popB!.playState = "finished";
+      made.list([popA!, bobA!, popB!, bobB!, across!, free]);
+      made.p.key("ArrowRight");
+      made.p.key("ArrowLeft");
+      // The loop on the element still coming in waits; the others are where the last one starts.
+      expect([bobA!.currentTime, bobB!.currentTime, free.currentTime]).toEqual([0, 2000, 2000]);
+      expect(across!.currentTime).toBe(0);
+      // 400 ms on the entrance is over: its loop is where the others are by then.
+      bobB!.currentTime = 2400;
+      free.currentTime = 2400;
+      popA!.finish();
+      await popA!.finished;
+      await Promise.resolve();
+      expect(bobA!.currentTime).toBe(2400);
+      // The clock takes it as the slide's, though its start moved.
+      bobA!.startTime = -1000;
+      made.p.window.dispatchEvent(
+        new made.p.window.MessageEvent("message", { data: { type: "slop:clock", slide: "intro", at: 5 } }),
+      );
+      expect(bobA!.currentTime).toBe(5000);
+    });
+
+    it("leaves a waiting loop alone once the show plays, the slide is gone or the loop is past the others", async () => {
+      const parent = { postMessage: vi.fn() };
+      const start = () => {
+        const made = shown("#end", parent, (doc) => {
+          const intro = doc.getElementById("intro")!;
+          return [fake(intro, 0, 400), fake(intro, 2000, INF)];
+        });
+        const [pop, bob] = made.set();
+        made.tell({ type: "slop:go", key: "Home" });
+        expect(bob!.currentTime).toBe(0);
+        const over = async () => {
+          pop!.finish();
+          await pop!.finished;
+          await Promise.resolve();
+        };
+        return { ...made, pop: pop!, bob: bob!, over };
+      };
+      // Playing by then: the clock has it.
+      let run = start();
+      run.tell({ type: "slop:playing", playing: true });
+      await run.over();
+      expect(run.bob.currentTime).toBe(0);
+      // On another slide by then.
+      run = start();
+      run.tell({ type: "slop:go", key: "End" });
+      await run.over();
+      expect(run.bob.currentTime).toBe(0);
+      // Cancelled by then.
+      run = start();
+      run.bob.playState = "idle";
+      await run.over();
+      expect(run.bob.currentTime).toBe(0);
+      // Already further than the others.
+      run = start();
+      run.bob.currentTime = 9000;
+      await run.over();
+      expect(run.bob.currentTime).toBe(9000);
+      // Played and stopped while it waited: it joined the others then, and is not moved twice.
+      run = start();
+      run.tell({ type: "slop:playing", playing: true });
+      run.tell({ type: "slop:playing", playing: false });
+      expect([run.pop.playState, run.bob.currentTime]).toEqual(["running", 0]);
+      run.tell({ type: "slop:playing", playing: true });
+      run.tell({ type: "slop:clock", slide: "intro", at: 0.2 });
+      run.tell({ type: "slop:playing", playing: false });
+      expect([run.pop.playState, run.bob.currentTime]).toEqual(["finished", 2000]);
+      await run.over();
+      expect(run.bob.currentTime).toBe(2000);
+    });
+
+    it("keeps a waiting loop with the others when the show played and stopped meanwhile", async () => {
+      const parent = { postMessage: vi.fn() };
+      const made = shown("#end", parent, (doc) => {
+        const [a, b] = [doc.getElementById("intro")!, doc.querySelector("#intro button")!];
+        return [fake(a, 0, 400), fake(a, 1200, INF), fake(b, 2000, INF)];
+      });
+      const [pop, bob, other] = made.set();
+      made.tell({ type: "slop:go", key: "Home" });
+      expect([bob!.currentTime, other!.currentTime]).toEqual([0, 2000]);
+      // Played: the clock ends the entrance by pausing it on its last frame, and has every loop.
+      made.tell({ type: "slop:playing", playing: true });
+      made.tell({ type: "slop:clock", slide: "intro", at: 2.6 });
+      expect([pop!.playState, bob!.currentTime, other!.currentTime]).toEqual(["paused", 2600, 2600]);
+      // Stopped: only now is the entrance over for good, and the loop stays where the clock put it.
+      made.tell({ type: "slop:playing", playing: false });
+      await pop!.finished;
+      await Promise.resolve();
+      expect([bob!.currentTime, other!.currentTime]).toEqual([2600, 2600]);
+
+      // Played without the clock ever reaching the slide, a loop still behind joins the others
+      // where they have run on to, not where they started.
+      const late = shown("#end", parent, (doc) => {
+        const [a, b] = [doc.getElementById("intro")!, doc.querySelector("#intro button")!];
+        return [fake(a, 0, 400), fake(a, 1200, INF), fake(b, 2000, INF)];
+      });
+      const [entrance, behind, ahead] = late.set();
+      late.tell({ type: "slop:go", key: "Home" });
+      late.tell({ type: "slop:playing", playing: true });
+      ahead!.currentTime = 3800;
+      late.tell({ type: "slop:playing", playing: false });
+      expect([behind!.currentTime, ahead!.currentTime]).toEqual([0, 3800]);
+      entrance!.finish();
+      await entrance!.finished;
+      await Promise.resolve();
+      expect(behind!.currentTime).toBe(3800);
+    });
+
+    it("waits for the entrance that ends last on an element, but not for one that goes on and on", async () => {
+      for (const flipped of [false, true]) {
+        let nearly: Fake;
+        let long: Fake;
+        const made = shown("", undefined, (doc) => {
+          const [a, b] = [doc.getElementById("intro")!, doc.querySelector("#intro button")!];
+          // A fade nearly over and a slide-in that takes longer, in either order.
+          nearly = fake(a, 0, 1000);
+          nearly.currentTime = 900;
+          long = fake(a, 200, 800);
+          const entrances = flipped ? [long, nearly] : [nearly, long];
+          return [...entrances, fake(a, 2000, INF), fake(b, 2000, INF)];
+        });
+        const [, , bob, other] = made.set();
+        made.p.key("ArrowRight");
+        made.p.key("ArrowLeft");
+        expect([bob!.currentTime, other!.currentTime]).toEqual([0, 2000]);
+        nearly!.finish();
+        await nearly!.finished;
+        await Promise.resolve();
+        expect(bob!.currentTime).toBe(0);
+        other!.currentTime = 2800;
+        long!.finish();
+        await long!.finished;
+        await Promise.resolve();
+        expect(bob!.currentTime).toBe(2800);
+      }
+      // A drift for half a minute is no entrance: its element's loop starts with the others.
+      const made = shown("", undefined, (doc) => {
+        const intro = doc.getElementById("intro")!;
+        return [fake(intro, 0, 30_000), fake(intro, 2000, INF), fake(intro, 0, 2001), fake(intro, 0, INF)];
+      });
+      const [, bob] = made.set();
+      made.p.key("ArrowRight");
+      made.p.key("ArrowLeft");
+      expect(bob!.currentTime).toBe(2000);
+      // Two seconds at most.
+      const edge = shown("", undefined, (doc) => {
+        const intro = doc.getElementById("intro")!;
+        return [fake(intro, 0, 2000), fake(intro, 2000, INF)];
+      });
+      const waits = edge.set()[1]!;
+      edge.p.key("ArrowRight");
+      edge.p.key("ArrowLeft");
+      expect(waits.currentTime).toBe(0);
+    });
+
+    it("plays again what the clock ran past its end, though the browser no longer lists it", () => {
+      const parent = { postMessage: vi.fn() };
+      for (const at of ["?show&playing#end", "?embed&slide=intro"]) {
+        const { set, list, tell } = shown(at, parent, cast);
+        const all = set();
+        const flash = all[1]!;
+        if (!at.includes("embed")) tell({ type: "slop:go", key: "Home" });
+        tell({ type: "slop:clock", slide: "intro", at: 6 });
+        expect([at, flash.currentTime, flash.playState]).toEqual([at, 3600, "paused"]);
+        // Over, and not keeping its last frame: gone from the document's animations.
+        list(all.filter((a) => a !== flash));
+        tell({ type: "slop:clock", slide: "intro", at: 3.3 });
+        expect([at, flash.currentTime, flash.playState]).toEqual([at, 3300, "running"]);
+      }
+    });
+
+    it("puts loops where the last of them starts whatever their order, and leaves one already past that", () => {
+      const { p, set } = shown("", undefined, (doc) => {
+        const intro = doc.getElementById("intro")!;
+        return [fake(intro, 3000, INF), fake(intro, 1000, INF), fake(intro, 0, INF)];
+      });
+      const [last, second, ahead] = set();
+      ahead!.currentTime = 7000;
+      p.key("ArrowRight");
+      p.key("ArrowLeft");
+      expect([last!.currentTime, second!.currentTime, ahead!.currentTime]).toEqual([3000, 3000, 7000]);
+    });
+
+    it("settles what the clock ended or held, and lets a held loop run again", () => {
+      const parent = { postMessage: vi.fn() };
+      const { set, tell } = shown("#end", parent, cast);
+      tell({ type: "slop:playing", playing: true });
+      const [entrance, word, exit, waiting] = set();
+      tell({ type: "slop:go", key: "Home" });
+      // The timeline's playhead holds the slide at 4 s: the word is over, the exit and the loop wait.
+      tell({ type: "slop:clock", slide: "intro", at: 4, paused: true });
+      expect([entrance!.playState, word!.playState, exit!.playState, waiting!.playState]).toEqual([
+        "paused",
+        "paused",
+        "paused",
+        "paused",
+      ]);
+      tell({ type: "slop:playing", playing: false });
+      expect([entrance!.playState, word!.playState, exit!.playState]).toEqual(["finished", "finished", "finished"]);
+      expect([waiting!.currentTime, waiting!.playState]).toEqual([5000, "running"]);
+      // No longer held: letting go of the clock starts nothing over.
+      exit!.play = vi.fn();
+      tell({ type: "slop:clock", at: null });
+      expect(exit!.play).not.toHaveBeenCalled();
+    });
+
+    it("leaves what ran before any slide showed to the deck, on the opening slide too", () => {
+      const parent = { postMessage: vi.fn() };
+      let all: Fake[] = [];
+      let early: Fake[] = [];
+      const p = player({
+        parent,
+        html: DECK.replace('class="slide" id="intro"', 'class="slide active" id="intro"'),
+        setup: (window) => {
+          const doc = window.document;
+          const intro = doc.getElementById("intro")!;
+          // Running as the deck loads: a spinner in the opening slide, not waiting for it to show.
+          early = [fake(intro, 0, INF, 1000), fake(intro, 2000, 2400, 1000)];
+          // The slide's own, once it shows: a timed loop and a timed word.
+          const own = [fake(intro, 3000, INF, 1000), fake(intro, 2000, 2400, 1000)];
+          all = [...early, ...own];
+          Object.assign(doc, {
+            timeline: { currentTime: 1000 },
+            // Before a slide shows, only what the deck runs by itself is there.
+            getAnimations: () => (doc.querySelector(".slide.active") ? all : early),
+          });
+        },
+      });
+      const tell = (data: object) => p.window.dispatchEvent(new p.window.MessageEvent("message", { data }));
+      const [spinner, banner, loop, word] = all;
+      expect(p.active()).toBe(0);
+      expect([loop!.currentTime, word!.playState]).toEqual([3000, "finished"]);
+      expect([spinner!.currentTime, banner!.playState]).toEqual([0, "running"]);
+      tell({ type: "slop:playing", playing: true });
+      tell({ type: "slop:clock", slide: "intro", at: 1 });
+      expect([loop!.currentTime, word!.currentTime]).toEqual([1000, 1000]);
+      expect([spinner!.currentTime, banner!.currentTime]).toEqual([0, 0]);
+    });
+
+    it("plays from its first frame when loaded while the show plays", () => {
+      const parent = { postMessage: vi.fn() };
+      const { p, set, tell } = shown("?show&playing#end", parent, cast);
+      const word = set()[1]!;
+      tell({ type: "slop:go", key: "Home" });
+      expect(p.active()).toBe(0);
+      expect([word.currentTime, word.playState]).toEqual([0, "running"]);
+      tell({ type: "slop:playing", playing: false });
+      expect(word.playState).toBe("finished");
+    });
+
     it("leaves the editor's previews and captures as they are", () => {
+      // As the page loads, with the slide's animations there from the moment it shows.
+      for (const at of ["?embed&slide=intro", "?print", "?static&print"]) {
+        let all: Fake[] = [];
+        player({
+          at,
+          parent: at.includes("embed") ? { postMessage: vi.fn() } : undefined,
+          setup: (window) => {
+            const doc = window.document;
+            all = cast(doc);
+            Object.assign(doc, {
+              timeline: { currentTime: 1000 },
+              getAnimations: () => (doc.querySelector(".slide.active") ? all : []),
+            });
+          },
+        });
+        for (const left of all.slice(0, 8)) expect([at, left.currentTime]).toEqual([at, 0]);
+      }
+    });
+
+    it("leaves them as they are when told the show stopped, too", () => {
       for (const at of ["?embed&slide=intro", "?print", "?static&print"]) {
         const { p, set } = shown(at, at.includes("embed") ? { postMessage: vi.fn() } : undefined, cast);
         const all = set();

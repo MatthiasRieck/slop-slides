@@ -194,6 +194,10 @@ export function Presenter() {
   useEffect(() => {
     post({ type: "slop:playing", playing });
   }, [playing]);
+  // A page loaded while the show plays (the deck changed under it) knows so from its first
+  // frame, before any message reaches it: else it would show the slide as it ends up at first.
+  const loaded = useRef<{ shell: string; playing: boolean } | null>(null);
+  if (deck && loaded.current?.shell !== deck.shellHash) loaded.current = { shell: deck.shellHash, playing };
 
   if (!deck) return null;
   const shown = deck.slides.filter((s) => !s.hidden);
@@ -214,7 +218,7 @@ export function Presenter() {
           <iframe
             ref={frameRef}
             title="Presentation"
-            src={`${fileUrl(deck.id, `v=${deck.shellHash}&show`)}${hash}`}
+            src={`${fileUrl(deck.id, `v=${deck.shellHash}&show${loaded.current?.playing ? "&playing" : ""}`)}${hash}`}
             sandbox="allow-scripts"
             onLoad={(event) => {
               event.currentTarget.focus();

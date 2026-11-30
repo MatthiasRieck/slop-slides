@@ -8,7 +8,7 @@ use crate::html::{parse_tag, MOVED_ATTR};
 
 use super::css::{
     animates_reveal, css_id_references, easing_vars, hiding_keyframes, sets_property, steep_tilts,
-    timed_exits, transform_keyframes, untimed_delays, STEEPEST_TILT,
+    timed_exits, transform_keyframes, untimed_delays, without_comments, STEEPEST_TILT,
 };
 use super::{in_markup, truncate, Issue, Linter, Severity};
 
@@ -94,7 +94,8 @@ pub(super) fn check_untimed_delays(l: &mut Linter) {
     let html = l.html;
     let easings = easing_vars(html);
     for Range { start, end } in style_blocks(l) {
-        for (at, selector) in untimed_delays(&html[start..end], &easings) {
+        let css = without_comments(&html[start..end]);
+        for (at, selector) in untimed_delays(&css, &easings) {
             l.report(
                 "untimed-animation-delay",
                 Severity::Warning,
@@ -115,17 +116,21 @@ pub(super) fn check_untimed_delays(l: &mut Linter) {
 pub(super) fn check_timed_exits(l: &mut Linter) {
     let html = l.html;
     let easings = easing_vars(html);
-    let blocks = style_blocks(l);
+    let blocks: Vec<(usize, String)> = style_blocks(l)
+        .into_iter()
+        .map(|block| (block.start, without_comments(&html[block])))
+        .collect();
     // Keyframes may be in another block than the rule that uses them.
     let mut hiding = HashSet::new();
-    for block in &blocks {
-        hiding.extend(hiding_keyframes(&html[block.clone()]));
+    for (_, css) in &blocks {
+        hiding.extend(hiding_keyframes(css));
     }
     if hiding.is_empty() {
         return;
     }
-    for Range { start, end } in blocks {
-        for (at, selector, name) in timed_exits(&html[start..end], &easings, &hiding) {
+    for (start, css) in &blocks {
+        let start = *start;
+        for (at, selector, name) in timed_exits(css, &easings, &hiding) {
             l.report(
                 "timed-exit",
                 Severity::Warning,

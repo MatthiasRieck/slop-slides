@@ -107,9 +107,19 @@
   var frame = null;
   if (!show) {
     var style = document.createElement("style");
+    // The slide and its frame rest in the middle of the window by CSS (see `home`), so they are
+    // there in the very frame the window takes a new size: the app resizes the preview many times
+    // as its own window is dragged, and the resize event that would place them comes a frame late,
+    // with the slide off the middle by half the change until then. The view's pan is added to that:
+    // the deck's in its transform, the frame's in --slop-frame-x and -y. The deck's lengths are
+    // zoomed with it, so its half is kept in unzoomed px (--slop-home-x and -y, see `applyCamera`).
     style.textContent =
       "html, body { background: transparent !important; }" +
+      "html[data-slop-player] .deck { left: max(0px, calc(50% - var(--slop-home-x, 0px))) !important;" +
+      " top: max(0px, calc(50% - var(--slop-home-y, 0px))) !important; }" +
       "[data-slop-frame] { position: fixed; z-index: 2147483645; pointer-events: none; box-sizing: border-box;" +
+      " left: calc(max(0px, 50% - " + STAGE_W / 2 + "px) + var(--slop-frame-x, 0px));" +
+      " top: calc(max(0px, 50% - " + STAGE_H / 2 + "px) + var(--slop-frame-y, 0px));" +
       " box-shadow: 0 20px 50px -24px var(--slop-scrim); outline: 1px solid var(--slop-border); }";
     document.head.appendChild(style);
     frame = document.createElement("div");
@@ -184,7 +194,8 @@
 
   /**
    * Where the slide's top-left corner sits when the view is not panned, and its scale: centered
-   * at full size, or in a show fit to the window like the player has it.
+   * at full size, or in a show fit to the window like the player has it. Out of a show the page's
+   * CSS puts the slide there by itself (see the styles above), and this says where that is.
    */
   function home() {
     var w = window.innerWidth;
@@ -196,8 +207,9 @@
   }
 
   /**
-   * Puts the frame where the slide is. Writing its box repaints its shadows, so a gesture that
-   * leaves the scale alone (a pan) moves the box as it is instead.
+   * Puts the frame where the slide is: `x` and `y` are the view's pan, away from where the slide
+   * rests. Writing its box repaints its shadows, so a gesture that leaves the scale alone (a pan)
+   * moves the box as it is instead.
    */
   function placeFrame(x, y, k) {
     if (!frame) return;
@@ -206,8 +218,8 @@
       return;
     }
     frameBox = { x: x, y: y, k: k };
-    frame.style.left = x + "px";
-    frame.style.top = y + "px";
+    frame.style.setProperty("--slop-frame-x", x + "px");
+    frame.style.setProperty("--slop-frame-y", y + "px");
     frame.style.width = STAGE_W * k + "px";
     frame.style.height = STAGE_H * k + "px";
     frame.style.transform = "";
@@ -234,9 +246,16 @@
     if (z !== laidOut) {
       laidOut = z;
       deck.style.zoom = String(z);
+      if (!show) {
+        deck.style.setProperty("--slop-home-x", STAGE_W / 2 / z + "px");
+        deck.style.setProperty("--slop-home-y", STAGE_H / 2 / z + "px");
+      }
     }
-    deck.style.transform = "translate(" + x / z + "px," + y / z + "px)" + (k === z ? "" : " scale(" + k / z + ")");
-    placeFrame(x, y, k);
+    // Out of a show the slide rests where the page's CSS has it, and only the pan is written here.
+    var tx = show ? x : cam.x;
+    var ty = show ? y : cam.y;
+    deck.style.transform = "translate(" + tx / z + "px," + ty / z + "px)" + (k === z ? "" : " scale(" + k / z + ")");
+    placeFrame(cam.x, cam.y, k);
     placed = { x: x, y: y, k: k };
     listeners.forEach(function (fn) {
       fn();
@@ -355,11 +374,17 @@
     root.style.cursor = on ? "grab" : "";
   }
   applyCamera();
-  // Registered after the player's, which fits the slide to the window on resize.
-  window.addEventListener("resize", function () {
+  /** Takes the window's new size: the view stays in reach, and what is placed by script follows. */
+  function resized() {
     cam = bounded(cam.x, cam.y, cam.k);
     applyCamera();
-  });
+  }
+  // Registered after the player's, which fits the slide to the window on resize.
+  window.addEventListener("resize", resized);
+  // The event comes a frame after the window has its new size; an observer of the page is told
+  // in the same frame, before it is painted. So what follows the slide (the editor's handles, a
+  // show's fitted slide) does not trail it as the app's window is resized.
+  if (window.ResizeObserver) new ResizeObserver(resized).observe(root);
 
   // Each slide of a show starts fit to the window.
   if (show) {

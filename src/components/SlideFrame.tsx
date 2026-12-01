@@ -38,6 +38,14 @@ interface SlideFrameProps {
   url?: string;
   /** The slide's canvas in CSS pixels (see `pixelsOf`); 1920×1080 when not given. */
   size?: Pixels;
+  /**
+   * How wide (CSS px) the preview's container is laid out, for one that is not a thumbnail and
+   * whose container is sized by who renders it. The preview is then scaled to it in the render
+   * that sizes the container, and measures nothing: measured, the scale comes a step after the
+   * container's size (and the `arena`), and for a frame the slide is the wrong size and off the
+   * middle (it shakes as a window is resized). 0 while there is none: the preview stays as it is.
+   */
+  width?: number;
 }
 
 /**
@@ -47,6 +55,7 @@ interface SlideFrameProps {
  *
  * A thumbnail's scale is a custom property on its container ({@link SLIDE_SCALE}), set as the
  * container is measured: resizing a list of them is the browser's work alone, with no rendering here.
+ * Any other preview is scaled by a render: to the `width` it is given, or else to the one measured.
  */
 export function SlideFrame({
   deckId,
@@ -61,6 +70,7 @@ export function SlideFrame({
   onFrameReady,
   url,
   size: canvas = pixelsOf(null),
+  width,
 }: SlideFrameProps) {
   const { width: stageW, height: stageH } = canvas;
   const src =
@@ -75,25 +85,32 @@ export function SlideFrame({
     );
 
   const containerRef = useRef<HTMLDivElement>(null);
-  // Whether the container has been measured: until then there is no scale to show anything at.
-  const [measured, setMeasured] = useState(false);
+  // Whether the container has been measured, where it is (see `measured` for what counts).
+  const [observed, setObserved] = useState(false);
   // What a preview that takes the pointer is scaled by; its size on the pasteboard follows from it.
-  const [scale, setScale] = useState(0);
+  const [measuredScale, setMeasuredScale] = useState(0);
+  // The last width given that was one: a collapsed panel has none, and its frames stay as they are.
+  const given = width !== undefined && !thumbnail;
+  const [laidWidth, setLaidWidth] = useState(0);
+  if (given && width > 0 && width !== laidWidth) setLaidWidth(width);
+  // Whether there is a width to scale to, given or measured: until then nothing can be shown.
+  const measured = given ? laidWidth > 0 : observed;
+  const scale = given ? laidWidth / stageW : measuredScale;
 
   useLayoutEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || given) return;
     const observer = new ResizeObserver(([entry]) => {
       // A collapsed panel measures 0 wide: keep the frames (and their loaded slides) as they are.
       if (!entry || entry.contentRect.width <= 0) return;
       const next = entry.contentRect.width / stageW;
       if (thumbnail) el.style.setProperty(SLIDE_SCALE, String(next));
-      else setScale(next);
-      setMeasured(true);
+      else setMeasuredScale(next);
+      setObserved(true);
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [stageW, thumbnail]);
+  }, [stageW, thumbnail, given]);
 
   const place = useInView(containerRef, !!lazy);
   // The version a lazy preview got its turn to load; none before that, and once it is let go.

@@ -161,6 +161,7 @@ export function StageArea(props: {
                   active={active || left}
                   leaving={left}
                   arena={arena}
+                  width={width}
                   canvas={areaRef}
                   onFrameReady={(frame) => {
                     // A slide being left is not the stage's preview, though a load of it may only end now.

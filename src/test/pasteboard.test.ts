@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import PASTEBOARD from "../../src-tauri/assets/pasteboard.js?raw";
 import RUNTIME from "../../src-tauri/assets/runtime.js?raw";
 import { openDeck } from "./deckDom";
-import { placement } from "./placement";
+import { framePan, homeHalf, placement, restingPlace } from "./placement";
 
 const DECK = (bodyStyle = "") => `<!DOCTYPE html><html><head><style>${bodyStyle}</style></head><body>
 <main class="deck">
@@ -39,7 +39,20 @@ function pasteboard({
 } = {}) {
   const posted: unknown[] = [];
   const parent = { postMessage: (data: unknown) => posted.push(data) };
+  // What the page observes the size of, and what it is to be told when that changes.
+  const observed: { target: Element; report: () => void }[] = [];
   const window = openDeck(DECK(bodyStyle), {
+    setup(window) {
+      Object.assign(window, {
+        ResizeObserver: class {
+          constructor(private report: () => void) {}
+          observe(target: Element) {
+            observed.push({ target, report: this.report });
+          }
+          disconnect() {}
+        },
+      });
+    },
     url: show
       ? "https://example.test/deck.html?v=1&show#intro"
       : "https://example.test/deck.html?embed&slide=intro&pan",
@@ -59,6 +72,17 @@ function pasteboard({
     window,
     doc,
     $,
+    observed,
+    /**
+     * Gives the window a new size as the app's does while it is resized: the page is laid out at
+     * it and its observers are told in the same frame. The resize event comes a frame later (`event`).
+     */
+    resize(w: number, h: number, event = false) {
+      Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+      for (const each of observed) each.report();
+      if (event) window.dispatchEvent(new window.Event("resize"));
+    },
     /** Where the deck lands on screen, as one translate-then-scale (zoomed in, scaled down). */
     transform: () => placement($(".deck")),
     views: () => posted.filter((m) => (m as View).type === "slop:view") as View[],
@@ -302,9 +326,24 @@ describe("pasteboard", () => {
     const p = pasteboard();
     expect(p.transform()).toBe("translate(320px,180px) scale(1)");
     const frame = p.$("[data-slop-frame]");
-    expect(frame.style.cssText).toContain("left: 320px");
+    expect(framePan(frame)).toEqual(["0px", "0px"]);
     expect(frame.style.cssText).toContain("width: 1920px");
     const css = [...p.doc.querySelectorAll("style")].map((s) => s.textContent).join("");
+    // Where the slide and its frame rest is the page's CSS: the middle of the window, whatever
+    // size it has just taken, with no script to run first. Only the pan is written.
+    expect(p.$(".deck").style.transform).toBe("translate(0px,0px)");
+    expect([frame.style.left, frame.style.top]).toEqual(["", ""]);
+    expect(css).toContain(
+      "html[data-slop-player] .deck { left: max(0px, calc(50% - var(--slop-home-x, 0px))) !important;" +
+        " top: max(0px, calc(50% - var(--slop-home-y, 0px))) !important; }",
+    );
+    expect(css).toMatch(
+      /\[data-slop-frame\] \{[^}]*left: calc\(max\(0px, 50% - 960px\) \+ var\(--slop-frame-x, 0px\)\);/,
+    );
+    expect(css).toMatch(
+      /\[data-slop-frame\] \{[^}]*top: calc\(max\(0px, 50% - 540px\) \+ var\(--slop-frame-y, 0px\)\);/,
+    );
+    expect(homeHalf(p.$(".deck"))).toEqual(["960px", "540px"]);
     expect(css).toMatch(/html, body \{ background: transparent !important/);
     expect(css).toMatch(/\[data-slop-frame\] \{[^}]*box-shadow:[^}]*outline: 1px solid var\(--slop-border/);
     // Only the editor lets the slide show what runs past its edge.
@@ -320,11 +359,13 @@ describe("pasteboard", () => {
     p.fromParent({ type: "slop:camera", x: 30, y: -60, k: 4 });
     expect(deck.style.zoom).toBe("4");
     expect(deck.style.transform).not.toContain("scale");
-    // The pan is zoomed along with the deck, so it is given in unzoomed px: (320 + 30) / 4.
-    expect(deck.style.transform).toBe("translate(87.5px,30px)");
+    // The pan is zoomed along with the deck, so it is given in unzoomed px: 30 / 4. So is the
+    // half of the slide that the page's CSS centers it by.
+    expect(deck.style.transform).toBe("translate(7.5px,-15px)");
+    expect(homeHalf(deck)).toEqual(["240px", "135px"]);
     expect(p.transform()).toBe("translate(350px,120px) scale(4)");
     // The frame is not zoomed; it sits where the zoomed slide does.
-    expect(p.$("[data-slop-frame]").style.cssText).toContain("left: 350px");
+    expect(framePan(p.$("[data-slop-frame]"))).toEqual(["30px", "-60px"]);
     expect(p.$("[data-slop-frame]").style.cssText).toContain("width: 7680px");
   });
 
@@ -346,13 +387,15 @@ describe("pasteboard", () => {
     const deck = p.$(".deck");
     p.fromParent({ type: "slop:camera", x: 30, y: -60, k: 0.25 });
     expect(deck.style.zoom).toBe("1");
-    expect(deck.style.transform).toBe("translate(350px,120px) scale(0.25)");
+    expect(deck.style.transform).toBe("translate(30px,-60px) scale(0.25)");
+    expect(homeHalf(deck)).toEqual(["960px", "540px"]);
     expect(p.transform()).toBe("translate(350px,120px) scale(0.25)");
     expect(p.$("[data-slop-frame]").style.cssText).toContain("width: 480px");
     // Back past full size, it zooms again and drops the scale.
     p.fromParent({ type: "slop:camera", x: 0, y: 0, k: 2 });
     expect(deck.style.zoom).toBe("2");
-    expect(deck.style.transform).toBe("translate(160px,90px)");
+    expect(deck.style.transform).toBe("translate(0px,0px)");
+    expect(p.transform()).toBe("translate(320px,180px) scale(2)");
   });
 
   it("shrinks with a scale in a show fit to a window smaller than the slide", () => {
@@ -597,7 +640,8 @@ describe("pasteboard", () => {
     const z = Number(deck.style.zoom);
     const [, x, y, scaled] = /^translate\((.+)px,(.+)px\)(?: scale\((.+)\))?$/.exec(deck.style.transform)!;
     const k = z * Number(scaled ?? 1);
-    return { left: Number(x) * z, top: Number(y) * z, width: w! * k, height: h! * k };
+    const home = restingPlace(deck);
+    return { left: home.x + Number(x) * z, top: home.y + Number(y) * z, width: w! * k, height: h! * k };
   }
   const board = (p: ReturnType<typeof pasteboard>) =>
     p.window.slopPasteboard as unknown as {
@@ -665,7 +709,7 @@ describe("pasteboard", () => {
     const p = pasteboard();
     const deck = p.$(".deck");
     p.fromParent({ type: "slop:camera", x: 0, y: 0, k: 2 });
-    expect([deck.style.zoom, deck.style.transform, deck.style.willChange]).toEqual(["2", "translate(160px,90px)", ""]);
+    expect([deck.style.zoom, deck.style.transform, deck.style.willChange]).toEqual(["2", "translate(0px,0px)", ""]);
     p.wheel({ ctrlKey: true, deltaY: -60, clientX: 700, clientY: 400 }, 1000);
     await p.frame();
     p.wheel({ ctrlKey: true, deltaY: -60, clientX: 700, clientY: 400 }, 1016);
@@ -718,9 +762,9 @@ describe("pasteboard", () => {
   it("a pan moves the slide's frame with a transform and leaves its box alone", async () => {
     const p = pasteboard();
     const frame = p.$("[data-slop-frame]");
-    const box = () => [frame.style.left, frame.style.top, frame.style.width, frame.style.height];
+    const box = () => [...framePan(frame), frame.style.width, frame.style.height];
     const resting = box();
-    expect(resting).toEqual(["320px", "180px", "1920px", "1080px"]);
+    expect(resting).toEqual(["0px", "0px", "1920px", "1080px"]);
     p.pointer("pointerdown", p.$("h1"), 100, 100, 1);
     p.pointer("pointermove", p.$("h1"), 150, 70, 1);
     await p.frame();
@@ -729,7 +773,7 @@ describe("pasteboard", () => {
     p.pointer("pointermove", p.$("h1"), 160, 70, 1);
     p.pointer("pointerup", p.$("h1"), 160, 70, 1);
     // At rest its box is where the slide is, written once for the whole drag.
-    const dragged = ["380px", "150px", "1920px", "1080px"];
+    const dragged = ["60px", "-30px", "1920px", "1080px"];
     expect(box()).toEqual(dragged);
     expect([frame.style.transform, frame.style.willChange]).toEqual(["", ""]);
     expect(p.transform()).toBe("translate(380px,150px) scale(1)");
@@ -742,7 +786,7 @@ describe("pasteboard", () => {
     p.wheel({ ctrlKey: true, deltaY: -60, clientX: 370, clientY: 130 }, 5000);
     await p.frame();
     expect(box().map(Number.parseFloat)).toEqual(
-      [370, 130, 1920, 1080].map((v, i) => (i < 2 ? v : v * p.views().at(-1)!.k)),
+      [50, -50, 1920, 1080].map((v, i) => (i < 2 ? v : v * p.views().at(-1)!.k)),
     );
     expect(p.views().at(-1)!.k).toBeCloseTo(Math.exp(0.3), 10);
     expect(frame.style.transform).toBe("");
@@ -853,6 +897,70 @@ describe("pasteboard", () => {
     expect(p.views().at(-1)!.x).toBe(2000);
     resize(1920, 1080);
     expect(p.views().at(-1)!.x).toBe(1920 - 192);
+  });
+
+  // The app resizes the preview with every frame its own window is dragged. The resize event
+  // comes a frame after the page is laid out at the new size, so a slide placed by it trails the
+  // window by a frame, off the middle by half the change: it shakes.
+  describe("as the window is resized", () => {
+    it("leaves the slide and its frame to the page's CSS, which needs no script to center them", () => {
+      const p = pasteboard();
+      const deck = p.$(".deck");
+      const frame = p.$("[data-slop-frame]");
+      p.fromParent({ type: "slop:camera", x: 30, y: -60, k: 1 });
+      const written = () => [deck.style.transform, ...homeHalf(deck), ...framePan(frame), frame.style.width];
+      const before = written();
+      expect(before).toEqual(["translate(30px,-60px)", "960px", "540px", "30px", "-60px", "1920px"]);
+      // Nothing written depends on the window's size: at any size the styles put the slide in
+      // its middle, plus the pan.
+      p.resize(3000, 1700, true);
+      expect(written()).toEqual(before);
+      expect(p.transform()).toBe("translate(570px,250px) scale(1)");
+      expect(p.views().at(-1)).toMatchObject({ x: 30, y: -60, k: 1 });
+    });
+
+    it("tells what follows the slide in the frame the window changes, before the resize event", () => {
+      const p = pasteboard();
+      expect(p.observed.map((each) => each.target)).toEqual([p.doc.documentElement]);
+      const origin = () => (p.window.slopPasteboard as unknown as { origin: () => { x: number } }).origin();
+      let told = 0;
+      (p.window.slopPasteboard as unknown as { onChange: (fn: () => void) => void }).onChange(() => told++);
+      expect(origin()).toEqual({ x: 320, y: 180 });
+      p.resize(3000, 1700);
+      expect(told).toBe(1);
+      expect(origin()).toEqual({ x: 540, y: 310 });
+    });
+
+    it("keeps the slide in reach in that frame too", () => {
+      const p = pasteboard();
+      p.fromParent({ type: "slop:camera", x: 2000, y: 0, k: 1 });
+      p.resize(1920, 1080);
+      expect(p.views().at(-1)!.x).toBe(1920 - 192);
+    });
+
+    it("fits a show's slide to the window in that frame", () => {
+      const p = pasteboard({ show: true });
+      expect(p.transform()).toBe(`translate(0px,0px) scale(${4 / 3})`);
+      p.resize(1920, 1440);
+      expect(p.transform()).toBe("translate(0px,180px) scale(1)");
+      // The event's turn, a frame later: the player's own fit runs first, and changes nothing.
+      p.window.dispatchEvent(new p.window.Event("resize"));
+      expect(p.transform()).toBe("translate(0px,180px) scale(1)");
+    });
+
+    it("works where nothing can be observed, by the resize event alone", () => {
+      const window = openDeck(DECK(), {
+        url: "https://example.test/deck.html?v=1&show#intro",
+        size: [2560, 1440],
+        parent: { postMessage: () => {} },
+        visual: true,
+        scripts: [RUNTIME, PASTEBOARD],
+      });
+      const deck = window.document.querySelector<HTMLElement>(".deck")!;
+      Object.defineProperty(window, "innerWidth", { value: 1920, configurable: true });
+      window.dispatchEvent(new window.Event("resize"));
+      expect(placement(deck)).toBe("translate(0px,180px) scale(1)");
+    });
   });
 
   it("keeps the slide among the ones beside it, as the window reaches past what shows", () => {

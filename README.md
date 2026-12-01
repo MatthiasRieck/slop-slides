@@ -375,7 +375,8 @@ src-tauri/src/
   protocol.rs           `slop://` scheme serving deck files to the slide iframes;
                         adds the slide editor (assets/editor/) for edit mode
   video.rs              MP4 export: plays the deck frame by frame in a hidden window
-                        (assets/video.js) and encodes it as AV1 with rav1e
+                        (assets/video.js, with the deck's scripts on the video's clock:
+                        assets/video-clock.js) and encodes it as AV1 with rav1e
   mp4.rs                the MP4 file video.rs writes: one AV1 track, held frames stored
                         once, and an Opus track for narration
   narration/            spoken narration: each deck's audio (`narration/` next to it) and

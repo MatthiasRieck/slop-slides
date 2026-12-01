@@ -179,6 +179,7 @@ async fn read_elements(
             label: "pptx-export",
             title: "PowerPoint export",
             script: PPTX_JS,
+            before: None,
             signal: SIGNAL_PATH,
             purpose: "export",
             out_of_sight: true,

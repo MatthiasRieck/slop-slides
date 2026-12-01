@@ -300,7 +300,10 @@ shorter tour with screenshots and clips; "How it works" below refers to
   60 fps; in draft, standard or high quality, a sharper picture taking longer to encode) with each exported slide on screen for a set
   number of seconds. Entrance animations, slide fades and hero morphs play as they do when presenting,
   or each slide can be a still of its final frame. The deck plays in a hidden window whose
-  animations follow the video's clock, so every frame is exact however long capturing it takes.
+  animations follow the video's clock, so every frame is exact however long capturing it takes. A slide's own
+  scripts follow it too: `requestAnimationFrame` runs once for each frame of the video and
+  `performance.now()` tells the video's time, so a canvas or 3D scene drawn by a script plays as
+  smoothly as in the preview.
   With **Speak narration**, each slide's narration is said over it (an Opus audio track) after
   a short pause, and the slide stays until the narration and a pause after it end; the set
   seconds become the least a slide is shown. Slides timed on the narration timeline keep to

@@ -77,6 +77,7 @@ pub async fn export(
             label: "pdf-export",
             title: "PDF export",
             script: PDF_JS,
+            before: None,
             signal: SIGNAL_PATH,
             purpose: "printing",
             // Only hidden, on Linux too, as printing has always had it.

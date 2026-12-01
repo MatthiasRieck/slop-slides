@@ -8,6 +8,15 @@
    it takes. `busy=0` tells the app that nothing shown will move any more, so the rest of the
    slide's time can repeat the last frame.
 
+   The deck's own scripts follow that clock too. A hidden window paints no frames, so
+   `requestAnimationFrame` never fires there; the clock script (video-clock.js, in the page
+   before any of its scripts) holds the callbacks, and each frame of the video runs them once,
+   with `performance.now()` at the video's time. A canvas or a 3D scene a script draws frame by
+   frame is so drawn for every frame, at its exact moment. Nothing tells when a script that
+   keeps asking for frames will stop moving what it draws, so it keeps a slide busy for as long
+   as that slide shows a canvas, or the script has just changed something on it; a slide it
+   leaves alone can still settle.
+
    A hidden page skips view transitions, which the player morphs heroes with, so there it
    would only fade. The helper morphs them itself (`morph`), as the player's view transition
    does: each matched hero moves from the other's place, size and pose to its own, while the
@@ -30,6 +39,18 @@
   /** Animations played to their end. */
   var done = new WeakSet();
   var root = document.documentElement;
+  /** The clock the deck's scripts run on (video-clock.js); none in a page loaded without it. */
+  var scripts = window.__slopVideoClock || null;
+  /** The video time the scripts' frames last changed something shown, other than a canvas. */
+  var changed = -Infinity;
+  /** A script that changed the page this long ago, in video milliseconds, may still be at it. */
+  var QUIET_MS = 1000;
+  /** Sees what the scripts' frames change in the page. */
+  var watcher = null;
+  if (scripts && typeof MutationObserver === "function") {
+    watcher = new MutationObserver(function () {});
+    watcher.observe(document, { attributes: true, childList: true, characterData: true, subtree: true });
+  }
 
   // The player's morph timing (runtime.css): heroes move for 550 ms while the slides
   // cross-fade in 220 ms.
@@ -220,6 +241,42 @@
     return busy;
   }
 
+  /** Whether `node` is in what the frame shows (not on a slide hidden behind). */
+  function shown(node) {
+    var el = node && node.nodeType === 1 ? node : node && node.parentElement;
+    if (!el || !el.isConnected) return false;
+    var slide = el.closest(".deck > .slide");
+    return !slide || getComputedStyle(slide).visibility !== "hidden";
+  }
+
+  /** Whether the frame shows a canvas, which a script may draw on without a trace. */
+  function canvasShown() {
+    return Array.prototype.some.call(document.querySelectorAll("canvas"), shown);
+  }
+
+  /** Shows the clock's moment: moves the animations to it and runs the scripts' frame, which
+   *  reads them. Answers whether anything shown is still moving. */
+  function show() {
+    var busy = sync();
+    if (!scripts) return busy;
+    // Only what the scripts' frame changes counts, not what led up to it.
+    if (watcher) watcher.takeRecords();
+    var waiting = scripts.run(clock);
+    var records = watcher ? watcher.takeRecords() : [];
+    if (
+      records.some(function (record) {
+        return shown(record.target);
+      })
+    ) {
+      changed = clock;
+    }
+    // A still is captured once, whatever its scripts go on to draw.
+    var drawing =
+      waiting && !root.hasAttribute("data-slop-static") && (clock - changed < QUIET_MS || canvasShown());
+    // What the scripts started (an animation, a class with a transition) joins the clock now.
+    return sync() || drawing;
+  }
+
   /** Where the first slide is, in CSS pixels, as `rect=x,y,w,h&view=w,h`. */
   function geometry() {
     var r = slides()[0].getBoundingClientRect();
@@ -248,6 +305,7 @@
           var count = slides().length;
           // What played while loading starts over: the video begins with the first entrance.
           clock = 0;
+          if (scripts) scripts.start();
           sync();
           signal("ready&slides=" + count + (count ? "&" + geometry() : ""));
         }, 150);
@@ -257,6 +315,9 @@
     /** Moves on to the next slide at video time `at`, as the presenter's → key does. */
     next: function (at) {
       clock = at;
+      // The slide shows at this moment for the deck's scripts too; its first frame follows.
+      if (scripts) scripts.set(at);
+      changed = -Infinity;
       sync();
       var all = slides();
       var from = all.filter(function (el) {
@@ -270,7 +331,7 @@
     /** Shows the moment `at` of the video. */
     frame: function (at) {
       clock = at;
-      signal("frame&busy=" + (sync() ? 1 : 0));
+      signal("frame&busy=" + (show() ? 1 : 0));
     },
   };
 

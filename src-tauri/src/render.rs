@@ -248,6 +248,7 @@ fn page() -> Page {
         label: "slide-render",
         title: "Slide render",
         script: RENDER_JS,
+        before: None,
         signal: SIGNAL_PATH,
         purpose: "rendering",
         out_of_sight: true,

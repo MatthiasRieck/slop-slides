@@ -13,6 +13,8 @@
 //!   which must have none of them;
 //! - exports of a deck that changes once they have started, which must be of the deck as it
 //!   was;
+//! - the video of a deck with a canvas a script draws frame by frame, which must have every
+//!   frame of that slide drawn, and hold the slide the script leaves alone;
 //! - exports as runs of a window, as the app starts them: cancelled by their run, abandoned by
 //!   their window, and the next one starting at once.
 //!
@@ -312,6 +314,7 @@ async fn export_all(app: &AppHandle, args: &Args) -> Result<()> {
     export_cancelled(app, &file, &out, &loaded).await?;
     export_broken(app, &file, &out, canvas).await?;
     export_odd(app, &out).await?;
+    export_scripted(app, &out).await?;
     export_private(app, &file, &out, canvas).await?;
     export_changing(app, &file, &out, canvas).await?;
     export_runs(app, &file, &out).await
@@ -889,6 +892,70 @@ async fn export_odd(app: &AppHandle, out: &Path) -> Result<()> {
     })
     .await?;
     Ok(())
+}
+
+/// A deck whose first slide is a canvas that a script draws anew on every frame the browser
+/// gives it, from the frame's time, as a three.js scene is drawn; the second slide has no
+/// script's doing on it. A hidden window gives a page no frames: the video does (see
+/// `assets/video-clock.js`).
+pub const SCRIPTED_DECK: &str = "<!DOCTYPE html><html><head><title>Scripted</title></head><body><main class=\"deck\">\n  <section class=\"slide\" id=\"drawn\"><canvas id=\"scene\" width=\"1920\" height=\"1080\" style=\"position:absolute;left:0;top:0;width:100%;height:100%\"></canvas></section>\n  <section class=\"slide\" id=\"still\" style=\"background:#f4f1ea;color:#1c1b19\"><h1 style=\"font-size:160px;margin:120px\">A slide the script leaves alone</h1></section>\n</main>\n<script>(function () {\n  var c = document.getElementById(\"scene\").getContext(\"2d\");\n  (function draw(t) {\n    t = t || 0;\n    for (var i = 0; i < 16; i++) {\n      c.fillStyle = \"hsl(\" + ((i * 40 + t / 2) % 360) + \",80%,50%)\";\n      c.fillRect(i * 120, 0, 120, 1080);\n    }\n    c.fillStyle = \"#fff\";\n    c.fillRect(((t % 2000) / 2000) * 1800, 400, 120, 280);\n    requestAnimationFrame(draw);\n  })();\n})();</script>\n</body></html>";
+
+/// The video of [`SCRIPTED_DECK`]: the script's frames come from the video, one for each of
+/// its frames, so every frame of the first slide is drawn and stored, while the second slide,
+/// which the script (still running) does not touch, is held once its fade is over.
+async fn export_scripted(app: &AppHandle, out: &Path) -> Result<()> {
+    let out = out.join("scripted");
+    let folder = out.join("deck");
+    std::fs::create_dir_all(&folder)?;
+    let deck_file = folder.join("deck.html");
+    std::fs::write(&deck_file, SCRIPTED_DECK)?;
+    let deck_file = deck_file.canonicalize()?;
+    let file = deck_file.as_path();
+    let canvas = html::slide_size(SCRIPTED_DECK).pixels();
+
+    step("Video export (script-drawn canvas)", async {
+        let dest = out.join("deck.mp4");
+        let options = video::Options {
+            seconds_per_slide: VIDEO_SECONDS,
+            fps: VIDEO_FPS,
+            animate: true,
+            narration: false,
+            pause_before: 0.0,
+            pause_after: 0.0,
+            resolution: 0,
+            quality: video::Quality::Draft,
+        };
+        let snapshot = Snapshot::take(file, Pick::Whole)?;
+        video::export(app, &snapshot, &dest, options, &Job::silent()).await?;
+        let expect = VideoExpect {
+            size: video::video_size(canvas.0, canvas.1, 0),
+            fps: VIDEO_FPS,
+            slides: 2,
+            frames_per_slide: options.frames_per_slide(),
+        };
+        let bytes = std::fs::read(&dest)?;
+        check_mp4(&bytes, &expect)?;
+        check_scripted(&stored_frames(&bytes, &expect)?, expect.frames_per_slide)?;
+        Ok(dest)
+    })
+    .await?;
+    Ok(())
+}
+
+/// Whether the frames stored for the two slides of [`SCRIPTED_DECK`] are those of a script
+/// that got its frames: all of the first slide's, and fewer of the second's, which is held.
+pub fn check_scripted(stored: &[usize], frames_per_slide: u32) -> Result<()> {
+    let all = frames_per_slide as usize;
+    match stored {
+        [drawn, _] if *drawn != all => Err(Error::msg(format!(
+            "the script drew {drawn} of the {all} frames of its slide"
+        ))),
+        [_, still] if *still >= all => Err(Error::msg(format!(
+            "the slide the script leaves alone was not held ({still} frames stored)"
+        ))),
+        [_, _] => Ok(()),
+        _ => Err(Error::msg(format!("{} slides, not 2", stored.len()))),
+    }
 }
 
 /// The slides the selection exports hold, as the Export dialog names them: every slide but the
@@ -1519,6 +1586,26 @@ pub fn check_mp4(bytes: &[u8], expect: &VideoExpect) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// How many frames the video stores for each slide of `expect`, by when they start: as many
+/// as the slide is shown for if each was captured, and fewer where a frame is held (a held
+/// frame is stored once, lasting as long as it shows).
+pub fn stored_frames(bytes: &[u8], expect: &VideoExpect) -> Result<Vec<usize>> {
+    let track = read_video_track(bytes)?;
+    let fps = u64::from(expect.fps.max(1));
+    let slide_length =
+        u64::from(expect.frames_per_slide.max(1)) * u64::from(track.timescale.max(1));
+    let mut stored = vec![0usize; expect.slides];
+    let mut at = 0u64;
+    for duration in &track.durations {
+        let slide = (at * fps / slide_length) as usize;
+        if let Some(count) = stored.get_mut(slide) {
+            *count += 1;
+        }
+        at += u64::from(*duration);
+    }
+    Ok(stored)
 }
 
 /// A video track's index, from an MP4 as mp4.rs writes it.
@@ -2155,6 +2242,55 @@ mod tests {
         // Out of the deck's order, they are found in it where they are.
         let snapshot = Snapshot::take(&fixture(), Pick::Listed(&picked)).unwrap();
         assert_eq!(snapshot.ids(), ["shapes", "hidden"]);
+    }
+
+    #[test]
+    fn the_scripted_deck_draws_its_first_slide_frame_by_frame() {
+        let dir = crate::test_support::TempDir::canonical("export-smoke");
+        let file = dir.write("deck.html", SCRIPTED_DECK);
+        let loaded = deck::load(&file).unwrap();
+        let ids: Vec<&str> = loaded.slides.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["drawn", "still"]);
+        // The page the export loads still has the script and the canvas it draws on.
+        let served = Snapshot::take(&file, Pick::Whole).unwrap().served_page();
+        assert!(served.contains("<canvas id=\"scene\""));
+        assert!(served.contains("requestAnimationFrame(draw);"));
+    }
+
+    #[test]
+    fn a_video_stores_a_frame_for_each_capture_and_one_for_a_held_slide() {
+        // The first slide captured on each of its 4 frames, the second held from its second.
+        let (drawn, still) = (slide_image(320, 180, 4000), slide_image(320, 180, 9000));
+        let mut out = Cursor::new(Vec::new());
+        let mut writer =
+            video::VideoWriter::new(&mut out, (320, 180), 24, video::Quality::Standard).unwrap();
+        writer.keyframe();
+        for _ in 0..4 {
+            writer.push(&drawn).unwrap();
+        }
+        writer.keyframe();
+        writer.push(&still).unwrap();
+        writer.push(&still).unwrap();
+        writer.repeat().unwrap();
+        writer.repeat().unwrap();
+        writer.finish(None).unwrap();
+        let file = out.into_inner();
+        let stored = stored_frames(&file, &expect((320, 180), 4, 2)).unwrap();
+        assert_eq!(stored, [4, 2]);
+        assert!(check_scripted(&stored, 4).is_ok());
+        assert!(stored_frames(b"not a video", &expect((320, 180), 4, 2)).is_err());
+    }
+
+    #[test]
+    fn a_script_must_draw_every_frame_of_its_slide_and_leave_the_other_held() {
+        // The hidden window gave the script no frames: its slide is one still.
+        let frozen = check_scripted(&[1, 6], 12).unwrap_err().to_string();
+        assert_eq!(frozen, "the script drew 1 of the 12 frames of its slide");
+        // The script, still running, kept a slide busy that it does not touch.
+        let busy = check_scripted(&[12, 12], 12).unwrap_err().to_string();
+        assert!(busy.contains("was not held (12 frames stored)"), "{busy}");
+        assert!(check_scripted(&[12, 6], 12).is_ok());
+        assert!(check_scripted(&[12], 12).is_err());
     }
 
     #[test]

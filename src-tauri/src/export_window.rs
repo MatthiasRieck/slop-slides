@@ -29,6 +29,9 @@ pub(crate) struct Page {
     /// The page's helper, run once the page has loaded; it starts by reporting when it is
     /// ready.
     pub script: &'static str,
+    /// A script run in the page before any of its own, if the helper needs something in place
+    /// by then (the video's clock for the deck's scripts).
+    pub before: Option<&'static str>,
     /// Where the helper answers.
     pub signal: &'static str,
     /// What the window is for, as "cannot open the deck for …" names it.
@@ -63,6 +66,10 @@ pub(crate) fn open(
         out_of_sight(builder)
     } else {
         builder.visible(false).focused(false).skip_taskbar(true)
+    };
+    let builder = match page.before {
+        Some(before) => builder.initialization_script(before),
+        None => builder,
     };
     let (script, signal) = (page.script, page.signal);
     let window = builder

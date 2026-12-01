@@ -10,7 +10,10 @@
 //! page's helper (`assets/video.js`) takes over the clock of every animation in it, so each
 //! frame is set to its exact moment before it is captured, however long a capture takes. Once
 //! a slide has nothing left moving, the rest of its time repeats the last frame instead of
-//! capturing more. A hidden page skips view transitions, so the helper plays hero morphs
+//! capturing more. The deck's own scripts follow the same clock (`assets/video-clock.js`, in
+//! the page before any of them): a hidden page gets no frames, so each frame of the video runs
+//! their `requestAnimationFrame` callbacks once, at its moment, and a scene a script draws
+//! plays as smoothly as it does on screen. A hidden page skips view transitions, so the helper plays hero morphs
 //! itself, with animations that follow the same clock. Without animations (`?static&print`) each slide is captured once.
 //!
 //! The video is the slides' own size or a set height ([`Options::resolution`]), and the encoder
@@ -54,6 +57,9 @@ pub use encoder::VideoWriter;
 const SIGNAL_PATH: &str = "/.video-signal";
 /// The page's helper, run once it has loaded; it starts by reporting when it is ready.
 const VIDEO_JS: &str = include_str!("../../assets/video.js");
+/// The clock the deck's own scripts run on while it is recorded, in the page before any of
+/// them: the helper gives `requestAnimationFrame` a frame for each frame of the video.
+const VIDEO_CLOCK_JS: &str = include_str!("../../assets/video-clock.js");
 /// The frame rates offered; each divides [`TIMESCALE`].
 pub const FRAME_RATES: [u32; 3] = [24, 30, 60];
 /// The video track's time units per second.
@@ -311,6 +317,7 @@ pub async fn export(
             label: "video-export",
             title: "Video export",
             script: VIDEO_JS,
+            before: Some(VIDEO_CLOCK_JS),
             signal: SIGNAL_PATH,
             purpose: "recording",
             out_of_sight: true,
@@ -1058,6 +1065,16 @@ mod tests {
     fn the_helper_answers_on_the_signal_path() {
         assert!(VIDEO_JS.contains(&format!("location.origin + \"{SIGNAL_PATH}?\"")));
         assert!(VIDEO_JS.contains("window.__slopVideo.ready();"));
+    }
+
+    #[test]
+    fn the_helper_runs_the_decks_scripts_on_the_clock_the_page_starts_with() {
+        // What the clock script defines is what the helper drives, frame by frame.
+        assert!(VIDEO_CLOCK_JS.contains("window.__slopVideoClock = {"));
+        assert!(VIDEO_CLOCK_JS.contains("window.requestAnimationFrame = function"));
+        assert!(VIDEO_JS.contains("window.__slopVideoClock"));
+        assert!(VIDEO_JS.contains("scripts.start()"));
+        assert!(VIDEO_JS.contains("scripts.run(clock)"));
     }
 
     #[test]

@@ -229,6 +229,7 @@ pub fn run() {
             commands::settings::busy_providers,
             commands::settings::check_environment,
             commands::templates::list_templates,
+            commands::templates::sync_template_sources,
             commands::templates::stage_template,
             commands::templates::apply_template,
             commands::templates::add_template_slide,

@@ -6,12 +6,17 @@
 //! Built-in templates ship inside the app. The user's own live in
 //! `~/.slopslides/templates/<id>/deck.html` (with an optional `assets/` folder), one folder
 //! per template; a user template replaces a built-in one with the same id.
+//!
+//! Between the two come the template sources the settings name (see [`sources`]): folders
+//! and git repositories of templates kept somewhere else, by someone else perhaps. A source's
+//! templates are read where they are, never copied, so a deck made from one takes the
+//! template as it is then. Together they are the [`Library`].
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 
@@ -21,6 +26,8 @@ use crate::error::{Error, Result};
 use crate::html;
 use crate::review;
 use crate::size::SizeInfo;
+
+pub mod sources;
 
 const BUILTIN: &[(&str, &str)] = &[
     (
@@ -104,10 +111,13 @@ pub const STAGED_DIR: &str = "templates";
 pub struct TemplateSummary {
     pub id: String,
     pub title: String,
-    /// Ships with the app (as opposed to the user's own, under `~/.slopslides/templates`).
+    /// Ships with the app (as opposed to the user's own, under `~/.slopslides/templates`, and
+    /// those of a template source).
     pub builtin: bool,
-    /// Folder of a user template.
+    /// Folder of a template that does not ship with the app.
     pub path: Option<String>,
+    /// The template source it comes from, as the settings name it.
+    pub source: Option<String>,
     /// Ids of the template's slides: one per layout, in order.
     pub slides: Vec<String>,
     /// The template's slide size, which a new deck made from it takes.
@@ -140,8 +150,8 @@ fn builtin(id: &str) -> Option<&'static str> {
         .map(|(_, html)| *html)
 }
 
-/// Folder of the user template `id`, if there is one.
-pub fn user_dir(root: &Path, id: &str) -> Option<PathBuf> {
+/// Folder of the template `id` among those in `root` (one folder each), if there is one.
+fn dir_in(root: &Path, id: &str) -> Option<PathBuf> {
     if !is_valid_id(id) {
         return None;
     }
@@ -149,9 +159,166 @@ pub fn user_dir(root: &Path, id: &str) -> Option<PathBuf> {
     dir.join(DECK_FILE).is_file().then_some(dir)
 }
 
-/// The template's deck.html as stored (user templates win over built-in ones).
-pub fn source(root: &Path, id: &str) -> Result<String> {
-    if let Some(dir) = user_dir(root, id) {
+/// One folder templates are read from: the user's own, or a template source's.
+#[derive(Debug)]
+struct Shelf {
+    dir: PathBuf,
+    /// The template source it is, as the settings name it; None for the user's own folder.
+    source: Option<String>,
+    /// The id of the template the folder itself is, when `deck.html` is at its top.
+    single: Option<String>,
+}
+
+impl Shelf {
+    fn of_source(home: &Path, spec: &str) -> Option<Shelf> {
+        let source = sources::parse(spec).ok()?;
+        let dir = source.dir(home);
+        let name = source.name();
+        let single = (is_valid_id(&name) && dir.join(DECK_FILE).is_file()).then_some(name);
+        Some(Shelf {
+            dir,
+            source: Some(spec.to_string()),
+            single,
+        })
+    }
+
+    fn dir_of(&self, id: &str) -> Option<PathBuf> {
+        if self.single.as_deref() == Some(id) {
+            return Some(self.dir.clone());
+        }
+        dir_in(&self.dir, id)
+    }
+
+    /// The shelf's templates, by title.
+    fn templates(&self) -> Vec<TemplateSummary> {
+        let ids = fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.file_name().to_str()?.to_string()))
+            .filter(|id| self.single.as_ref() != Some(id));
+        let mut found: Vec<TemplateSummary> = self
+            .single
+            .clone()
+            .into_iter()
+            .chain(ids)
+            .filter_map(|id| {
+                let dir = self.dir_of(&id)?;
+                let source = fs::read_to_string(dir.join(DECK_FILE)).ok()?;
+                let mut summary = summary(&id, &source, Some(&dir));
+                summary.source = self.source.clone();
+                Some(summary)
+            })
+            .filter(|t| !t.slides.is_empty())
+            .collect();
+        found.sort_by_key(|t| t.title.to_lowercase());
+        found
+    }
+}
+
+/// Every place templates are read from besides the app itself: the user's own folder, then
+/// the template sources in the order the settings name them. Of two templates with one id,
+/// the earlier place's is the template, and any of them replaces a built-in one.
+#[derive(Debug)]
+pub struct Library {
+    shelves: Vec<Shelf>,
+}
+
+impl Library {
+    /// The user's own templates in `root`, and no sources.
+    pub fn user(root: &Path) -> Self {
+        Library {
+            shelves: vec![Shelf {
+                dir: root.to_path_buf(),
+                source: None,
+                single: None,
+            }],
+        }
+    }
+
+    /// The user's own templates in `root` and those of `sources`, whose repositories are
+    /// cloned in `home` (`~/.slopslides`). What is no source is left out.
+    pub fn new(root: &Path, home: &Path, sources: &[String]) -> Self {
+        let mut library = Library::user(root);
+        let sources = sources.iter().filter_map(|s| Shelf::of_source(home, s));
+        library.shelves.extend(sources);
+        library
+    }
+
+    /// The folder of template `id` and the shelf it is on, unless it is built in (or unknown).
+    fn find(&self, id: &str) -> Option<(PathBuf, &Shelf)> {
+        self.shelves
+            .iter()
+            .find_map(|shelf| Some((shelf.dir_of(id)?, shelf)))
+    }
+
+    /// The template source `id` comes from, as the settings name it.
+    pub fn source_of(&self, id: &str) -> Option<&str> {
+        self.find(id)?.1.source.as_deref()
+    }
+}
+
+/// How one template source is doing, for the settings.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceStatus {
+    /// The source as the settings name it.
+    pub source: String,
+    /// Whether it could be read (a repository: brought up to date) just now.
+    pub ok: bool,
+    /// What went wrong, when something did.
+    pub detail: String,
+    /// How many templates it has; a repository that could not be reached still has those of
+    /// its clone.
+    pub templates: usize,
+}
+
+/// Brings every one of `sources` up to date (see [`sources::sync`]; a repository asked less
+/// than `max_age` ago is not asked again) and says how each is doing.
+pub fn sync_sources(
+    home: &Path,
+    sources: &[String],
+    max_age: Option<Duration>,
+) -> Vec<SourceStatus> {
+    sources
+        .iter()
+        .map(|spec| {
+            let synced = sources::sync(home, spec, max_age);
+            let shelf = Shelf::of_source(home, spec);
+            SourceStatus {
+                source: spec.clone(),
+                ok: synced.is_ok(),
+                detail: synced.err().map(|e| e.to_string()).unwrap_or_default(),
+                templates: shelf.map_or(0, |shelf| shelf.templates().len()),
+            }
+        })
+        .collect()
+}
+
+/// Brings the source template `id` comes from up to date, so that what is made from the
+/// template next takes it as it is now. Without a source, or without reaching it, the
+/// template is used as it is here.
+pub fn refresh(
+    home: &Path,
+    root: &Path,
+    sources: &[String],
+    id: &str,
+    max_age: Option<Duration>,
+) -> Library {
+    let library = Library::new(root, home, sources);
+    let Some(spec) = library.source_of(id).map(str::to_string) else {
+        return library;
+    };
+    if let Err(e) = sources::sync(home, &spec, max_age) {
+        eprintln!("template source {spec}: {e}");
+    }
+    // Read again: the source may be one template now, or no longer.
+    Library::new(root, home, sources)
+}
+
+/// The template's deck.html as stored (the user's own and the sources' win over built-in
+/// ones).
+pub fn source(library: &Library, id: &str) -> Result<String> {
+    if let Some((dir, _)) = library.find(id) {
         return Ok(fs::read_to_string(dir.join(DECK_FILE))?);
     }
     builtin(id)
@@ -165,6 +332,7 @@ fn summary(id: &str, source: &str, path: Option<&Path>) -> TemplateSummary {
         title: html::title(source).unwrap_or_else(|| id.replace('-', " ")),
         builtin: path.is_none(),
         path: path.map(|p| p.to_string_lossy().into_owned()),
+        source: None,
         slides: html::find_slides(source)
             .into_iter()
             .filter_map(|s| s.id)
@@ -185,20 +353,18 @@ fn builtin_summaries() -> &'static [TemplateSummary] {
     &SUMMARIES
 }
 
-/// The user's templates (by title), then the built-in ones they do not replace.
-pub fn list(root: &Path) -> Vec<TemplateSummary> {
-    let mut own: Vec<TemplateSummary> = fs::read_dir(root)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let id = entry.ok()?.file_name().to_str()?.to_string();
-            let dir = user_dir(root, &id)?;
-            let source = fs::read_to_string(dir.join(DECK_FILE)).ok()?;
-            Some(summary(&id, &source, Some(&dir)))
-        })
-        .filter(|t| !t.slides.is_empty())
-        .collect();
-    own.sort_by_key(|t| t.title.to_lowercase());
+/// The user's templates (by title), each source's after them, then the built-in ones they do
+/// not replace.
+pub fn list(library: &Library) -> Vec<TemplateSummary> {
+    let mut own: Vec<TemplateSummary> = Vec::new();
+    for shelf in &library.shelves {
+        let more = shelf.templates();
+        let new: Vec<_> = more
+            .into_iter()
+            .filter(|t| !own.iter().any(|known| known.id == t.id))
+            .collect();
+        own.extend(new);
+    }
     let builtins: Vec<TemplateSummary> = builtin_summaries()
         .iter()
         .filter(|builtin| !own.iter().any(|t| t.id == builtin.id))
@@ -210,11 +376,11 @@ pub fn list(root: &Path) -> Vec<TemplateSummary> {
 
 /// Copies the template into the deck's session for the agent to read; returns its absolute
 /// path.
-pub fn stage(session: &Path, root: &Path, id: &str) -> Result<String> {
+pub fn stage(session: &Path, library: &Library, id: &str) -> Result<String> {
     if !is_valid_id(id) {
         return Err(Error::msg(format!("invalid template id: {id}")));
     }
-    let source = html::without_runtime(&source(root, id)?);
+    let source = html::without_runtime(&source(library, id)?);
     let dir = session.join(STAGED_DIR);
     fs::create_dir_all(&dir)?;
     let name = format!("{id}.html");
@@ -336,10 +502,14 @@ fn user_preview(file: &Path) -> Option<Page> {
 }
 
 /// A template file for the editor's previews: deck.html with the player runtime, or one of a
-/// user template's assets (which may not exist).
-pub fn preview(root: &Path, id: &str, rel: &str) -> Option<Preview> {
-    let own = user_dir(root, id);
+/// user template's assets (which may not exist). No hidden file is an asset: a source that is
+/// one template has its repository's own files next to the deck.
+pub fn preview(library: &Library, id: &str, rel: &str) -> Option<Preview> {
+    let own = library.find(id).map(|(dir, _)| dir);
     if rel != DECK_FILE {
+        if rel.split(['/', '\\']).any(|part| part.starts_with('.')) {
+            return None;
+        }
         return Some(Preview::Asset(deck::resolve_in_deck(&own?, rel).ok()?));
     }
     match own.map(|dir| dir.join(DECK_FILE)) {
@@ -469,7 +639,7 @@ mod tests {
         fs::create_dir_all(root.0.join("no-deck")).unwrap();
         root.add(".hidden", MINE);
 
-        let all = list(&root.0);
+        let all = list(&Library::user(&root.0));
         let ids: Vec<_> = all.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(&ids[..2], ["mine", "swiss"], "by title: Mine, My Swiss");
         assert_eq!(all.len(), 2 + BUILTIN.len() - 1);
@@ -489,7 +659,195 @@ mod tests {
         let synthwave = all.iter().find(|t| t.id == "synthwave").unwrap();
         assert!(synthwave.builtin && synthwave.path.is_none());
         assert_eq!(synthwave.title, "Synthwave");
-        assert_eq!(list(&root.0.join("missing")).len(), BUILTIN.len());
+        assert_eq!(
+            list(&Library::user(&root.0.join("missing"))).len(),
+            BUILTIN.len()
+        );
+    }
+
+    /// A home, the user's own templates in it, and a place for sources.
+    struct Places {
+        home: TempDir,
+        root: PathBuf,
+    }
+
+    impl Places {
+        fn new() -> Self {
+            let home = TempDir::new("tpl-home");
+            let root = home.join("templates");
+            fs::create_dir_all(&root).unwrap();
+            Places { home, root }
+        }
+        fn library(&self, sources: &[String]) -> Library {
+            Library::new(&self.root, &self.home, sources)
+        }
+    }
+
+    fn titled(title: &str) -> String {
+        MINE.replace("Mine", title)
+    }
+
+    #[test]
+    fn lists_a_folder_source_between_the_users_templates_and_the_builtin_ones() {
+        let places = Places::new();
+        fs::create_dir_all(places.root.join("mine")).unwrap();
+        fs::write(places.root.join("mine/deck.html"), MINE).unwrap();
+        fs::create_dir_all(places.root.join("both")).unwrap();
+        fs::write(places.root.join("both/deck.html"), titled("Both, mine")).unwrap();
+
+        let shared = TempDir::new("tpl-shared");
+        shared.write("brand/deck.html", titled("Brand"));
+        shared.write("brand/assets/logo.svg", "<svg/>");
+        shared.write("both/deck.html", titled("Both, shared"));
+        shared.write("swiss/deck.html", titled("Team Swiss"));
+        shared.write("notes/readme.md", "no template");
+        let spec = shared.to_string_lossy().into_owned();
+        let sources = [spec.clone(), "not a source".to_string()];
+        let library = places.library(&sources);
+
+        let all = list(&library);
+        let titles: Vec<_> = all.iter().take(4).map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["Both, mine", "Mine", "Brand", "Team Swiss"]);
+        assert_eq!(all.len(), 4 + BUILTIN.len() - 1, "swiss is the source's");
+        let brand = &all[2];
+        assert_eq!(brand.id, "brand");
+        assert!(!brand.builtin);
+        assert_eq!(brand.source.as_deref(), Some(spec.as_str()));
+        assert_eq!(
+            brand.path.as_deref(),
+            Some(shared.join("brand").to_str().unwrap())
+        );
+        assert_eq!(all[1].source, None, "the user's own has no source");
+
+        assert_eq!(library.source_of("brand"), Some(spec.as_str()));
+        assert_eq!(library.source_of("both"), None, "the user's own wins");
+        assert_eq!(library.source_of("synthwave"), None);
+        assert!(source(&library, "both").unwrap().contains("Both, mine"));
+        assert!(source(&library, "swiss").unwrap().contains("Team Swiss"));
+        assert_eq!(
+            preview(&library, "brand", "assets/logo.svg"),
+            Some(Preview::Asset(shared.join("brand/assets/logo.svg")))
+        );
+
+        // Read where it is: a change to the folder is the template at once.
+        shared.write("brand/deck.html", titled("Brand 2"));
+        assert!(source(&library, "brand").unwrap().contains("Brand 2"));
+        let session = TempFolder::new();
+        let staged = stage(&session.0, &library, "brand").unwrap();
+        assert!(fs::read_to_string(staged).unwrap().contains("Brand 2"));
+    }
+
+    #[test]
+    fn a_source_with_a_deck_at_its_top_is_one_template() {
+        let places = Places::new();
+        let parent = TempDir::new("tpl-single");
+        let shared = parent.join("Acme Brand");
+        fs::create_dir_all(shared.join("assets")).unwrap();
+        fs::write(shared.join(DECK_FILE), titled("Acme")).unwrap();
+        fs::write(shared.join("assets/logo.svg"), "<svg/>").unwrap();
+        fs::create_dir_all(shared.join(".git")).unwrap();
+        fs::write(shared.join(".git/config"), "secret").unwrap();
+        fs::create_dir_all(shared.join("dark")).unwrap();
+        fs::write(shared.join("dark/deck.html"), titled("Acme Dark")).unwrap();
+        let sources = [shared.to_string_lossy().into_owned()];
+        let library = places.library(&sources);
+
+        let all = list(&library);
+        let found: Vec<_> = all
+            .iter()
+            .filter(|t| !t.builtin)
+            .map(|t| (t.id.as_str(), t.title.as_str()))
+            .collect();
+        assert_eq!(found, [("Acme Brand", "Acme"), ("dark", "Acme Dark")]);
+        assert_eq!(all[0].path.as_deref(), shared.to_str());
+        assert!(source(&library, "Acme Brand").unwrap().contains("Acme"));
+        assert_eq!(
+            preview(&library, "Acme Brand", "assets/logo.svg"),
+            Some(Preview::Asset(shared.join("assets/logo.svg")))
+        );
+        assert_eq!(preview(&library, "Acme Brand", ".git/config"), None);
+        assert_eq!(preview(&library, "Acme Brand", "assets/.env"), None);
+    }
+
+    #[test]
+    fn a_deck_made_after_the_repository_changed_takes_the_new_template() {
+        use sources::tests::{commit, file_url};
+
+        let places = Places::new();
+        let origin = TempDir::new("tpl-origin");
+        origin.write("brand/deck.html", titled("Brand v1"));
+        commit(&origin, "v1");
+        let sources = [file_url(&origin)];
+        let spec = sources[0].as_str();
+
+        // Never cloned: it has no templates until it is asked.
+        assert_eq!(
+            list(&places.library(&sources)).len(),
+            BUILTIN.len(),
+            "not there yet"
+        );
+        let status = sync_sources(&places.home, &sources, None);
+        assert_eq!(
+            status,
+            [SourceStatus {
+                source: spec.to_string(),
+                ok: true,
+                detail: String::new(),
+                templates: 1,
+            }]
+        );
+        let library = places.library(&sources);
+        assert_eq!(list(&library)[0].title, "Brand v1");
+        assert_eq!(list(&library)[0].source.as_deref(), Some(spec));
+        let shell = deck_shell(&source(&library, "brand").unwrap(), "brand", "Talk");
+        assert_eq!(html::template(&shell).as_deref(), Some("brand"));
+
+        // The repository moves on: a new look for the template, and a second template.
+        origin.write(
+            "brand/deck.html",
+            titled("Brand v2").replace(".slide{}", ".slide{color:teal}"),
+        );
+        origin.write("pitch/deck.html", titled("Pitch"));
+        commit(&origin, "v2");
+        assert!(
+            source(&library, "brand").unwrap().contains("Brand v1"),
+            "the clone is as it was until it is asked"
+        );
+
+        // What makes a deck asks first.
+        let fresh = refresh(&places.home, &places.root, &sources, "brand", None);
+        let shell = deck_shell(&source(&fresh, "brand").unwrap(), "brand", "Talk");
+        assert!(shell.contains(".slide{color:teal}"), "{shell}");
+        let titles: Vec<_> = list(&fresh).into_iter().take(2).map(|t| t.title).collect();
+        assert_eq!(titles, ["Brand v2", "Pitch"]);
+
+        // A template of the user's, or the app's, asks nobody.
+        let builtin = refresh(&places.home, &places.root, &sources, "swiss", None);
+        assert!(source(&builtin, "swiss").is_ok());
+
+        // Out of reach: the status says so, and the clone is still the template.
+        fs::remove_dir_all(origin.join(".git")).unwrap();
+        let status = sync_sources(&places.home, &sources, None);
+        assert!(!status[0].ok && !status[0].detail.is_empty(), "{status:?}");
+        assert_eq!(status[0].templates, 2);
+        let offline = refresh(&places.home, &places.root, &sources, "brand", None);
+        assert!(source(&offline, "brand").unwrap().contains("Brand v2"));
+    }
+
+    #[test]
+    fn says_what_is_wrong_with_a_source() {
+        let places = Places::new();
+        let empty = TempDir::new("tpl-empty");
+        let sources = [
+            empty.to_string_lossy().into_owned(),
+            empty.join("missing").to_string_lossy().into_owned(),
+            "nonsense".to_string(),
+        ];
+        let status = sync_sources(&places.home, &sources, None);
+        assert!(status[0].ok && status[0].templates == 0);
+        assert!(!status[1].ok && status[1].detail.contains("is not a folder"));
+        assert!(!status[2].ok && status[2].detail.contains("\"nonsense\" is not"));
+        assert_eq!(list(&places.library(&sources)).len(), BUILTIN.len());
     }
 
     #[test]
@@ -499,32 +857,39 @@ mod tests {
         fs::create_dir_all(dir.join("assets")).unwrap();
         fs::write(dir.join("assets/logo.svg"), "<svg/>").unwrap();
 
-        assert_eq!(source(&root.0, "mine").unwrap(), MINE);
-        assert!(source(&root.0, "swiss")
+        assert_eq!(source(&Library::user(&root.0), "mine").unwrap(), MINE);
+        assert!(source(&Library::user(&root.0), "swiss")
             .unwrap()
             .contains("<title>Swiss Design</title>"));
-        assert!(source(&root.0, "nope").is_err());
-        assert!(source(&root.0, "../mine").is_err());
+        assert!(source(&Library::user(&root.0), "nope").is_err());
+        assert!(source(&Library::user(&root.0), "../mine").is_err());
 
-        let Some(Preview::Deck { html, file: None }) = preview(&root.0, "swiss", "deck.html")
+        let Some(Preview::Deck { html, file: None }) =
+            preview(&Library::user(&root.0), "swiss", "deck.html")
         else {
             panic!("a built-in template has no file");
         };
         assert!(String::from_utf8_lossy(&html).contains(html::JS_START));
         assert_eq!(
-            preview(&root.0, "mine", "assets/logo.svg"),
+            preview(&Library::user(&root.0), "mine", "assets/logo.svg"),
             Some(Preview::Asset(dir.join("assets/logo.svg")))
         );
-        assert_eq!(preview(&root.0, "mine", "../mine/deck.html"), None);
-        assert_eq!(preview(&root.0, "swiss", "assets/logo.svg"), None);
-        assert_eq!(preview(&root.0, "nope", "deck.html"), None);
+        assert_eq!(
+            preview(&Library::user(&root.0), "mine", "../mine/deck.html"),
+            None
+        );
+        assert_eq!(
+            preview(&Library::user(&root.0), "swiss", "assets/logo.svg"),
+            None
+        );
+        assert_eq!(preview(&Library::user(&root.0), "nope", "deck.html"), None);
     }
 
     #[test]
     fn a_template_gets_its_runtime_once_for_all_its_previews() {
         let root = TempFolder::new();
         let dir = root.add("mine", MINE);
-        let deck = |id: &str| match preview(&root.0, id, "deck.html") {
+        let deck = |id: &str| match preview(&Library::user(&root.0), id, "deck.html") {
             Some(Preview::Deck { html, file }) => (html, file),
             other => panic!("no deck: {other:?}"),
         };
@@ -558,7 +923,7 @@ mod tests {
         assert!(std::ptr::eq(first, again));
         assert_eq!(first.len(), BUILTIN.len());
         let root = TempFolder::new();
-        let listed = list(&root.0);
+        let listed = list(&Library::user(&root.0));
         assert_eq!(listed.as_slice(), first, "a listing copies what is kept");
     }
 
@@ -579,19 +944,19 @@ mod tests {
         let root = TempFolder::new();
         root.add("mine", &html::ensure_runtime(MINE));
         let session = TempFolder::new();
-        let path = stage(&session.0, &root.0, "mine").unwrap();
+        let path = stage(&session.0, &Library::user(&root.0), "mine").unwrap();
         assert_eq!(Path::new(&path), session.0.join("templates/mine.html"));
         let staged = fs::read_to_string(&path).unwrap();
         assert!(!staged.contains("slopslide:runtime"));
         assert_eq!(html::find_slides(&staged).len(), 2);
         assert_eq!(
-            stage(&session.0, &root.0, "mine").unwrap(),
+            stage(&session.0, &Library::user(&root.0), "mine").unwrap(),
             path,
             "idempotent"
         );
-        assert!(stage(&session.0, &root.0, "bento-grid").is_ok());
-        assert!(stage(&session.0, &root.0, "../x").is_err());
-        assert!(stage(&session.0, &root.0, "nope").is_err());
+        assert!(stage(&session.0, &Library::user(&root.0), "bento-grid").is_ok());
+        assert!(stage(&session.0, &Library::user(&root.0), "../x").is_err());
+        assert!(stage(&session.0, &Library::user(&root.0), "nope").is_err());
     }
 
     #[test]
@@ -672,7 +1037,13 @@ mod tests {
                 .id,
             "my-template"
         );
-        assert_eq!(list(&root.0).iter().filter(|t| !t.builtin).count(), 4);
+        assert_eq!(
+            list(&Library::user(&root.0))
+                .iter()
+                .filter(|t| !t.builtin)
+                .count(),
+            4
+        );
 
         fs::write(
             deck.0.join(DECK_FILE),

@@ -37,6 +37,7 @@ use tauri::{AppHandle, Manager};
 use crate::git;
 use crate::html;
 use crate::sessions::Sessions;
+use crate::settings::Settings;
 use crate::templates;
 use crate::workspace::OpenWorkspace;
 
@@ -173,8 +174,9 @@ fn find(app: &AppHandle, raw_path: &str, query: Option<&str>) -> Result<Found, S
     }
     if prefix == TEMPLATE_PREFIX {
         let (template, rel) = rel.split_once('/').ok_or(StatusCode::NOT_FOUND)?;
-        let root = templates::user_root().map_err(|_| StatusCode::NOT_FOUND)?;
-        return find_in_template(&root, template, rel);
+        let library = crate::commands::templates::library(&app.state::<Settings>())
+            .map_err(|_| StatusCode::NOT_FOUND)?;
+        return find_in_template(&library, template, rel);
     }
     if prefix == SESSION_PREFIX {
         let home = crate::files::app_home().map_err(|_| StatusCode::NOT_FOUND)?;
@@ -433,9 +435,13 @@ fn find_in_session(sessions: &Sessions, path: &str) -> Result<Found, StatusCode>
 
 /// A file of template `id` for the editor's previews: its deck.html with the player runtime, or
 /// one of a user template's assets.
-fn find_in_template(root: &Path, id: &str, rel: &str) -> Result<Found, StatusCode> {
+fn find_in_template(
+    library: &templates::Library,
+    id: &str,
+    rel: &str,
+) -> Result<Found, StatusCode> {
     let mime = crate::assets::mime_for(rel);
-    match templates::preview(root, id, rel).ok_or(StatusCode::NOT_FOUND)? {
+    match templates::preview(library, id, rel).ok_or(StatusCode::NOT_FOUND)? {
         templates::Preview::Asset(file) => Found::file(file, mime),
         templates::Preview::Deck { html, file } => {
             let build = scripts::version();

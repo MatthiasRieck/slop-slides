@@ -236,6 +236,26 @@ describe("style picker", () => {
     expect(screen.getByText(/restyle every slide/)).toBeTruthy();
   });
 
+  it("tells a template of a template source from the user's own", () => {
+    const linked: TemplateSummary = {
+      id: "brand",
+      title: "Brand",
+      builtin: false,
+      path: "/home/.slopslides/template-sources/templates-ab12/brand",
+      source: "https://github.com/acme/templates.git",
+      slides: ["title"],
+    };
+    useApp.setState({ templates: [MINE, linked, SWISS] });
+    render(<StylePicker />);
+    const badge = (name: string) => screen.getByRole("button", { name }).querySelector("[data-slot=badge]");
+    expect(badge("Mine style")?.textContent).toBe("Yours");
+    expect(badge("Brand style")?.textContent).toBe("Linked");
+    expect(badge("Brand style")?.getAttribute("title")).toBe(
+      "From the template source https://github.com/acme/templates.git",
+    );
+    expect(badge("Swiss Design style")).toBeNull();
+  });
+
   it("lifts every style's thumbnail off the panel with a shadow", () => {
     useApp.setState({ deck: { ...DECK, template: "swiss" } });
     render(<StylePicker />);

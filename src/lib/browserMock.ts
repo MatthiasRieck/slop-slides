@@ -181,6 +181,9 @@ export function installBrowserMock() {
           ];
         case "agent_running":
           return false;
+        // The preview reads no sources: it names them, as the settings would.
+        case "sync_template_sources":
+          return settings.templateSources.map((source) => ({ source, ok: true, detail: "", templates: 0 }));
         case "list_templates":
           return (await fetch("/__api/templates")).json();
         case "stage_template":

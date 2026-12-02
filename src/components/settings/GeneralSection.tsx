@@ -21,6 +21,7 @@ import { APPEARANCES, type Appearance, type RewindSetting } from "../../lib/sett
 import { revealLabel } from "../../lib/utils";
 import { showError, useApp } from "../../store";
 import { pickFolder } from "../openDialogs";
+import { TemplateSources } from "./TemplateSources";
 
 const APPEARANCE_LABELS: Record<Appearance, string> = { system: "System", light: "Light", dark: "Dark" };
 
@@ -33,7 +34,7 @@ const REWIND_OPTIONS: [RewindSetting, string][] = [
 
 /**
  * The settings' General section, for every deck alike: how the app looks, how undoing an agent's
- * changes treats the chat, and where the library is. (A deck's own settings, its title, slide
+ * changes treats the chat, where the library is, and where templates come from besides the app. (A deck's own settings, its title, slide
  * size and style, open from the file menu.) A choice is the backend's to keep: it shows once the
  * backend has it, in every window.
  */
@@ -170,6 +171,8 @@ export function GeneralSection() {
           )}
         </ItemFooter>
       </Item>
+      <ItemSeparator className="my-0" />
+      <TemplateSources />
     </ItemGroup>
   );
 }

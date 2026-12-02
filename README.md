@@ -54,6 +54,14 @@ stats, quote, closing) in one style, with its own entrance animation. 32 come wi
 add your own as folders in `~/.slopslides/templates/<name>/deck.html`. Pick a style when
 creating a deck or in the deck's settings, where **Save deck as template** is too.
 
+Templates kept somewhere else, by a team for instance, are linked rather than copied:
+Settings › General › **Template sources** takes folders and git repositories (`https://…`,
+`git@host:me/templates.git`, with `#branch` after it to follow a branch). A source holds one
+folder per template with its `deck.html`, or is one template with `deck.html` at its top. A
+folder is read where it is; a repository is pulled when the templates are listed and every
+time a deck is made from one of its templates, so a change pushed to the repository is in
+the next deck made from it. Decks made before keep the design they were made with.
+
 <a href="docs/media/styles-tour.mp4"><img src="docs/media/styles-tour.gif" alt="A scroll through the built-in styles in the deck's settings"></a>
 
 [All 32 styles in one picture](docs/media/style-gallery.png)
@@ -358,6 +366,8 @@ src-tauri/src/
   size.rs               the deck's slide size (`slopslide-size` meta) and the stage CSS for it
   templates.rs          built-in and user templates (`~/.slopslides/templates`): listing,
                         new decks in a template's style, saving a deck as a template
+  templates/sources.rs  template sources (the settings' `templateSources`): linked folders,
+                        and git repositories cloned and pulled in `~/.slopslides`
   comments.rs           the user's comments on slide elements, in a managed block in deck.html
   find.rs               find and replace in the text on a deck's slides (never markup)
   lint.rs               HTML lint for deck.html: well-formed markup plus the deck format
@@ -402,6 +412,7 @@ everything else in `~/.slopslides/`:
 
 ```
 templates/<name>/          user templates
+template-sources/<key>/    the clone of each git repository among the template sources
 history/<key>/             one deck's undo history: journal.json and each version
                            of its HTML (assets are not kept), the newest 100
 sessions/<session id>/     one chat about a deck, or about a folder: meta.json (the

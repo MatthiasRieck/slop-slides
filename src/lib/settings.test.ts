@@ -35,6 +35,20 @@ describe("the folder for new decks", () => {
   });
 });
 
+describe("the template sources", () => {
+  it("are none unless the settings name folders or repositories, each once", () => {
+    expect(defaultSettings().templateSources).toEqual([]);
+    const repo = "https://example.com/acme/templates.git#main";
+    expect(readSettings({ templateSources: [" /shared/templates ", repo, "/shared/templates", "", 7] })).toEqual({
+      ...defaultSettings(),
+      templateSources: ["/shared/templates", repo],
+    });
+    for (const none of [null, "/shared/templates", { 0: repo }]) {
+      expect(readSettings({ templateSources: none }).templateSources).toEqual([]);
+    }
+  });
+});
+
 describe("patchSettings", () => {
   it("changes only what the patch names", () => {
     const settings = defaultSettings();
@@ -44,7 +58,12 @@ describe("patchSettings", () => {
       rewind: "deck",
       providers: { claude: { enabled: true }, codex: { enabled: false }, copilot: { enabled: true } },
       libraryFolder: null,
+      templateSources: [],
     });
+    // The template sources: left alone, or replaced as a whole.
+    const linked = patchSettings(settings, { templateSources: ["/shared/templates"] });
+    expect(patchSettings(linked, { appearance: "dark" }).templateSources).toEqual(["/shared/templates"]);
+    expect(patchSettings(linked, { templateSources: [] }).templateSources).toEqual([]);
     // The folder for new decks: left alone, changed, and put back to the default with null.
     const moved = patchSettings(settings, { libraryFolder: "/Volumes/work/decks" });
     expect(moved.libraryFolder).toBe("/Volumes/work/decks");

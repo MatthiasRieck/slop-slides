@@ -56,6 +56,54 @@ pub(super) fn git_write(dir: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u
     Err(Error::msg(said.unwrap_or_else(|| "git failed".into())))
 }
 
+/// `git <args>` in `dir` that talks to another repository (a clone, a fetch), given `limit`
+/// to finish: what git says went wrong otherwise. It never asks for a password: there is no
+/// terminal to ask in, and the user's credential helpers and ssh keys answer without one.
+pub fn git_remote(dir: &Path, args: &[&str], limit: std::time::Duration) -> Result<()> {
+    let mut child = command(dir, args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| Error::msg(format!("could not run git: {e}")))?;
+    // Read as it comes: a child with a full pipe would never end.
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let reader = std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stderr, &mut said);
+        said
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if started.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let Some(status) = status else {
+        return Err(Error::msg(format!(
+            "git did not answer within {} seconds",
+            limit.as_secs()
+        )));
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let said = reader.join().unwrap_or_default();
+    let said = String::from_utf8_lossy(&said).trim().to_string();
+    Err(Error::msg(if said.is_empty() {
+        "git failed".into()
+    } else {
+        said
+    }))
+}
+
 /// The closest folder of `file` that exists; a file of a commit may be gone by now, folder and all.
 pub fn existing_folder(file: &Path) -> Option<&Path> {
     file.ancestors().skip(1).find(|dir| dir.is_dir())

@@ -372,6 +372,8 @@ export const createWorkspaceSlice: Slice<WorkspaceSlice> = (set, get, app) => ({
     try {
       const deck = await api.createDeck(title, template);
       await switchToDeck(app, deck.id, {});
+      // A template of a source was just brought up to date: its layouts may be others now.
+      if (get().templates?.find((t) => t.id === template)?.source) void get().refreshTemplates();
     } catch (error) {
       showErrorIn(app, error);
     }

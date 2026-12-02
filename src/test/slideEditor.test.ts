@@ -1652,7 +1652,7 @@ describe("slide editor", () => {
       resize(e, 2560, 1440);
       expect(placement(deck)).toBe("translate(320px,180px) scale(1)");
       const frame = e.$("[data-slop-frame]");
-      expect(frame.style.cssText).toContain("left: 320px");
+      expect(frame.style.getPropertyValue("--slop-frame-x")).toBe("0px");
       expect(frame.style.cssText).toContain("width: 1920px");
       const css = [...e.doc.querySelectorAll("style")].map((s) => s.textContent).join("");
       expect(css).toMatch(/\.deck, \.deck > \.slide\.active \{ overflow: visible !important/);
@@ -1671,7 +1671,7 @@ describe("slide editor", () => {
       // One frame, which the pasteboard moves with the slide.
       expect(e.doc.querySelectorAll("[data-slop-frame]")).toHaveLength(1);
       e.fromParent({ type: "slop:camera", x: 30, y: 40, k: 0.5 });
-      expect(e.$("[data-slop-frame]").style.cssText).toContain("left: 30px");
+      expect(e.$("[data-slop-frame]").style.getPropertyValue("--slop-frame-x")).toBe("30px");
       expect(e.$("[data-slop-frame]").style.cssText).toContain("width: 960px");
     });
 

@@ -12,6 +12,7 @@ vi.mock("./Ribbon", async (original) => {
 });
 
 import { parseSelection } from "../lib/editTools";
+import { setSlideClock } from "../lib/slideClock";
 import { flushReviewSave, useApp } from "../store";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { useRibbonFit } from "./Ribbon";
@@ -214,6 +215,77 @@ describe("what renders on the stage", () => {
     for (const width of [940, 920, 900, 900, 900.2]) act(() => area.report(width, 540));
     expect(slideBox()).toBe("900px");
     expect(renders()).toEqual(before);
+  });
+
+  // As the window is resized the area reports once a frame, before the frame is painted. All that
+  // is sized by it has to be right when the report returns: a part that follows a render or a
+  // measurement later is painted a frame behind, and the slide shakes.
+  it("has the slide and its preview at the new size when the area's report returns", () => {
+    const { container } = render(<Stage />);
+    const area = observers.find((observer) => observer.target === screen.getByTestId("stage-area"))!;
+    const preview = () => {
+      const frame = stageFrame(container);
+      return {
+        slide: container.querySelector<HTMLElement>("[data-sketch-target]")!.style.width,
+        scale: frame.style.transform,
+        // The preview fills the area and its padding, around the slide's middle.
+        middle: [
+          Number.parseFloat(frame.style.left) + (Number.parseFloat(frame.style.width) * scaleOf(frame)) / 2,
+          Number.parseFloat(frame.style.top) + (Number.parseFloat(frame.style.height) * scaleOf(frame)) / 2,
+        ],
+        covers: [
+          Number.parseFloat(frame.style.width) * scaleOf(frame),
+          Number.parseFloat(frame.style.height) * scaleOf(frame),
+        ],
+      };
+    };
+    const scaleOf = (frame: HTMLIFrameElement) => Number(/scale\((.+)\)/.exec(frame.style.transform)![1]);
+    expect(preview()).toEqual({
+      slide: "960px",
+      scale: "scale(0.5)",
+      middle: [480, 270],
+      covers: [1024, 604],
+    });
+    const measured = observers.length;
+    // The browser's own report: nothing of React's around it, and no other report after it.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    const now = (() => {
+      try {
+        area.report(1200, 540);
+        area.report(768, 540);
+        return preview();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    })();
+    expect(now.slide).toBe("768px");
+    expect(now.scale).toBe("scale(0.4)");
+    expect(now.middle.map(Math.round)).toEqual([384, 216]);
+    expect(now.covers.map(Math.round)).toEqual([832, 604]);
+    // The preview was not measured for it: no observer but the ones there were.
+    expect(observers).toHaveLength(measured);
+    expect(observers.some((observer) => observer.target.querySelector(":scope > iframe"))).toBe(false);
+  });
+
+  it("resizes the slide the timeline played on from along with the one it covers", () => {
+    const { container } = render(<Stage />);
+    act(() => useApp.setState({ finalState: true }));
+    act(() => setSlideClock({ slide: "intro", at: 1 }));
+    for (const frame of container.querySelectorAll("iframe")) fireEvent.load(frame);
+    act(() => {
+      useApp.getState().select("outro");
+      setSlideClock({ slide: "outro", at: 0 });
+    });
+    const scales = () => [...container.querySelectorAll("iframe")].map((frame) => frame.style.transform);
+    expect(container.querySelector("[data-stage-leaving] iframe")).not.toBeNull();
+    expect(scales()).toEqual(["scale(0.5)", "scale(0.5)"]);
+    const left = container.querySelector("[data-stage-leaving] iframe")!.getAttribute("src");
+    const area = observers.find((observer) => observer.target === screen.getByTestId("stage-area"))!;
+    act(() => area.report(768, 540));
+    expect(scales()).toEqual(["scale(0.4)", "scale(0.4)"]);
+    // It is held otherwise: the same document, whatever the stage would show of that slide now.
+    expect(container.querySelector("[data-stage-leaving] iframe")!.getAttribute("src")).toBe(left);
+    act(() => setSlideClock(null));
   });
 
   it("looks through the page for the preview at most once for a message, and not for the next from the same one", () => {

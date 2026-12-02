@@ -1,4 +1,4 @@
-import { memo, type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { Slide } from "../../lib/api";
 import { getSlideClock, onSlideClock, postSlideClock } from "../../lib/slideClock";
@@ -30,6 +30,8 @@ export function CurrentSlide(props: {
   /** The panel around the slide; its colors frame the slide and dim what lies outside it in the editor. */
   canvas: RefObject<HTMLElement | null>;
   arena?: { width: number; height: number };
+  /** How wide the slide is laid out, which the preview is scaled to (see `SlideFrame`). */
+  width?: number;
   onFrameReady: (frame: HTMLIFrameElement) => void;
 }) {
   const active = props.active ?? true;
@@ -69,35 +71,40 @@ export function CurrentSlide(props: {
   const version = replay > 0 ? `${loaded}.r${replay}` : loaded;
   const agentStill = useAgentStill(`${id}.${replay}`, loaded);
   return (
-    <Held hold={!!props.leaving}>
-      <SlideFrame
-        deckId={props.deckId}
-        slideId={id}
-        version={version}
-        editKey={editing && !played ? String(editReload) : undefined}
-        still={!active || ((finalState || agentStill) && !played)}
-        arena={active ? props.arena : undefined}
-        size={props.size}
-        onFrameReady={(loaded) => {
-          const pasteboard = isPasteboardUrl(loaded.getAttribute("src") ?? "");
-          if (pasteboard) board.current = loaded;
-          // A still beside the active slide is not the stage's preview, and neither is the still a
-          // slide showed before it became the active one, should that load only now.
-          if (!active || (props.arena && !pasteboard)) return;
-          announce(loaded);
-        }}
-      />
+    <Held hold={!!props.leaving} width={props.width}>
+      {(width) => (
+        <SlideFrame
+          deckId={props.deckId}
+          slideId={id}
+          version={version}
+          editKey={editing && !played ? String(editReload) : undefined}
+          still={!active || ((finalState || agentStill) && !played)}
+          arena={active ? props.arena : undefined}
+          size={props.size}
+          width={width}
+          onFrameReady={(loaded) => {
+            const pasteboard = isPasteboardUrl(loaded.getAttribute("src") ?? "");
+            if (pasteboard) board.current = loaded;
+            // A still beside the active slide is not the stage's preview, and neither is the still a
+            // slide showed before it became the active one, should that load only now.
+            if (!active || (props.arena && !pasteboard)) return;
+            announce(loaded);
+          }}
+        />
+      )}
     </Held>
   );
 }
 
-/** Shows its children, but on `hold` goes on showing the ones it has. */
-const Held = memo(
-  function Held(props: { hold: boolean; children: ReactNode }) {
-    return props.children;
-  },
-  (_, next) => next.hold,
-);
+/**
+ * Shows what `children` gives, but on `hold` goes on showing what the one it has gives. Only the
+ * `width` is the current one throughout: what is held is still laid out at the size of the stage.
+ */
+function Held(props: { hold: boolean; width: number | undefined; children: (width: number | undefined) => ReactNode }) {
+  const [kept, setKept] = useState(() => props.children);
+  if (!props.hold && kept !== props.children) setKept(() => props.children);
+  return (props.hold ? kept : props.children)(props.width);
+}
 
 /**
  * The version of `slide` the preview loads (see `useSlideVersion`). A version the slide editor

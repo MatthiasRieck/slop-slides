@@ -104,7 +104,9 @@ describe("palette", () => {
 
   it("uses only variables the frame has a default for", () => {
     const defaults = PASTEBOARD.match(/":root \{ --slop-[\s\S]*?\}" \+/)?.[0] ?? "";
-    const used = new Set(`${EDITOR}\n${PASTEBOARD}`.match(/var\(--slop-(?!w\b|h\b|pptx)[a-z-]+/g));
+    const used = new Set(
+      `${EDITOR}\n${PASTEBOARD}`.match(/var\(--slop-(?!w\b|h\b|pptx|home-[xy]\b|frame-[xy]\b)[a-z-]+/g),
+    );
     expect(used.size).toBeGreaterThan(0);
     for (const use of used) expect(defaults).toContain(`${use.slice(4)}: `);
   });

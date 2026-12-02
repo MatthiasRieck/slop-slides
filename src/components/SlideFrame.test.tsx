@@ -187,6 +187,71 @@ describe("SlideFrame", () => {
     expect(frames(container)[0]!.style.transform).toBe("scale(1)");
   });
 
+  // The stage sizes the preview's container itself. Measuring it again would scale the preview a
+  // step after its container and its arena changed: a frame at the wrong size, off the middle.
+  describe("given the width it is laid out at", () => {
+    const at = (width: number, arena?: { width: number; height: number }) => (
+      <SlideFrame deckId="/decks/talk/deck.html" slideId="intro" version="v1" arena={arena} width={width} />
+    );
+    const box = (frame: HTMLIFrameElement) => [
+      frame.style.left,
+      frame.style.top,
+      frame.style.width,
+      frame.style.height,
+      frame.style.transform,
+    ];
+
+    it("scales to it without measuring anything", () => {
+      const { container } = render(at(960));
+      expect(observers).toEqual([]);
+      expect(box(frames(container)[0]!)).toEqual(["0px", "0px", "1920px", "1080px", "scale(0.5)"]);
+    });
+
+    it("takes a new width and a new arena in one render: the slide stays in the middle of its box", () => {
+      const { container, rerender } = render(at(960, { width: 1200, height: 700 }));
+      const frame = frames(container)[0]!;
+      expect(frame.getAttribute("src")).toContain("&pan");
+      expect(box(frame)).toEqual(["-120px", "-80px", "2400px", "1400px", "scale(0.5)"]);
+      let commits = 0;
+      rerender(
+        <Profiler id="frame" onRender={() => commits++}>
+          {at(1200, { width: 1500, height: 900 })}
+        </Profiler>,
+      );
+      commits = 0;
+      rerender(
+        <Profiler id="frame" onRender={() => commits++}>
+          {at(1440, { width: 1800, height: 1000 })}
+        </Profiler>,
+      );
+      // One commit, with the box around the slide's middle (720, 405) at the new scale.
+      expect(commits).toBe(1);
+      const now = frames(container)[0]!;
+      expect(box(now)).toEqual(["-180px", "-95px", "2400px", `${1000 / 0.75}px`, "scale(0.75)"]);
+      expect(observers).toEqual([]);
+    });
+
+    it("loads nothing until it has a width, and then starts on the pasteboard", () => {
+      const { container, rerender } = render(at(0));
+      expect(frames(container)).toEqual([]);
+      rerender(at(960, { width: 1200, height: 700 }));
+      expect(frames(container).map((frame) => frame.getAttribute("src"))).toEqual([
+        "/__deck/.file/decks/talk/deck.html?embed&slide=intro&v=v1&pan",
+      ]);
+    });
+
+    it("keeps its loaded slide as it is while its panel is collapsed to nothing", () => {
+      const { container, rerender } = render(at(960));
+      const frame = frames(container)[0]!;
+      rerender(at(0));
+      expect(frames(container)).toEqual([frame]);
+      expect(frame.style.transform).toBe("scale(0.5)");
+      rerender(at(480));
+      expect(frames(container)).toEqual([frame]);
+      expect(frame.style.transform).toBe("scale(0.25)");
+    });
+  });
+
   it("stops observing when unmounted", () => {
     const { unmount } = render(<SlideFrame deckId="/decks/talk/deck.html" slideId="intro" version="v1" />);
     unmount();

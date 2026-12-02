@@ -94,9 +94,13 @@ describe("lint status", () => {
 
   it("fills the chat composer with fix instructions from the list, and closes it", () => {
     useApp.setState({ lint: issues, composerFill: null, running: false });
+    // The chat is out of sight: its tab closed and the sidebar folded away.
+    useApp.getState().closeSidebarTab("chat");
+    useApp.getState().setSidebarOpen(false);
     render(<LintStatus />);
     fireEvent.click(screen.getByRole("button", { name: /Lint: 1 error/ }));
     fireEvent.click(screen.getByRole("button", { name: "Ask the agent to fix" }));
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTab: "chat" });
     const fill = useApp.getState().composerFill!;
     expect(fill.text).toContain("[unclosed-tag] (slide `intro`)");
     expect(fill.text).toContain("lint_deck");

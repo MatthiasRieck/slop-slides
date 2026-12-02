@@ -1,5 +1,5 @@
 import type { EditElement } from "../lib/editTools";
-import type { AppStore, Slice } from "./types";
+import type { AppState, AppStore, Slice } from "./types";
 
 /** What waits for the chat composer: prepared text and images to attach. */
 export interface ComposerSlice {
@@ -16,11 +16,14 @@ export interface ComposerSlice {
   /** Goes up each time the composer is asked to take the keyboard focus. */
   composerFocus: number;
 
-  /** Hands the composer `text`: it goes after a draft already there, which is never lost to it. */
+  /**
+   * Hands the composer `text`, bringing the chat to the front: it goes after a draft already
+   * there, which is never lost to it.
+   */
   fillComposer: (text: string, options?: { screenshot?: string | null; element?: EditElement }) => void;
   /** The composer took what was handed to it: nothing waits for it any more. */
   clearComposerFill: () => void;
-  /** Attaches `path` in the chat composer, now or once it is shown, keeping its draft. */
+  /** Attaches `path` in the chat composer, bringing the chat to the front and keeping its draft. */
   attachToComposer: (path: string) => void;
   /** The images waiting for the composer, which it then holds. */
   takeComposerImages: () => string[];
@@ -33,7 +36,8 @@ export const createComposerSlice: Slice<ComposerSlice> = (set, get) => ({
   composerImages: [],
   composerFocus: 0,
 
-  fillComposer: (text, { screenshot, element } = {}) =>
+  fillComposer: (text, { screenshot, element } = {}) => {
+    showChat(get());
     set((s) => ({
       composerFill: {
         text,
@@ -41,14 +45,17 @@ export const createComposerSlice: Slice<ComposerSlice> = (set, get) => ({
         ...(screenshot && { screenshot }),
         ...(element && { element }),
       },
-    })),
+    }));
+  },
 
   clearComposerFill: () => {
     if (get().composerFill) set({ composerFill: null });
   },
 
-  attachToComposer: (path) =>
-    set((s) => (s.composerImages.includes(path) ? s : { composerImages: [...s.composerImages, path] })),
+  attachToComposer: (path) => {
+    showChat(get());
+    set((s) => (s.composerImages.includes(path) ? s : { composerImages: [...s.composerImages, path] }));
+  },
 
   takeComposerImages: () => {
     const images = get().composerImages;
@@ -57,19 +64,25 @@ export const createComposerSlice: Slice<ComposerSlice> = (set, get) => ({
   },
 
   focusComposer: () => {
-    const { sidebarOpen, sidebarTab, setSidebarTab } = get();
-    if (!sidebarOpen || sidebarTab !== "chat") setSidebarTab("chat");
+    showChat(get());
     set((s) => ({ composerFocus: s.composerFocus + 1 }));
   },
 });
 
-/** Hands the composer a prepared message, showing the chat if it is hidden. */
+/**
+ * Brings the chat to the front: its tab is opened if it was closed, shown if another one was,
+ * and the sidebar unfolded. Whatever puts something in the composer does so, as what it put
+ * there is otherwise out of sight.
+ */
+function showChat({ sidebarOpen, sidebarTab, setSidebarTab }: AppState) {
+  if (!sidebarOpen || sidebarTab !== "chat") setSidebarTab("chat");
+}
+
+/** Hands the composer a prepared message, which brings the chat to the front (see `fillComposer`). */
 export function promptAgent(
   app: AppStore,
   text: string,
   options?: { screenshot?: string | null; element?: EditElement },
 ) {
-  const { sidebarOpen, sidebarTab, setSidebarTab, fillComposer } = app.getState();
-  if (!sidebarOpen || sidebarTab !== "chat") setSidebarTab("chat");
-  fillComposer(text, options);
+  app.getState().fillComposer(text, options);
 }

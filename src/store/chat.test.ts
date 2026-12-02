@@ -592,6 +592,42 @@ describe("composer", () => {
     expect(useApp.getState().composerFill).toEqual({ text: "fix it", rev: 1 });
   });
 
+  it("fillComposer brings the chat to the front: its tab shown, opened if closed, the sidebar unfolded", async () => {
+    const useApp = await freshStore();
+    // Another tab is the visible one.
+    useApp.getState().setSidebarTab("files");
+    useApp.getState().fillComposer("fix it");
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTab: "chat" });
+    // The chat is on no open tab.
+    useApp.getState().closeSidebarTab("chat");
+    expect(useApp.getState().sidebarTabs).not.toContain("chat");
+    useApp.getState().fillComposer("fix it");
+    expect(useApp.getState().sidebarTabs).toContain("chat");
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTab: "chat" });
+    // The sidebar is folded away.
+    useApp.getState().setSidebarOpen(false);
+    useApp.getState().fillComposer("fix it");
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTab: "chat" });
+    // With the chat on show the tabs stay as they are.
+    const { sidebarTabs } = useApp.getState();
+    useApp.getState().fillComposer("fix it");
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTab: "chat", sidebarTabs });
+  });
+
+  it("attachToComposer brings the chat to the front too", async () => {
+    const useApp = await freshStore();
+    useApp.getState().closeSidebarTab("chat");
+    useApp.getState().setSidebarTab("files");
+    useApp.getState().setSidebarOpen(false);
+    useApp.getState().attachToComposer("/shots/1.png");
+    expect(useApp.getState()).toMatchObject({
+      sidebarOpen: true,
+      sidebarTab: "chat",
+      composerImages: ["/shots/1.png"],
+    });
+    expect(useApp.getState().sidebarTabs).toContain("chat");
+  });
+
   it("focusComposer shows the chat and asks the composer to take the focus", async () => {
     const useApp = await freshStore();
     useApp.getState().setSidebarTab("files");

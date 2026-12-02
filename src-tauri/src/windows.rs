@@ -239,6 +239,8 @@ fn build(app: &AppHandle, label: &str) -> Result<()> {
         .build()
         .map_err(|e| Error::msg(format!("cannot open a window: {e}")))?;
     paint(&window, settings.get().appearance);
+    #[cfg(target_os = "macos")]
+    escape::keep_full_screen(&window);
     Ok(())
 }
 
@@ -318,6 +320,68 @@ pub fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         }
     }
     Ok(menu)
+}
+
+/// Escape in a window that is full screen. macOS takes a window out of full screen when the
+/// page leaves Escape alone (as a deck does: the key ends the show from the app's side), while
+/// the show leaves full screen too as it ends. The two cross, the window goes out and back in,
+/// and the editor is left full screen. So Escape is the page's alone, and only the app, the
+/// green button and the View menu take a window out of full screen.
+#[cfg(target_os = "macos")]
+pub mod escape {
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{ffi, msg_send, sel, ClassType};
+    use objc2_app_kit::{NSWindow, NSWindowStyleMask};
+    use tauri::WebviewWindow;
+
+    /// Whether a command the page left to the window stops here: Escape, in full screen.
+    pub(super) fn kept(command: Sel, full_screen: bool) -> bool {
+        full_screen && command == sel!(cancelOperation:)
+    }
+
+    extern "C-unwind" fn do_command(window: &AnyObject, _: Sel, command: Sel) {
+        let full_screen = window
+            .downcast_ref::<NSWindow>()
+            .is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen));
+        if kept(command, full_screen) {
+            return;
+        }
+        // Safety: the method this one stands in front of, with the arguments it was sent.
+        unsafe {
+            let _: () = msg_send![super(window, NSWindow::class()), doCommandBySelector: command];
+        }
+    }
+
+    /// Puts [`do_command`] on `class`, unless the class answers the message itself. Whether it
+    /// was put there.
+    pub(super) fn install(class: &AnyClass) -> bool {
+        let do_command = do_command as extern "C-unwind" fn(_, _, _);
+        // Safety: the function matches the signature and the type encoding of its selector.
+        unsafe {
+            ffi::class_addMethod(
+                std::ptr::from_ref(class).cast_mut(),
+                sel!(doCommandBySelector:),
+                std::mem::transmute::<*const (), Imp>(do_command as *const ()),
+                c"v@::".as_ptr(),
+            )
+            .as_bool()
+        }
+    }
+
+    /// Keeps Escape from taking the app's windows out of full screen: `window` and the others,
+    /// which are all of its class.
+    pub fn keep_full_screen(window: &WebviewWindow) {
+        let Ok(handle) = window.ns_window() else {
+            return;
+        };
+        // Safety: on macOS the handle is the window's live NSWindow.
+        let window = unsafe { &*(handle as *const AnyObject) };
+        // `class`, not the object's own: a window being observed has a class to itself.
+        let class: &AnyClass = unsafe { msg_send![window, class] };
+        if class.name() != NSWindow::class().name() {
+            install(class);
+        }
+    }
 }
 
 /// The Dock: who sent a reopen, and the menu of the app's icon. Tauri has neither, so this adds
@@ -410,6 +474,29 @@ pub mod dock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn escape_stays_with_the_page_in_full_screen_only() {
+        use objc2::sel;
+        assert!(escape::kept(sel!(cancelOperation:), true));
+        assert!(!escape::kept(sel!(cancelOperation:), false), "a window");
+        assert!(!escape::kept(sel!(insertNewline:), true), "another key");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_window_class_takes_the_commands_its_page_leaves_once() {
+        use objc2::runtime::{ClassBuilder, NSObject};
+        use objc2::{sel, ClassType};
+        let class = ClassBuilder::new(c"SlopEscapeTestWindow", NSObject::class())
+            .expect("a new class")
+            .register();
+        assert!(class.instance_method(sel!(doCommandBySelector:)).is_none());
+        assert!(escape::install(class));
+        assert!(class.instance_method(sel!(doCommandBySelector:)).is_some());
+        assert!(!escape::install(class), "the class has it already");
+    }
 
     #[test]
     fn a_window_starts_with_the_background_of_the_appearance_it_will_draw_in() {

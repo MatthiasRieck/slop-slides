@@ -615,6 +615,155 @@ html:active-view-transition .deck > .slide {
     });
   }
 
+  // Presented by hand, a slide shows as it ends up. Animations timed to the narration (delayed
+  // by TIMED_MS or more, as the linter takes them, see TIMED_DELAY in src-tauri/src/lint/css.rs)
+  // only play out while the app plays the show ({ type: "slop:playing", playing }, or `?playing`
+  // for a page loaded while it does) and in captures, which have a clock; otherwise nobody says
+  // the words they wait for. So each is put on its last frame as its slide shows: what came in
+  // is there, what left again is gone. Entrances run, and so do loops that carry on across
+  // slides. The slide's own loops (the ones that repeat forever) run too, without waiting: when
+  // one of them is timed, all of them are put where they are as the last of them starts, so
+  // loops staggered by their delays (crates on a conveyor) stay apart as they are in the playing
+  // show. One on an element still coming in waits for that entrance, which it would cut short,
+  // and joins the others where they are by then. The editor's previews (`embed`) are left to
+  // the editor, and stills and captures to what renders them.
+  var TIMED_MS = 1000;
+  // The longest a loop waits for its element's entrance.
+  var ENTRANCE_MS = 2000;
+  var playing = params.has("playing");
+  // Animations the narration clock or `settle` took over (see keepTime), the ones resting on
+  // their last frame, and the ones held at a moment.
+  var driven = typeof WeakSet === "function" ? new WeakSet() : null;
+  var ended = driven && new WeakSet();
+  var held = driven && new WeakSet();
+  // The ones running before any slide showed (a loop the deck starts as it loads): never a
+  // slide's own, though the opening slide shows within a frame of them.
+  var ambient = driven && new WeakSet();
+  // Loops waiting for their element's entrance (see `settle`).
+  var waiting = driven && new WeakSet();
+  // What `settle` or the clock took over on the slide on screen. One that is over without
+  // keeping its last frame is no longer among the document's animations, and has to be found
+  // again to play once more.
+  var settled = [];
+  function remember(animation) {
+    if (settled.indexOf(animation) < 0) settled.push(animation);
+  }
+  // The animations there are, with the ones remembered; not the ones cancelled since.
+  function animations() {
+    var list = document.getAnimations();
+    settled = settled.filter(function (animation) {
+      return animation.playState !== "idle";
+    });
+    settled.forEach(function (animation) {
+      if (list.indexOf(animation) < 0) list.push(animation);
+    });
+    return list;
+  }
+  // Whether `animation` is a CSS animation the slide started as it showed, for the clock or
+  // `settle` to move: not one paused on purpose by the deck's styles, running since before the
+  // slide showed, or running since the deck loaded.
+  function ownedBy(slide, animation) {
+    var target = animation.effect && animation.effect.target;
+    if (typeof animation.animationName !== "string" || !target || !slide.contains(target)) return false;
+    if (animation.playState === "paused" && !ended.has(animation) && !held.has(animation)) return false;
+    if (driven.has(animation)) return true;
+    if (ambient.has(animation)) return false;
+    var began = animation.startTime;
+    return !(shownAt !== null && began !== null && began < shownAt - 50);
+  }
+  function now() {
+    return document.timeline ? document.timeline.currentTime : null;
+  }
+  // Where the slide's `loops` that were put past their wait are by now: at `latest` or beyond.
+  function lead(loops, latest) {
+    var to = latest;
+    loops.forEach(function (loop) {
+      if (driven.has(loop) && loop.playState !== "idle" && loop.currentTime > to) to = loop.currentTime;
+    });
+    return to;
+  }
+  // Puts `loop` where the slide's other `loops` are once `entrance`, on the same element, is over.
+  function follow(loop, entrance, loops, latest, slide) {
+    if (waiting.has(loop)) return;
+    waiting.add(loop);
+    entrance.finished.then(
+      function () {
+        if (!waiting.has(loop)) return;
+        waiting.delete(loop);
+        if (playing || slides[current] !== slide || loop.playState === "idle") return;
+        var to = lead(loops, latest);
+        if (loop.currentTime >= to) return;
+        loop.currentTime = to;
+        driven.add(loop);
+      },
+      function () {
+        waiting.delete(loop);
+      }
+    );
+  }
+  function settle() {
+    var slide = slides[current];
+    if (embed || still || playing || !slide || !driven || !document.getAnimations) return;
+    var loops = [];
+    // Entrances still running: not timed, and not the clock's.
+    var entering = [];
+    // When the last of the slide's loops starts, in ms after the slide shows.
+    var latest = 0;
+    animations().forEach(function (animation) {
+      if (!ownedBy(slide, animation)) return;
+      var timing = animation.effect.getComputedTiming();
+      if (timing.endTime === Infinity) {
+        loops.push(animation);
+        latest = Math.max(latest, timing.delay || 0);
+        return;
+      }
+      if (!driven.has(animation)) {
+        if (!(timing.delay >= TIMED_MS)) {
+          if (animation.playState === "running") entering.push(animation);
+          return;
+        }
+        driven.add(animation);
+      }
+      ended.delete(animation);
+      held.delete(animation);
+      try {
+        animation.finish();
+        remember(animation);
+      } catch (e) {
+        // One that cannot end (a playback rate of 0) stays as it is.
+      }
+    });
+    // The loops the clock or an earlier round already put past their wait have run on since.
+    var to = lead(loops, latest);
+    loops.forEach(function (animation) {
+      if (latest >= TIMED_MS && !(animation.currentTime >= latest)) {
+        // The entrance on its element that ends last, if any: one over soon, as entrances are,
+        // not something that moves for as long as the slide shows.
+        var entrance = null;
+        var left = 0;
+        entering.forEach(function (other) {
+          if (other.effect.target !== animation.effect.target || !other.finished) return;
+          var rest = other.effect.getComputedTiming().endTime - (other.currentTime || 0);
+          if (rest > left && rest <= ENTRANCE_MS) {
+            entrance = other;
+            left = rest;
+          }
+        });
+        if (entrance) follow(animation, entrance, loops, latest, slide);
+        else {
+          waiting.delete(animation);
+          animation.currentTime = to;
+          // Its start moved with that: the narration clock still takes it for the slide's.
+          driven.add(animation);
+        }
+      }
+      if (held.has(animation)) {
+        held.delete(animation);
+        animation.play();
+      }
+    });
+  }
+
   function show(index) {
     index = Math.min(slides.length - 1, Math.max(0, index));
     if (index === current) return;
@@ -627,11 +776,25 @@ html:active-view-transition .deck > .slide {
       slides[previous].querySelector("[data-morph]");
     function update() {
       if (current !== index) return;
+      // (A preview is one slide, shown as its page loads: there the clock has them all, as ever.)
+      if (previous < 0 && !embed && ambient && document.getAnimations) {
+        // No slide shows yet (nor does one the file marks as shown: its animations start with
+        // it below), so what runs now runs for the deck, not for a slide.
+        all.forEach(function (el) {
+          el.classList.remove("active");
+        });
+        document.getAnimations().forEach(function (animation) {
+          ambient.add(animation);
+        });
+      }
       slides.forEach(function (el, i) {
         morphNames(el, !!canMorph && i === index);
         el.classList.toggle("active", i === index);
       });
-      shownAt = document.timeline ? document.timeline.currentTime : null;
+      shownAt = now();
+      // The slide before took its animations with it.
+      settled = [];
+      settle();
     }
     if (canMorph) {
       morphNames(slides[previous], true);
@@ -1000,9 +1163,6 @@ html:active-view-transition .deck > .slide {
   // moved once it drifted, so nothing stutters. With `paused`, they are held at `at` instead of
   // running on from it (the timeline's playhead while it does not play), and `at: null` lets
   // the ones held so run again.
-  var driven = typeof WeakSet === "function" ? new WeakSet() : null;
-  var ended = driven && new WeakSet();
-  var held = driven && new WeakSet();
   function releaseTime() {
     if (!held || !document.getAnimations) return;
     document.getAnimations().forEach(function (animation) {
@@ -1015,19 +1175,14 @@ html:active-view-transition .deck > .slide {
     var slide = slides[current];
     if (!slide || (id && slide.id !== id) || !driven || !document.getAnimations || !(at >= 0)) return;
     var ms = at * 1000;
-    document.getAnimations().forEach(function (animation) {
+    animations().forEach(function (animation) {
       var effect = animation.effect;
-      var target = effect && effect.target;
       // CSS transitions (the slide's fade) are not the slide's timeline.
       // A preview has no slide before this one to fade from, only black: it is there at once.
-      if (embed && target === slide && animation.transitionProperty === "opacity") animation.finish();
-      if (typeof animation.animationName !== "string" || !target || !slide.contains(target)) return;
-      if (animation.playState === "paused" && !ended.has(animation) && !held.has(animation)) return;
-      if (!driven.has(animation)) {
-        var began = animation.startTime;
-        if (shownAt !== null && began !== null && began < shownAt - 50) return;
-        driven.add(animation);
-      }
+      if (embed && effect && effect.target === slide && animation.transitionProperty === "opacity") animation.finish();
+      if (!ownedBy(slide, animation)) return;
+      driven.add(animation);
+      remember(animation);
       var end = effect.getComputedTiming().endTime;
       if (ms >= end) {
         // Past its end it rests on its last frame instead of starting over.
@@ -1061,13 +1216,19 @@ html:active-view-transition .deck > .slide {
   // and goes with the pointer, whose moves over the slide only this page sees: it says so, and how
   // far above the bottom the pointer is ({ type: "slop:pointer", bottom }, at most every
   // POINTER_MS, often enough for the controls to follow), and hides the cursor while the
-  // presenter says the pointer rests ({ type: "slop:idle", idle }).
+  // presenter says the pointer rests ({ type: "slop:idle", idle }). It also says whether it
+  // plays the show by itself ({ type: "slop:playing", playing }, see `settle`).
   var POINTER_MS = 50;
   var pointerTold = 0;
   window.addEventListener("message", function (event) {
     var data = event.data;
     if (!framed || !data) return;
     if (data.type === "slop:go") navigate(String(data.key), !!data.shift);
+    if (data.type === "slop:playing") {
+      playing = !!data.playing;
+      // Stopped, the slide shows as it ends up again; playing, the narration clock has it.
+      settle();
+    }
     if (data.type === "slop:idle") {
       if (data.idle) root.setAttribute("data-slop-idle", "");
       else root.removeAttribute("data-slop-idle");

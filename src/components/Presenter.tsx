@@ -187,6 +187,17 @@ export function Presenter() {
   );
   // While it plays, the slide's animations keep with the narration.
   useEffect(() => onSlideClock(() => postSlideClock(frameRef.current, null)), []);
+  // Presented by hand, the player shows each slide as it ends up, without the animations timed
+  // to the narration (see `settle` in src-tauri/assets/runtime.js): it is told when the show plays.
+  const playing = autoplay.playing;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `post` reads the frame there is.
+  useEffect(() => {
+    post({ type: "slop:playing", playing });
+  }, [playing]);
+  // A page loaded while the show plays (the deck changed under it) knows so from its first
+  // frame, before any message reaches it: else it would show the slide as it ends up at first.
+  const loaded = useRef<{ shell: string; playing: boolean } | null>(null);
+  if (deck && loaded.current?.shell !== deck.shellHash) loaded.current = { shell: deck.shellHash, playing };
 
   if (!deck) return null;
   const shown = deck.slides.filter((s) => !s.hidden);
@@ -207,11 +218,12 @@ export function Presenter() {
           <iframe
             ref={frameRef}
             title="Presentation"
-            src={`${fileUrl(deck.id, `v=${deck.shellHash}&show`)}${hash}`}
+            src={`${fileUrl(deck.id, `v=${deck.shellHash}&show${loaded.current?.playing ? "&playing" : ""}`)}${hash}`}
             sandbox="allow-scripts"
             onLoad={(event) => {
               event.currentTarget.focus();
               post({ type: "slop:idle", idle });
+              post({ type: "slop:playing", playing });
             }}
             className="size-full border-0"
           />

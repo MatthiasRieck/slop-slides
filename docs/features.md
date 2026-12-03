@@ -213,7 +213,13 @@ shorter tour with screenshots and clips; "How it works" below refers to
   next around the slide's number, Play, the presenter view and **End show**; it comes up only
   when the pointer moves near the bottom of the show and goes when the pointer moves away or
   rests, so it stays out of the audience's way. The cursor comes with any move and goes after
-  it rests. With
+  it rests. Presented by hand, each slide shows as it ends up: animations timed to the
+  narration (delayed by a second or more) are on their last frame at once, so what comes in at
+  a word is there and what leaves again is gone, while entrances and endless loops still run
+  (loops staggered by their delays keep their offsets). With **Play** they play out with the
+  narration instead, and pausing shows the slide as it ends up again. The linter warns
+  (`timed-exit`) about anything timed to go away, as it is never seen when presenting by hand.
+  With
   several screens attached, a picker shows them as they are arranged, each with a screenshot
   of what is on it (on macOS this needs the Screen Recording permission; without it the picker
   shows the arrangement alone, as it does on Linux), to choose where the slides and the

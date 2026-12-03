@@ -764,8 +764,21 @@ fn flags_animations_timed_to_a_slide_that_start_with_the_deck() {
         ".a, .slide.active .b { animation: pop 1s 2s; }",
         "@media (min-width: 1px) { .word { animation-delay: 1500ms; } }",
         ".a { opacity: 0; } .word { animation: spin 2s linear infinite, pop 1s 4s both; }",
+        // The commas of an easing separate no animations.
+        ".word { animation: pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) 3.2s both; }",
         // A font import before the rule does not hide it.
         "@import url(https://fonts.googleapis.com/css2?family=Inter); .word { animation-delay: 2s; }",
+        // A time worked out from the slide's own, however.
+        ".word { animation-delay: max(var(--at), 1s); }",
+        ".word { animation-delay: min(2s, var(--at)); }",
+        ".word { animation-delay: clamp(1s, var(--at), 9s); }",
+        ".word { animation: pop .4s ease max(var(--at), 1s) both; }",
+        ".word { animation: pop .4s clamp(1s, calc(var(--i) * 1s), 9s) both; }",
+        // A "/*" in a string or an address starts no comment.
+        ".a::before { content: \"/*\"; } .word { animation-delay: 3s; }",
+        ".a { background: url( img/*.png ); } .word { animation-delay: 3s; } .b::after { content: \"*/\"; }",
+        // A comment among the declarations hides none of them.
+        ".word { /* later: 0.2s */ animation-delay: 3s; }",
     ] {
         assert_eq!(with(untimed), ["untimed-animation-delay"], "{untimed}");
     }
@@ -776,7 +789,11 @@ fn flags_animations_timed_to_a_slide_that_start_with_the_deck() {
         ".slide.active .a, .slide.active .b { animation-delay: 2s; }",
         "@keyframes pop { 0% { opacity: 0; } 100% { opacity: 1; } } .x { color: red; }",
         "/* .word { animation-delay: 3s; } */ .x { color: red; }",
+        // A declaration commented out delays nothing.
+        ".word { /* animation-delay: 3s; */ color: red; }",
+        ".word { animation: pop .4s both; /* animation: pop .4s 3s both; */ }",
         ".x { transition: opacity 0.3s 2s; }",
+        ".badge { animation: pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }",
         // A var() holding an easing is no delay, set in the styles or inline.
         ":root { --spring: cubic-bezier(.3, 1.4, .5, 1); } .badge { animation: pop .4s var(--spring) both; }",
         ":root { --ease: ease-in-out; } .logo { animation: float 3s var(--ease) infinite; }",
@@ -786,6 +803,117 @@ fn flags_animations_timed_to_a_slide_that_start_with_the_deck() {
     // A var() holding a time still delays, beside an easing one.
     let both = ":root { --spring: cubic-bezier(.3, 1.4, .5, 1); --at: 2s; } .w { animation: pop .4s var(--spring) var(--at) both; }";
     assert_eq!(with(both), ["untimed-animation-delay"], "{both}");
+}
+
+#[test]
+fn flags_timed_animations_that_leave_an_element_hidden() {
+    let with = |css: &str| {
+        rules(
+            &deck("<section class=\"slide\" id=\"a\"></section>")
+                .replace("<style>.slide {}</style>", &format!("<style>{css}</style>")),
+        )
+    };
+    let out = "@keyframes out { from { opacity: 1; } to { opacity: 0; } }";
+    for exit in [
+        ".slide.active .hint { animation: out 0.4s ease 6s forwards; }",
+        ".slide.active .hint { animation: in 0.4s 1s both, out .4s var(--gone) both; }",
+        ".slide.active .hint { animation-name: out; animation-delay: 4s; animation-fill-mode: forwards; }",
+        // The commas of an easing separate no animations.
+        ".slide.active .hint { animation: out 0.6s cubic-bezier(0.5, 0, 0.9, 0.4) var(--t2) forwards; }",
+        ".slide.active .hint { animation: in .4s cubic-bezier(.2, .8, .2, 1) both, out .5s cubic-bezier(.5, 0, 1, 1) 7s both; }",
+        // The delay, the fill mode or both set apart from the shorthand, before or after it.
+        ".slide.active .hint { animation: out .4s ease forwards; animation-delay: var(--at); }",
+        ".slide.active .hint { animation: out .4s ease both; animation-delay: 3s; }",
+        ".slide.active .hint { animation: out .4s 5s; animation-fill-mode: forwards; }",
+        ".slide.active .hint { animation: out .4s; animation-delay: max(var(--at), 1s); animation-fill-mode: both; }",
+        // Played the way it is written, said aloud.
+        ".slide.active .hint { animation: out .4s 5s normal both; animation-direction: normal; }",
+        // Back and forth, it ends hidden when its count comes to that; a direction or a count
+        // set before the shorthand counts for nothing.
+        ".slide.active .hint { animation: out .4s 5s alternate both; }",
+        ".slide.active .hint { animation: out .4s 5s 3 alternate both; }",
+        ".slide.active .hint { animation: out .4s 5s 2 alternate-reverse both; }",
+        ".slide.active .hint { animation: out .4s 5s both; animation-direction: alternate; animation-iteration-count: 3; }",
+        ".slide.active .hint { animation-direction: reverse; animation: out .4s 5s both; }",
+        ".slide.active .hint { animation-iteration-count: infinite; animation: out .4s 5s both; }",
+        ".slide.active .hint { animation: in .4s 5s both; animation-name: out; }",
+        // A "/*" in a string or an address starts no comment.
+        ".a::before { content: \"/*\"; } .slide.active .hint { animation: out .4s 5s both; }",
+        ".a { background: url(img/*.png); } .slide.active .hint { animation: out .4s 5s both; }",
+        ".a::before { content: 'it\\'s /*'; } .slide.active .hint { animation: out .4s 5s both; }",
+        // A comment beside it changes nothing.
+        ".slide.active .hint { /* leaves at the punchline */ animation: out .4s 5s both; }",
+    ] {
+        assert_eq!(with(&format!("{out} {exit}")), ["timed-exit"], "{exit}");
+    }
+    // Every way a last frame hides, also when it is not the last one written.
+    for frames in [
+        "0% { opacity: 1 } 100% { visibility: hidden }",
+        "to { display: none; } from { opacity: 1; }",
+        "50%, 100% { scale: 0 }",
+        "to { transform: translateY(20px) scale(0); }",
+    ] {
+        let css = format!(
+            "@keyframes gone {{ {frames} }} .slide.active .x {{ animation: gone 1s 3s both; }}"
+        );
+        assert_eq!(with(&css), ["timed-exit"], "{frames}");
+    }
+    for fine in [
+        // An entrance, however it is timed.
+        "@keyframes in { from { opacity: 0; } to { opacity: 1; } } .slide.active .w { animation: in .4s var(--at) both; }",
+        // An exit that is not timed, one that does not keep its end, and one hidden only midway.
+        ".slide.active .hint { animation: out 0.4s ease 0.3s forwards; }",
+        ".slide.active .hint { animation: out 0.4s ease 6s; }",
+        "@keyframes blink { 50% { opacity: 0; } to { opacity: 0.5; } } .slide.active .x { animation: blink 1s 3s both; }",
+        // A loop that ends hidden each time round comes back: in the shorthand and set apart.
+        ".slide.active .coin { animation: out 3s linear var(--d) infinite both; }",
+        ".slide.active .coin { animation-name: out; animation-delay: 2s; animation-fill-mode: both; animation-iteration-count: infinite; }",
+        // Played backwards, or back and forth, it may end on its first frame, where it shows.
+        ".slide.active .hint { animation: out .4s 5s reverse both; }",
+        ".slide.active .hint { animation: out .4s 5s 2 alternate both; }",
+        ".slide.active .hint { animation: out .4s 5s both; animation-direction: alternate-reverse; }",
+        ".slide.active .hint { animation: out .4s 5s 3 reverse both; }",
+        ".slide.active .hint { animation: out .4s 5s 1.5 both; }",
+        ".slide.active .hint { animation: out .4s 5s both; animation-iteration-count: 2; animation-direction: alternate; }",
+        // The shorthand sets everything: a delay or a fill mode before it counts for nothing.
+        ".slide.active .hint { animation-delay: 3s; animation: out .4s ease both; }",
+        ".slide.active .hint { animation-fill-mode: forwards; animation: out .4s 5s; }",
+        ".slide.active .hint { animation: out .4s 5s both; animation-fill-mode: none; }",
+        ".slide.active .hint { animation: out .4s 5s both; animation-delay: .2s; }",
+        ".slide.active .hint { animation: out .4s 5s both; animation-name: in; }",
+        // Set apart, too: neither kept, nor timed, nor ending.
+        ".slide.active .hint { animation: out .4s; animation-delay: 3s; }",
+        ".slide.active .hint { animation: out .4s forwards; animation-delay: .3s; }",
+        ".slide.active .hint { animation: out 3s 2s both; animation-iteration-count: infinite; }",
+        // Commented out, it does nothing: the rule, its keyframes' last frame, or the declaration.
+        "/* .slide.active .hint { animation: out .4s 6s forwards; } */",
+        ".slide.active .hint { /* animation: out .4s 6s forwards; */ color: red; }",
+        ".slide.active .hint { animation: out .4s forwards; /* animation-delay: 3s; */ }",
+        "@keyframes fade { from { opacity: 1; } /* to { opacity: 0; } */ to { opacity: .5; } } .slide.active .x { animation: fade 1s 3s both; }",
+        "/* @keyframes old { to { opacity: 0; } } */ @keyframes old { to { opacity: 1; } } .slide.active .x { animation: old 1s 3s both; }",
+        // Keyframes nothing times, and a rule that starts with the deck (another rule's matter).
+        ".slide.active .hint { animation: other 0.4s ease 6s forwards; }",
+    ] {
+        let css = format!("{out} {fine}");
+        assert!(with(&css).is_empty(), "{fine}: {:?}", with(&css));
+    }
+    // The keyframes may be in another style block than the rule, and the issue is on the rule's
+    // line, whatever comments (of more than one line, with letters of more than one byte) precede it.
+    let source = deck("<section class=\"slide\" id=\"a\"></section>").replace(
+        "<style>.slide {}</style>",
+        &format!("<style>{out}</style>\n<style>\n/* Große\n   Überschrift */\n.slide.active .hint {{ animation: out 1s 5s both; }}</style>"),
+    );
+    let issues = lint(&source, |_| true, &[]);
+    let issue = issues.iter().find(|i| i.rule == "timed-exit").unwrap();
+    assert_eq!(issue.severity, Severity::Warning);
+    assert!(
+        issue.message.contains("`.slide.active .hint`") && issue.message.contains("@keyframes out")
+    );
+    let line = source[..source.find(".slide.active .hint").unwrap()]
+        .matches('\n')
+        .count()
+        + 1;
+    assert_eq!(issue.line, line);
 }
 
 #[test]

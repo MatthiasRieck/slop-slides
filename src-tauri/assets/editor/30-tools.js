@@ -454,50 +454,151 @@
     return r.left <= s.right && s.left <= r.right && r.top <= s.bottom && s.top <= r.bottom;
   }
 
+  /** Whether an element with this computed `style` takes a z-index: positioned, or laid out by a flex or grid parent. */
+  function takesZ(el, style) {
+    if (style.position && style.position !== "static") return true;
+    var parent = el.parentElement;
+    return !!parent && /^(inline-)?(flex|grid)$/.test(getComputedStyle(parent).display || "");
+  }
+
   /**
-   * Moves the selection up or down the stack among its siblings with an inline z-index, so the
-   * layout stays put: "forward" / "backward" past the next element it overlaps (with `any`, the
-   * next one, overlapping or not), "front" / "back" past all of them.
+   * Where `el` stands in the stack: its `z` among what it stacks with (see STATIC_Z), whether it
+   * is `layered` (painted as one layer, apart from the plain content around it), and whether it
+   * is a stacking `context`: what is in it stacks together, and nothing outside goes in between.
+   */
+  function stackEntry(el) {
+    var style = getComputedStyle(el);
+    var z = parseInt(style.zIndex, 10);
+    var own = takesZ(el, style) && !isNaN(z);
+    var positioned = !!style.position && style.position !== "static";
+    var set = function (value) {
+      return !!value && value !== "none";
+    };
+    var context =
+      own ||
+      style.position === "fixed" ||
+      style.position === "sticky" ||
+      parseFloat(style.opacity) < 1 ||
+      set(style.transform) || set(style.translate) || set(style.scale) || set(style.rotate) ||
+      set(style.filter) || set(style.backdropFilter) || set(style.perspective) || set(style.clipPath) ||
+      set(style.maskImage || style.webkitMaskImage) ||
+      style.isolation === "isolate" ||
+      (!!style.mixBlendMode && style.mixBlendMode !== "normal") ||
+      /\b(paint|layout|strict|content)\b/.test(style.contain || "");
+    return { el: el, context: context, layered: positioned || context, z: own ? z : positioned || context ? 0 : STATIC_Z };
+  }
+
+  /**
+   * The stack `el` is in below `root`, from the outside in: the stacking contexts around it (and,
+   * for plain content, the layer that holds it), then `el` itself. Each stacks among what is in
+   * the one before. With `free`, as if `el` were a layer of its own, which a z-index makes it.
+   */
+  function stackOf(el, root, free) {
+    var chain = [stackEntry(el)];
+    var held = !free && !chain[0].layered;
+    for (var up = el.parentElement; up && up !== root; up = up.parentElement) {
+      var entry = stackEntry(up);
+      if (!entry.context && !(held && entry.layered)) continue;
+      chain.unshift(entry);
+      held = false;
+    }
+    return chain;
+  }
+
+  /** Where two stacks (see stackOf) part: the index of the first entries that differ. */
+  function forkOf(a, b) {
+    var i = 0;
+    while (a[i] && b[i] && a[i].el === b[i].el) i++;
+    return i;
+  }
+
+  function precedes(a, b) {
+    return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  /** Sorts stacks (see stackOf) as they paint, the top-most last: equal z-indexes paint in document order. */
+  function stackOrder(a, b) {
+    var i = forkOf(a, b);
+    if (!a[i] || !b[i]) return a.length - b.length;
+    return a[i].z - b[i].z || (precedes(a[i].el, b[i].el) ? -1 : 1);
+  }
+
+  /**
+   * What keeps `el` in when it goes down the stack: the nearest group, stacking context or box
+   * with a background or border around it (it would drop behind that), or the slide.
+   */
+  function stackHolder(el) {
+    for (var up = el.parentElement; up && up !== slide; up = up.parentElement) {
+      if (isGroup(up) || stackEntry(up).context || paintsBox(getComputedStyle(up))) return up;
+    }
+    return slide;
+  }
+
+  /** Everything in `root` that shows something of its own, wherever it sits in it. */
+  function stackedIn(root) {
+    var list = [];
+    walkContent(root, function (other) {
+      if (paints(other) && !isBackdrop(other)) list.push(other);
+      return other.namespaceURI === SVG_NS;
+    });
+    return list;
+  }
+
+  /**
+   * Moves the selection up or down the stack with an inline z-index, so the layout stays put:
+   * "forward" / "backward" past the next element it overlaps (with `any`, the next one,
+   * overlapping or not), "front" / "back" past all of them. Up, that is past everything on the
+   * slide, wherever it sits in the slide's markup: where a stacking context around the selection
+   * keeps it below something, that context goes up with it. Down, it stays in what holds it
+   * (see stackHolder).
    */
   function restack(where, any) {
     var el = selected;
-    if (!el || !slide.contains(el) || ["front", "forward", "backward", "back"].indexOf(where) < 0) return;
-    var parent = el.parentElement;
-    // From the Layers panel, it goes among the layers it is listed with, wherever they sit.
-    var siblings = any ? inDocumentOrder(layerPeers(el)) : Array.prototype.filter.call(parent.children, function (s) {
-      return !/^(script|style|template)$/i.test(s.tagName) && !s.classList.contains("notes") && !s.classList.contains("narration") && !s.classList.contains("slop-review");
-    });
-    var layer = function (s) {
-      var style = getComputedStyle(s);
-      var z = parseInt(style.zIndex, 10);
-      var positioned = style.position && style.position !== "static";
-      return { el: s, i: siblings.indexOf(s), z: positioned ? (isNaN(z) ? 0 : z) : STATIC_Z };
-    };
-    var order = function (a, b) {
-      return a.z - b.z || a.i - b.i;
-    };
-    var mine = layer(el);
+    if (!el || !slide.contains(el) || el === slide || ["front", "forward", "backward", "back"].indexOf(where) < 0) return;
     var up = where === "front" || where === "forward";
-    var past = siblings
-      .filter(function (s) {
-        return s !== el && (any || where === "front" || where === "back" || overlaps(s, el));
-      })
-      .map(layer)
-      .filter(function (o) {
-        return up ? order(o, mine) > 0 : order(o, mine) < 0;
-      })
-      .sort(order);
-    if (!past.length) return;
-    var target = where === "front" || where === "backward" ? past[past.length - 1] : past[0];
-    // Equal z-indexes paint in document order.
-    var z = up
-      ? target.z === STATIC_Z ? 0 : target.i < mine.i ? target.z : target.z + 1
-      : target.z === STATIC_Z ? -1 : target.i > mine.i ? target.z : target.z - 1;
-    var style = getComputedStyle(el);
-    if (!style.position || style.position === "static") el.style.position = "relative";
-    el.style.zIndex = String(z);
-    // Below zero it would drop behind its parent's background, unless the parent keeps it in.
-    if (z < 0 && parent !== slide) parent.style.isolation = "isolate";
+    var all = where === "front" || where === "back";
+    var root = any || up ? slide : stackHolder(el);
+    // From the Layers panel, it goes among the layers it is listed with.
+    var others = (any ? layerPeers(el) : stackedIn(root)).filter(function (other) {
+      return other !== el && !other.contains(el) && !el.contains(other);
+    });
+    var moved = false;
+    // All the way takes a pass per stacking context around it: each one is a stack of its own.
+    for (var pass = 0; pass < STACK_PASSES; pass++) {
+      var mine = stackOf(el, root);
+      var past = others
+        .filter(function (other) {
+          return any || all || overlaps(other, el);
+        })
+        .map(function (other) {
+          return stackOf(other, root);
+        })
+        .filter(function (other) {
+          return up ? stackOrder(other, mine) > 0 : stackOrder(other, mine) < 0;
+        })
+        .sort(stackOrder);
+      if (!past.length) break;
+      var target = where === "front" || where === "backward" ? past[past.length - 1] : past[0];
+      // What moves is what stacks with the target: the selection, or the context around it.
+      var free = stackOf(el, root, true);
+      var fork = forkOf(free, target);
+      var it = free[fork];
+      var that = target[fork];
+      var first = precedes(it.el, that.el);
+      // Equal z-indexes paint in document order.
+      var z = up
+        ? that.z === STATIC_Z ? 0 : first ? that.z + 1 : that.z
+        : that.z === STATIC_Z ? -1 : first ? that.z : that.z - 1;
+      var style = getComputedStyle(it.el);
+      if (!style.position || style.position === "static") it.el.style.position = "relative";
+      it.el.style.zIndex = String(z);
+      // Below zero it would drop behind the background of what holds it, unless that keeps it in.
+      var holder = z < 0 ? stackHolder(it.el) : slide;
+      if (holder !== slide && !stackEntry(holder).context) holder.style.isolation = "isolate";
+      moved = true;
+      if (!all) break;
+    }
+    if (!moved) return;
     placeHandles();
     commit();
   }

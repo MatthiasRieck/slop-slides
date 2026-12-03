@@ -213,7 +213,10 @@
      edit toolbar).
    - { type: "slop:edit-order", to, path, any } moves it "front", "forward", "backward" or "back"
      among the elements it overlaps, with an inline z-index; with `path` (from the Layers panel),
-     the element there, and with `any`, past the next layer whether or not they overlap.
+     the element there, and with `any`, past the next layer whether or not they overlap. Up, it
+     goes past everything on the slide, however deep either sits in the slide's markup (raising
+     the stacking context around it where that holds it down); down, it stays in the group,
+     stacking context or box around it.
    - { type: "slop:edit-size-mode", mode: "resize" | "stretch" } sets how handles change size.
    - { type: "slop:edit-delete" } removes it.
    - { type: "slop:edit-select-all" } selects everything on the slide, like ⌘A.

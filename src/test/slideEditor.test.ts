@@ -2542,8 +2542,77 @@ describe("slide editor", () => {
         expect(e.$("h1").style.zIndex).toBe("3");
       });
 
-      it("keeps an element sent behind its siblings inside its parent", () => {
+      it("brings an element in a wrapper in front of everything on the slide", () => {
         const e = editor();
+        e.$(".shape").setAttribute("style", "background: rgb(10, 20, 30); position: absolute; z-index: 7");
+        const first = e.$(".card p");
+        e.down(first);
+        e.fromParent({ type: "slop:edit-order", to: "front" });
+        // Past the shape next to its wrapper, not only the paragraph next to it.
+        expect(first.style).toMatchObject({ position: "relative", zIndex: "8" });
+        expect(e.$(".card").getAttribute("style")).toBeNull();
+        expect(e.commits()).toHaveLength(1);
+        e.fromParent({ type: "slop:edit-order", to: "front" });
+        expect(e.commits()).toHaveLength(1);
+      });
+
+      it("raises the stacking context that holds an element down, then the element in it", () => {
+        const e = editor();
+        const card = e.$(".card");
+        card.setAttribute("style", "position: relative; z-index: 1");
+        e.$(".shape").setAttribute("style", "background: rgb(10, 20, 30); position: absolute; z-index: 7");
+        const first = e.$(".card p");
+        e.down(first);
+        e.fromParent({ type: "slop:edit-order", to: "front" });
+        // No z-index of its own gets it out of the card, so the card goes above the shape.
+        expect(card.style.zIndex).toBe("8");
+        // And in the card, it goes above the paragraph after it.
+        expect(first.style).toMatchObject({ position: "relative", zIndex: "0" });
+        expect(e.commits()).toHaveLength(1);
+      });
+
+      it("goes by the stacking context an element is in, not that element's own z-index", () => {
+        const e = editor();
+        e.$(".card").setAttribute("style", "position: relative; z-index: 2");
+        e.$(".card p").setAttribute("style", "position: relative; z-index: 50");
+        const h1 = e.$("h1");
+        e.down(h1);
+        e.fromParent({ type: "slop:edit-order", to: "front" });
+        expect(h1.style.zIndex).toBe("3");
+        // The paragraph's 50 counts in its card only: the title is above it already.
+        e.fromParent({ type: "slop:edit-order", to: "forward" });
+        expect(h1.style.zIndex).toBe("3");
+        expect(e.commits()).toHaveLength(1);
+      });
+
+      it("counts what stacks as a layer without being positioned", () => {
+        const e = editor();
+        // See-through, so painted with the positioned elements, in document order.
+        e.$(".shape").setAttribute("style", "background: rgb(10, 20, 30); opacity: 0.5");
+        const h1 = e.$("h1");
+        e.down(h1);
+        e.fromParent({ type: "slop:edit-order", to: "front" });
+        expect(h1.style.zIndex).toBe("1");
+        // An isolated card keeps what is in it together, like one with a z-index.
+        e.$(".card").setAttribute("style", "isolation: isolate");
+        e.$(".card p").setAttribute("style", "position: relative; z-index: 50");
+        e.fromParent({ type: "slop:edit-order", to: "front" });
+        expect(h1.style.zIndex).toBe("1");
+      });
+
+      it("sends an element in a see-through wrapper behind everything on the slide", () => {
+        const e = editor();
+        const second = e.$(".card p:nth-child(2)");
+        e.down(second);
+        e.fromParent({ type: "slop:edit-order", to: "back" });
+        // Behind the title before its wrapper too; the wrapper has no background to drop behind.
+        expect(second.style).toMatchObject({ position: "relative", zIndex: "-1" });
+        expect(e.$(".card").style.isolation).toBe("");
+      });
+
+      it("keeps an element sent behind its siblings inside the box that holds it", () => {
+        const e = editor();
+        e.$(".card").setAttribute("style", "background: rgb(1, 2, 3)");
         // The first paragraph is at the back already.
         e.down(e.$(".card p"));
         e.fromParent({ type: "slop:edit-order", to: "back" });

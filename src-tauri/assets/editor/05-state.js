@@ -62,6 +62,8 @@
   var JUSTIFY = { top: "flex-start", middle: "center", bottom: "flex-end" };
   // Non-positioned elements paint below positioned ones at z-index 0 and above those below it.
   var STATIC_Z = -0.5;
+  // Bringing an element to the front takes a pass per stacking context around it, at most this many.
+  var STACK_PASSES = 32;
   // A dropped image fits in a third of the slide's width and half its height; images dropped
   // together fan out by this many slide pixels. Without a known size, it is this wide.
   var DROP_CASCADE = 40;

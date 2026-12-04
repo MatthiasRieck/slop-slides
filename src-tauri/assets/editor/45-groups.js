@@ -210,19 +210,12 @@
     return clip(kind);
   }
 
-  /**
-   * `list` in the order it paints, the top-most last: by z-index (positioned elements above the
-   * others, as with no z-index at all), then in the slide's order.
-   */
+  /** `list` in the order it paints, the top-most last (see stackOrder). */
   function paintOrder(list) {
-    return inDocumentOrder(list).map(function (el, i) {
-      var style = getComputedStyle(el);
-      var z = parseInt(style.zIndex, 10);
-      return { el: el, i: i, z: style.position && style.position !== "static" ? (isNaN(z) ? 0 : z) : STATIC_Z };
-    }).sort(function (a, b) {
-      return a.z - b.z || a.i - b.i;
-    }).map(function (o) {
-      return o.el;
+    return list.map(function (el) {
+      return stackOf(el, slide);
+    }).sort(stackOrder).map(function (stack) {
+      return stack[stack.length - 1].el;
     });
   }
 

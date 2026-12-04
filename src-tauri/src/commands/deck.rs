@@ -4,6 +4,7 @@ use std::path::Path;
 
 use tauri::{AppHandle, State, Window};
 
+use super::templates::fresh_library;
 use super::{
     changing, current_session, focus, reading, saving, sessions, workspace_root, CreatedSlide,
 };
@@ -18,17 +19,23 @@ use crate::history::{self, Change, Source};
 use crate::lint;
 use crate::pptx;
 use crate::review;
+use crate::settings::Settings;
 use crate::size;
 use crate::templates;
 use crate::workspace::{self, OpenWorkspace};
 
 /// Creates a deck in its own folder at the root of the open workspace.
 #[tauri::command(async)]
-pub fn create_deck(window: Window, title: String, template: Option<String>) -> Result<Deck> {
-    let root = templates::user_root()?;
+pub fn create_deck(
+    window: Window,
+    settings: State<Settings>,
+    title: String,
+    template: Option<String>,
+) -> Result<Deck> {
+    // A template from a repository is taken as the repository has it now.
     let source = template
         .as_deref()
-        .map(|t| templates::source(&root, t))
+        .map(|t| templates::source(&fresh_library(&settings, t, None)?, t))
         .transpose()?;
     let template = template
         .as_deref()

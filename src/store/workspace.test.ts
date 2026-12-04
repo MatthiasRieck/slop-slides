@@ -698,6 +698,26 @@ describe("opening and creating decks", () => {
     expect(useApp.getState().chatKey).toBe(DECK.id);
   });
 
+  it("createDeck reads the templates again after one from a template source, which was just updated", async () => {
+    const useApp = await freshStore();
+    const own = { id: "mine", title: "Mine", builtin: false, path: "/t/mine", slides: ["a"] };
+    const linked = { id: "brand", title: "Brand", builtin: false, path: "/s/brand", source: "/s", slides: ["a"] };
+    const now = [own, { ...linked, slides: ["a", "b"] }];
+    backend({
+      create_deck: () => DECK,
+      open_deck: () => DECK,
+      load_chat: () => null,
+      agent_running: () => false,
+      list_templates: () => now,
+    });
+    useApp.setState({ templates: [own, linked] });
+    await useApp.getState().createDeck("Talk", "mine");
+    expect(calls("list_templates")).toEqual([]);
+    await useApp.getState().createDeck("Talk", "brand");
+    expect(calls("create_deck")[1]).toEqual({ title: "Talk", template: "brand" });
+    await vi.waitFor(() => expect(useApp.getState().templates).toEqual(now));
+  });
+
   it("createDeck reports failures", async () => {
     const useApp = await freshStore();
     backend({

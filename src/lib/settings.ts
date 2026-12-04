@@ -22,6 +22,12 @@ export interface AppSettings {
    * `SlopSlides` in the user's documents. `api.libraryFolder` gives where that is.
    */
   libraryFolder: string | null;
+  /**
+   * Where templates come from besides the app and `~/.slopslides/templates`: folders (full paths)
+   * and git repositories (URLs, with `#branch` to follow one), read where they are, so a deck made
+   * from one of their templates takes it as it is then.
+   */
+  templateSources: string[];
 }
 
 /** A change to the settings: only what it names changes. */
@@ -31,6 +37,8 @@ export interface SettingsPatch {
   providers?: Partial<Record<Provider, { enabled: boolean }>>;
   /** Null goes back to the default folder. */
   libraryFolder?: string | null;
+  /** All of them, in order: the list is replaced. */
+  templateSources?: string[];
 }
 
 /** One thing the agents need from the computer, and whether it is there (see `api.checkEnvironment`). */
@@ -54,6 +62,7 @@ export function defaultSettings(): AppSettings {
     rewind: "ask",
     providers: { claude: { enabled: true }, codex: { enabled: true }, copilot: { enabled: true } },
     libraryFolder: null,
+    templateSources: [],
   };
 }
 
@@ -71,6 +80,10 @@ export function readSettings(value: unknown): AppSettings {
   if (typeof value.libraryFolder === "string" && value.libraryFolder.trim()) {
     settings.libraryFolder = value.libraryFolder.trim();
   }
+  if (Array.isArray(value.templateSources)) {
+    const named = value.templateSources.filter((s): s is string => typeof s === "string" && !!s.trim());
+    settings.templateSources = [...new Set(named.map((s) => s.trim()))];
+  }
   const providers = isRecord(value.providers) ? value.providers : {};
   for (const id of PROVIDER_IDS) {
     const saved = providers[id];
@@ -87,6 +100,7 @@ export function patchSettings(settings: AppSettings, patch: SettingsPatch): AppS
     rewind: patch.rewind ?? settings.rewind,
     providers: { ...settings.providers, ...patch.providers },
     libraryFolder: patch.libraryFolder === undefined ? settings.libraryFolder : patch.libraryFolder,
+    templateSources: patch.templateSources ?? settings.templateSources,
   };
 }
 

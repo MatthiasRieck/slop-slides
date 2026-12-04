@@ -35,7 +35,12 @@ export const createSettingsSlice: Slice<SettingsSlice> = (_set, _get, app) => ({
  * shows the app in their appearance, and moves the model selection off a provider they turn off.
  */
 export function adoptSettings(app: AppStore, settings: AppSettings) {
+  const before = app.getState().settings.templateSources;
   app.setState({ settings });
+  // Other sources, other templates: the pickers that already have theirs read them again.
+  const sources = settings.templateSources;
+  const same = before.length === sources.length && before.every((source, i) => source === sources[i]);
+  if (!same && app.getState().templates !== undefined) void app.getState().refreshTemplates();
   applyAppearance(settings.appearance);
   reconcileModels(app);
 }

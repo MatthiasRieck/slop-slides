@@ -196,7 +196,12 @@ shorter tour with screenshots and clips; "How it works" below refers to
   `~/.slopslides/templates/<name>/deck.html`. Pick a style when creating a deck or in the
   deck's settings (it puts a restyle request in the chat, and says so; an empty deck
   takes it at once); the same page has **Save deck as template**, which copies the deck there
-  with its text replaced by placeholder words. The rail's `+` shows a blank slide and every
+  with its text replaced by placeholder words. Settings › General › **Template sources** links
+  templates kept somewhere else, as folders or git repositories (a URL, with `#branch` to follow
+  a branch; one folder per template, or a `deck.html` at the top): they are marked **Linked**,
+  are never copied, and a repository is pulled when the templates are listed and whenever a deck
+  is made from one of its templates, so new decks take the version the repository has then.
+  **Update now** pulls them all and says what each has, or why it could not be reached. The rail's `+` shows a blank slide and every
   layout of the deck's style as thumbnails and adds the one you click; **Layout** below the
   slide asks the agent to rebuild the current slide on a layout.
 - **Slide size:** the deck's settings set every slide's canvas: landscape,

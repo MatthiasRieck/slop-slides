@@ -212,14 +212,31 @@ export interface NarrationSettings {
 export interface TemplateSummary {
   id: string;
   title: string;
-  /** Ships with the app; otherwise it is the user's, in `~/.slopslides/templates/<id>`. */
+  /**
+   * Ships with the app; otherwise it is the user's, in `~/.slopslides/templates/<id>`, or one of a
+   * template source's (see `source`).
+   */
   builtin: boolean;
-  /** Folder of a user template. */
+  /** Folder of a template that does not ship with the app. */
   path: string | null;
+  /** The template source it comes from, as the settings name it (`AppSettings.templateSources`). */
+  source?: string | null;
   /** Slide ids, one per layout, in order. */
   slides: string[];
   /** The template's slide size, which a deck made from it takes. */
   size?: SizeInfo;
+}
+
+/** How one template source is doing (see `api.syncTemplateSources`). */
+export interface TemplateSourceStatus {
+  /** The source as the settings name it. */
+  source: string;
+  /** Whether it could be read, a repository brought up to date, just now. */
+  ok: boolean;
+  /** What went wrong, when something did. */
+  detail: string;
+  /** How many templates it has; a repository out of reach still has those of its last copy. */
+  templates: number;
 }
 
 /** What pasting into a deck brings in (see `paste_from_clipboard`). */
@@ -821,8 +838,10 @@ export const api = {
   busyProviders: () => invoke<Provider[]>("busy_providers"),
   /** What the agents need from the computer besides their CLIs: git, and an MCP config that parses. */
   checkEnvironment: () => invoke<EnvironmentCheck[]>("check_environment"),
-  /** The user's templates first, then the built-in ones. */
+  /** The user's templates first, then those of the template sources, then the built-in ones. */
   listTemplates: () => invoke<TemplateSummary[]>("list_templates"),
+  /** Brings every template source up to date (repositories are pulled) and says how each is doing. */
+  syncTemplateSources: () => invoke<TemplateSourceStatus[]>("sync_template_sources"),
   /** Copies the template into the workspace's session for the agent; returns its absolute path. */
   stageTemplate: (id: string, template: string) => invoke<string>("stage_template", { id, template }),
   /** Gives a deck without slides the template's styles. */

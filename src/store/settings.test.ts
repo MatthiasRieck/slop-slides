@@ -22,6 +22,7 @@ describe("the app's settings", () => {
       rewind: "deck",
       providers: { claude: { enabled: true }, codex: { enabled: false }, copilot: { enabled: true } },
       libraryFolder: "/Volumes/work/decks",
+      templateSources: ["https://example.com/acme/templates.git"],
     };
     hand(handed);
     expect((await freshStore()).getState().settings).toEqual(handed);
@@ -34,6 +35,7 @@ describe("the app's settings", () => {
       rewind: "ask",
       providers: { claude: { enabled: true }, codex: { enabled: true }, copilot: { enabled: true } },
       libraryFolder: null,
+      templateSources: [],
     });
   });
 
@@ -82,6 +84,27 @@ describe("updateSettings", () => {
     expect(useApp.getState().settings).toBe(before);
     expect(lastError(useApp.getState())).toBe("At least one provider has to stay on.");
     expect(dark()).toBe(false);
+  });
+});
+
+describe("a change to the template sources", () => {
+  const LINKED = { id: "brand", title: "Brand", builtin: false, path: "/shared/brand", slides: ["title"] };
+
+  it("has the templates read again, once a picker has them", async () => {
+    const useApp = await freshStore();
+    backend({ ...settingsBackend(), list_templates: () => [LINKED] });
+    // Nobody looked at the templates yet: they are read when somebody does.
+    await useApp.getState().updateSettings({ templateSources: ["/shared"] });
+    expect(calls("list_templates")).toEqual([]);
+
+    useApp.setState({ templates: [] });
+    await useApp.getState().updateSettings({ templateSources: ["/shared", "https://example.com/t.git"] });
+    await vi.waitFor(() => expect(useApp.getState().templates).toEqual([LINKED]));
+    expect(calls("list_templates")).toHaveLength(1);
+
+    // Another setting, the same sources: the templates stay.
+    await useApp.getState().updateSettings({ appearance: "dark" });
+    expect(calls("list_templates")).toHaveLength(1);
   });
 });
 

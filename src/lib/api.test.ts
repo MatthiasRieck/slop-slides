@@ -372,6 +372,7 @@ const CASES = [
   ["busyProviders", () => api.busyProviders(), "busy_providers", undefined],
   ["checkEnvironment", () => api.checkEnvironment(), "check_environment", undefined],
   ["listTemplates", () => api.listTemplates(), "list_templates", undefined],
+  ["syncTemplateSources", () => api.syncTemplateSources(), "sync_template_sources", undefined],
   ["stageTemplate", () => api.stageTemplate("talk", "swiss"), "stage_template", { id: "talk", template: "swiss" }],
   ["applyTemplate", () => api.applyTemplate("talk", "swiss"), "apply_template", { id: "talk", template: "swiss" }],
   [

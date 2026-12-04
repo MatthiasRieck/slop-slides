@@ -238,8 +238,12 @@ function StylePanel(props: {
                   <span className="flex items-center gap-1 text-2xs">
                     <span className="truncate">{t.title}</span>
                     {!t.builtin && (
-                      <Badge variant="secondary" className={tag}>
-                        Yours
+                      <Badge
+                        variant="secondary"
+                        className={tag}
+                        {...(t.source && { title: `From the template source ${t.source}` })}
+                      >
+                        {t.source ? "Linked" : "Yours"}
                       </Badge>
                     )}
                     {t.id === current && <Check className="size-3 text-primary" />}
@@ -337,6 +341,12 @@ function SaveAsTemplate() {
   );
 }
 
+/** Said after a template's title where it does not ship with the app: whose it is. */
+function originNote(template: TemplateSummary): string {
+  if (template.builtin) return "";
+  return template.source ? " (linked)" : " (yours)";
+}
+
 /** What the style choice calls leaving the style to the agent. */
 const ANY_STYLE = "";
 
@@ -353,7 +363,7 @@ export function TemplateSelect(props: {
   const templates = useTemplates();
   const items = [
     { value: ANY_STYLE, label: "Any style" },
-    ...(templates ?? []).map((t) => ({ value: t.id, label: `${t.title}${t.builtin ? "" : " (yours)"}` })),
+    ...(templates ?? []).map((t) => ({ value: t.id, label: `${t.title}${originNote(t)}` })),
   ];
   return (
     <Select

@@ -669,6 +669,7 @@ fn serves_files_inside_sessions_only() {
 #[test]
 fn serves_a_template_with_its_runtime_and_a_tag() {
     let root = TempDir::new("proto");
+    let root = templates::Library::user(&root);
     let builtin = find_in_template(&root, "swiss", "deck.html").unwrap();
     assert_eq!(builtin.mime, "text/html; charset=utf-8");
     assert!(builtin.tag.is_some());

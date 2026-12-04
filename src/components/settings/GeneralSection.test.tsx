@@ -105,6 +105,12 @@ describe("GeneralSection", () => {
     expect(screen.queryByText(/review marks/i)).toBeNull();
   });
 
+  it("has the template sources after the library", () => {
+    render(<GeneralSection />);
+    const headings = screen.getAllByRole("heading", { level: 4 }).map((heading) => heading.textContent);
+    expect(headings.slice(-2)).toEqual(["Folder for new decks", "Template sources"]);
+  });
+
   describe("the library", () => {
     it("shows where it is, beside the button that reveals it", async () => {
       backend({ library_folder: () => "/lib" });

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::agent::Provider;
 use crate::error::{Error, Result};
 use crate::files;
+use crate::templates::sources;
 
 const FILE: &str = "settings.json";
 /// Where a settings file that could not be read is moved, for the user to look at.
@@ -99,6 +100,10 @@ pub struct AppSettings {
     /// The library, where new decks from the start screen go: an absolute path, or None for
     /// `SlopSlides` in the user's documents (see [`files::library_root`]).
     pub library_folder: Option<String>,
+    /// Where templates come from besides the app and `~/.slopslides/templates`: folders (full
+    /// paths) and git repositories (URLs), in the order their templates are listed (see
+    /// [`crate::templates::sources`]).
+    pub template_sources: Vec<String>,
 }
 
 impl AppSettings {
@@ -112,6 +117,10 @@ impl AppSettings {
         self.library_folder = self
             .library_folder
             .and_then(|folder| library_folder(&folder).ok().flatten());
+        // Nor is everything a source: what is none is left out.
+        let named = std::mem::take(&mut self.template_sources);
+        let kept = named.iter().filter(|s| sources::parse(s).is_ok()).cloned();
+        self.template_sources = template_sources(&kept.collect::<Vec<_>>()).unwrap_or_default();
         self
     }
 }
@@ -126,6 +135,8 @@ pub struct SettingsPatch {
     /// `null` goes back to the default folder, which leaving it out does not.
     #[serde(deserialize_with = "present")]
     library_folder: Option<Option<String>>,
+    /// All of them, in order: the list is replaced.
+    template_sources: Option<Vec<String>>,
 }
 
 /// A field that is there, `null` included: only one left out is None.
@@ -150,6 +161,19 @@ fn library_folder(folder: &str) -> Result<Option<String>> {
         )));
     }
     Ok(Some(folder.to_string()))
+}
+
+/// `named` as the settings keep the template sources: trimmed, each once, and an error when
+/// one is neither a folder's full path nor a repository's URL.
+fn template_sources(named: &[String]) -> Result<Vec<String>> {
+    let mut kept: Vec<String> = Vec::new();
+    for spec in named.iter().map(|spec| spec.trim()) {
+        sources::parse(spec)?;
+        if !kept.iter().any(|known| known == spec) {
+            kept.push(spec.to_string());
+        }
+    }
+    Ok(kept)
 }
 
 /// The providers a [`SettingsPatch`] changes.
@@ -184,6 +208,9 @@ fn patched(
             Some(folder) => library_folder(folder)?,
             None => None,
         };
+    }
+    if let Some(named) = &patch.template_sources {
+        next.template_sources = template_sources(named)?;
     }
     if let Some(appearance) = patch.appearance {
         next.appearance = appearance;
@@ -376,6 +403,7 @@ mod tests {
                     "copilot": { "enabled": true },
                 },
                 "libraryFolder": null,
+                "templateSources": [],
             })
         );
     }
@@ -519,6 +547,7 @@ mod tests {
                     "copilot": { "enabled": false },
                 },
                 "libraryFolder": null,
+                "templateSources": [],
             })
         );
         // Written whole, through a temporary file that is gone again.
@@ -571,6 +600,44 @@ mod tests {
             .update(&patch(json!({ "libraryFolder": " " })), &[], |_| {})
             .unwrap();
         assert_eq!(next.library_folder, None);
+    }
+
+    #[test]
+    fn template_sources_are_folders_and_repositories_each_once() {
+        let home = TempDir::new("settings");
+        let settings = Settings::load(&home);
+        let folder = home.join("shared").to_string_lossy().into_owned();
+        let repo = "https://example.com/acme/templates.git#main";
+        let named = json!({ "templateSources": [format!(" {folder} "), repo, folder] });
+        let next = settings.update(&patch(named), &[], |_| {}).unwrap();
+        assert_eq!(next.template_sources, [folder.as_str(), repo]);
+        assert_eq!(saved(&home)["templateSources"], json!([folder, repo]));
+        assert_eq!(Settings::load(&home).get().template_sources.len(), 2);
+
+        // Another setting leaves them; a list replaces them.
+        let next = settings
+            .update(&patch(json!({ "appearance": "dark" })), &[], |_| {})
+            .unwrap();
+        assert_eq!(next.template_sources.len(), 2);
+        let next = settings
+            .update(&patch(json!({ "templateSources": [repo] })), &[], |_| {})
+            .unwrap();
+        assert_eq!(next.template_sources, [repo]);
+
+        // What is no source is refused, and nothing changes.
+        for bad in ["templates", "--upload-pack=x", ""] {
+            let named = json!({ "templateSources": [repo, bad] });
+            let error = settings.update(&patch(named), &[], |_| {}).unwrap_err();
+            assert!(error.to_string().contains("template source"), "{error}");
+        }
+        assert_eq!(settings.get().template_sources, [repo]);
+
+        // A file edited by hand keeps the ones that are sources.
+        home.write(
+            FILE,
+            json!({ "templateSources": ["nope", repo, repo] }).to_string(),
+        );
+        assert_eq!(Settings::load(&home).get().template_sources, [repo]);
     }
 
     #[test]

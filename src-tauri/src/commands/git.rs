@@ -112,3 +112,10 @@ pub fn create_branch(id: String, name: String) -> Result<()> {
 pub fn switch_branch(id: String, name: String) -> Result<()> {
     reading(&id, |file| git::switch_branch(file, &name))
 }
+
+/// The newest commits of the deck's repository, with their parents and the names that point at
+/// them, for the commit graph; `limit` is how many at most (300 unless said).
+#[tauri::command(async)]
+pub fn commit_history(id: String, limit: Option<usize>) -> Result<git::CommitGraph> {
+    git::commit_history(&deck::deck_file(&id)?, limit)
+}

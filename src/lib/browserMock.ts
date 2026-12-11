@@ -1,5 +1,5 @@
 // Dev-only: when the UI runs in a plain browser, fake the Tauri IPC with read-only data
-// served by dev/browserPreview.ts, which also stages and unstages the files around a deck and makes and switches branches. Never loaded inside the desktop app.
+// served by dev/browserPreview.ts, which also stages and unstages the files around a deck, makes and switches branches and lists the commits. Never loaded inside the desktop app.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
@@ -213,6 +213,8 @@ export function installBrowserMock() {
             id: String(a.id),
             name: String(a.name),
           });
+        case "commit_history":
+          return fromServer("history", { id: String(a.id), ...(a.limit ? { limit: String(a.limit) } : {}) });
         case "discard_file":
           throw new Error("Discarding a file is not available in the browser preview.");
         case "save_deck_source":

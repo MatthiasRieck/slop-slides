@@ -267,6 +267,7 @@ const CASES = [
   ["branches", () => api.branches("talk"), "branches", { id: "talk" }],
   ["createBranch", () => api.createBranch("talk", "q3"), "create_branch", { id: "talk", name: "q3" }],
   ["switchBranch", () => api.switchBranch("talk", "main"), "switch_branch", { id: "talk", name: "main" }],
+  ["commitHistory", () => api.commitHistory("talk", 50), "commit_history", { id: "talk", limit: 50 }],
   ["lintDeck", () => api.lintDeck("talk"), "lint_deck", { id: "talk" }],
   [
     "createImageExportDir",

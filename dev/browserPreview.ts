@@ -344,6 +344,56 @@ export function switchBranch(file: string, name: string) {
   gitWrite(dir, ["switch", "-q", "--no-guess", name]);
 }
 
+/** A name of `%D` with full ref names, as `parse_refs` in src-tauri/src/git/log.rs reads it; null for one left out. */
+function graphRef(entry: string) {
+  if (entry === "HEAD") return { kind: "head", name: "HEAD" };
+  const kinds = [
+    ["HEAD -> refs/heads/", "head"],
+    ["tag: refs/tags/", "tag"],
+    ["refs/heads/", "branch"],
+    ["refs/remotes/", "remote"],
+  ] as const;
+  const found = kinds.find(([prefix]) => entry.startsWith(prefix));
+  if (!found || (found[1] === "remote" && entry.endsWith("/HEAD"))) return null;
+  return { kind: found[1], name: entry.slice(found[0].length) };
+}
+
+const REF_ORDER = ["head", "branch", "remote", "tag"];
+
+/** Like `history` in src-tauri/src/git/log.rs: the newest commits of the repository around the deck `file`. */
+export function commitHistory(file: string, limit = 300) {
+  const dir = path.dirname(file);
+  const head = gitLine(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]) || null;
+  const most = Math.max(1, limit);
+  const format = ["%H", "%h", "%P", "%an", "%at", "%D", "%s"].join("%x1f");
+  const args = ["log", "--date-order", "--decorate=full", "--decorate-refs-exclude=refs/stash", "-z"];
+  args.push(`--max-count=${most + 1}`, `--format=${format}`, "--branches", "--tags", "--remotes");
+  if (head) args.push("HEAD");
+  const commits = gitPaths(dir, [...args, "--"]).map((record) => {
+    const [hash = "", shortHash = "", parents = "", author = "", date = "", refs = "", ...subject] =
+      record.split("\x1f");
+    return {
+      hash,
+      shortHash,
+      parents: parents.split(" ").filter(Boolean),
+      author,
+      date: Number(date) || 0,
+      subject: subject.join("\x1f"),
+      refs: refs
+        .split(", ")
+        .map(graphRef)
+        .filter((ref) => ref !== null)
+        .sort((a, b) => REF_ORDER.indexOf(a.kind) - REF_ORDER.indexOf(b.kind)),
+      head: hash === head,
+    };
+  });
+  return {
+    commits: commits.slice(0, most),
+    uncommitted: gitPaths(dir, ["status", "--porcelain", "-z"]).length > 0,
+    hasMore: commits.length > most,
+  };
+}
+
 /** Roughly src-tauri/src/git.rs: the slides by id, the removed ones after the slide they followed. */
 function deckChanges(file: string) {
   const committed = atHead(file)?.toString("utf8");
@@ -497,6 +547,11 @@ export function browserPreview(): Plugin {
             res.statusCode = 400;
             return json({ error: (error as Error).message });
           }
+        }
+        if (url.pathname === "/__api/history") {
+          const file = url.searchParams.get("id") ?? "";
+          const limit = Number(url.searchParams.get("limit")) || undefined;
+          return json(file.startsWith(library + path.sep) && fs.existsSync(file) ? commitHistory(file, limit) : null);
         }
         if (url.pathname === "/__api/templates") return json(listTemplates());
         if (!url.pathname.startsWith("/__deck/")) return next();

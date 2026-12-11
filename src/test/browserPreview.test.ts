@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import {
   branches,
   changedFiles,
+  commitHistory,
   createBranch,
   libraryFolder,
   pageFor,
@@ -187,6 +188,55 @@ describe("browser preview: the files around a deck", () => {
 
       rmSync(join(root, "talk/assets/a.png"));
       expect(changedFiles(deck)[0]).toMatchObject({ path: "assets/a.png", status: "deleted" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("lists the commits with their parents and the names that point at them", () => {
+    const { root, deck, write } = repository();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: root })
+        .toString()
+        .trim();
+    try {
+      const branch = git("symbolic-ref", "--short", "HEAD");
+      const first = git("rev-parse", "HEAD");
+      git("tag", "v1");
+      git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+      write("talk/deck.html", "second");
+      git("commit", "-qam", "Second, with\x1fa field mark");
+      const second = git("rev-parse", "HEAD");
+
+      const graph = commitHistory(deck);
+      expect(graph).toMatchObject({ uncommitted: false, hasMore: false });
+      expect(graph.commits).toMatchObject([
+        {
+          hash: second,
+          parents: [first],
+          author: "Test",
+          subject: "Second, with\x1fa field mark",
+          refs: [{ kind: "head", name: branch }],
+          head: true,
+        },
+        {
+          hash: first,
+          parents: [],
+          subject: "First",
+          refs: [
+            { kind: "remote", name: `origin/${branch}` },
+            { kind: "tag", name: "v1" },
+          ],
+          head: false,
+        },
+      ]);
+      expect(second.startsWith(graph.commits[0]!.shortHash)).toBe(true);
+      expect(graph.commits[0]!.date).toBeGreaterThan(1_600_000_000);
+
+      write("talk/assets/new.png", "new");
+      const limited = commitHistory(deck, 1);
+      expect(limited.commits.map((commit) => commit.subject)).toEqual(["Second, with\x1fa field mark"]);
+      expect(limited).toMatchObject({ uncommitted: true, hasMore: true });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

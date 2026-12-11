@@ -15,6 +15,7 @@ vi.mock("./ChatPanel", async () => {
 });
 vi.mock("./FileTree", () => ({ FileTree: () => <div data-testid="files" /> }));
 vi.mock("./SvgEditor", () => ({ SvgEditor: () => <div data-testid="svg" /> }));
+vi.mock("./changes/GitGraph", () => ({ GitGraph: () => <div data-testid="graph" /> }));
 vi.mock("./NarrationPanel", () => ({ NarrationPanel: () => <div data-testid="narration" /> }));
 vi.mock("./NotesPanel", () => ({ NotesPanel: () => <div data-testid="notes" /> }));
 const codeMounts = vi.fn();
@@ -28,22 +29,24 @@ vi.mock("./CodeView", async () => {
   };
 });
 
+import { useChanges } from "../changesStore";
 import { provideCodeSave, useApp } from "../store";
 import { useSvgEditor } from "../svgStore";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { ask } from "../test/tauri";
 import { isOff, settle, tooltipOf } from "../test/ui";
 import { answerUnsaved, unsavedAsked } from "../test/unsaved";
-import { CodePanel, SvgEditor } from "./lazy";
+import { CodePanel, GitGraph, SvgEditor } from "./lazy";
 import { Sidebar } from "./Sidebar";
 
-// The HTML and SVG tabs are loaded on first use; here they are there, as once the app has been idle.
-beforeAll(() => Promise.all([CodePanel.preload(), SvgEditor.preload()]));
+// The HTML, SVG and Graph tabs are loaded on first use; here they are there, as once the app has been idle.
+beforeAll(() => Promise.all([CodePanel.preload(), SvgEditor.preload(), GitGraph.preload()]));
 
 beforeEach(() => {
   localStorage.clear();
   codeMounts.mockClear();
   ask.mockReset();
+  useChanges.setState({ repository: null });
   useApp.setState({
     selected: "intro",
     codeDirty: false,
@@ -237,6 +240,48 @@ describe("Sidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close SVG" }));
     await waitFor(() => expect(tabNames()).toEqual(["Chat"]));
     expect(useSvgEditor.getState().edit).toBeNull();
+  });
+
+  it("offers the commit graph only for a deck in a repository", () => {
+    useApp.setState({ sidebarTabs: ["files"], sidebarTab: "files" });
+    const { unmount } = render(<Sidebar />);
+    fireEvent.click(screen.getByRole("button", { name: "Open a tab" }));
+    expect(screen.getAllByRole("menuitem").map(surface)).not.toContain("Graph");
+    unmount();
+
+    // Another deck's repository is not this one's.
+    useChanges.setState({ repository: "/elsewhere/deck.html" });
+    render(<Sidebar />).unmount();
+    useChanges.setState({ repository: useApp.getState().deck!.id });
+    render(<Sidebar />);
+    fireEvent.click(screen.getByRole("button", { name: "Open a tab" }));
+    expect(screen.getAllByRole("menuitem").map(surface)).toEqual([
+      "Chat",
+      "Narration",
+      "Notes",
+      "HTML",
+      "SVG",
+      "Graph",
+    ]);
+    const graph = screen.getByRole("menuitem", { name: /^Graph/ });
+    expect(graph.textContent).toBe("GraphThe commits and branches of the deck's repository");
+    fireEvent.click(graph);
+    expect(tabNames()).toEqual(["Files", "Graph"]);
+    expect(shown("graph")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close Graph" }));
+    expect(tabNames()).toEqual(["Files"]);
+  });
+
+  it("lists the commit graph among what can open, with every tab closed, for a deck in a repository", () => {
+    useApp.setState({ sidebarTabs: [], sidebarTab: null });
+    const { unmount } = render(<Sidebar />);
+    expect(screen.queryByRole("button", { name: "Graph" })).toBeNull();
+    unmount();
+    useChanges.setState({ repository: useApp.getState().deck!.id });
+    render(<Sidebar />);
+    fireEvent.click(screen.getByRole("button", { name: "Graph" }));
+    expect(tabNames()).toEqual(["Graph"]);
+    expect(shown("graph")).toBe(true);
   });
 
   it("turns off + once every surface is open", () => {

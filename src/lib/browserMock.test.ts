@@ -196,6 +196,24 @@ describe("the browser preview's files around a deck", () => {
   });
 });
 
+describe("the browser preview's commit graph", () => {
+  it("reads the commits through the dev server", async () => {
+    const graph = { commits: [], uncommitted: false, hasMore: false };
+    const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => graph }));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      expect(await ask("commit_history", { id: "/lib/talk/deck.html" })).toEqual(graph);
+      await ask("commit_history", { id: "/lib/talk/deck.html", limit: 50 });
+      expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+        "/__api/history?id=%2Flib%2Ftalk%2Fdeck.html",
+        "/__api/history?id=%2Flib%2Ftalk%2Fdeck.html&limit=50",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("the browser preview's branches", () => {
   it("lists, makes and switches them through the dev server", async () => {
     const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => true }));

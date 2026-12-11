@@ -816,6 +816,17 @@ describe("ChangesView", () => {
     expect(useChanges.getState().picked).toBe("intro");
   });
 
+  it("opens the commit graph in the sidebar, and shows it when it is open behind another tab", async () => {
+    useApp.setState({ sidebarOpen: false, sidebarTabs: ["chat"], sidebarTab: "chat" });
+    await show();
+    const button = screen.getByRole("button", { name: "Show the commit graph" });
+    fireEvent.click(button);
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTabs: ["chat", "graph"], sidebarTab: "graph" });
+    useApp.getState().setSidebarTab("chat");
+    fireEvent.click(button);
+    expect(useApp.getState()).toMatchObject({ sidebarTabs: ["chat", "graph"], sidebarTab: "graph" });
+  });
+
   it("compares again when the deck changes, when asked, and on coming back to the window", async () => {
     await show();
     const calls = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "deck_changes").length;

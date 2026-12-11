@@ -3,6 +3,7 @@ import {
   Check,
   GitBranch,
   GitCompare,
+  GitGraph,
   ListFilter,
   Minus,
   Plus,
@@ -666,7 +667,8 @@ const VIEWS: { id: CompareView; label: string; title: string }[] = [
 
 /**
  * What is compared with and on which branch, how the two versions show (split, or one of them),
- * and the divider's settings behind a button of their own.
+ * the divider's settings behind a button of their own, and a button for the commit graph, which
+ * opens in the sidebar.
  */
 function ComparisonBar({ changes, deck, enabled }: { changes: DeckChanges; deck: string; enabled: boolean }) {
   const view = useChanges((s) => s.view);
@@ -710,6 +712,14 @@ function ComparisonBar({ changes, deck, enabled }: { changes: DeckChanges; deck:
         <TooltipContent>This slide has one version to show</TooltipContent>
       </Tooltip>
       <DividerSettings enabled={enabled && view === "split"} />
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        tooltip="Show the commit graph"
+        onClick={() => useApp.getState().setSidebarTab("graph")}
+      >
+        <GitGraph />
+      </Button>
       <Button variant="ghost" size="icon-xs" tooltip="Refresh" onClick={() => void useChanges.getState().refresh(deck)}>
         <RefreshCw className={cn(loading && "animate-spin")} />
       </Button>

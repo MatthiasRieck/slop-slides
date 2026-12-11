@@ -510,6 +510,39 @@ export interface Branch {
   current: boolean;
 }
 
+/** A name that points at a commit (see src-tauri/src/git/log.rs). */
+export interface GraphRef {
+  /** `head` is what is checked out: the current branch, or `HEAD` itself while a commit is. */
+  kind: "head" | "branch" | "remote" | "tag";
+  /** Without its `refs/…/` prefix: `main`, `origin/main`, `v1.0`. */
+  name: string;
+}
+
+/** A commit of the deck's repository. */
+export interface GraphCommit {
+  hash: string;
+  shortHash: string;
+  /** The full hashes of its parents, the first parent first; none for a root commit. */
+  parents: string[];
+  author: string;
+  /** When its author made it, in seconds since 1970. */
+  date: number;
+  subject: string;
+  refs: GraphRef[];
+  /** It is the commit checked out. */
+  head: boolean;
+}
+
+/** The commits the commit graph draws. */
+export interface CommitGraph {
+  /** Newest first, and every commit before its parents. */
+  commits: GraphCommit[];
+  /** The repository has changes that are not committed, new files included. */
+  uncommitted: boolean;
+  /** The repository has more commits than were asked for. */
+  hasMore: boolean;
+}
+
 /** The deck compared with the last commit. */
 export interface DeckChanges {
   tracking: "noRepository" | "notCommitted" | "committed";
@@ -766,6 +799,8 @@ export const api = {
   createBranch: (id: string, name: string) => invoke<void>("create_branch", { id, name }),
   /** Goes to a local branch; fails, in git's words, when changes not committed would be overwritten. */
   switchBranch: (id: string, name: string) => invoke<void>("switch_branch", { id, name }),
+  /** The newest commits of the deck's repository (300 unless `limit` says), for the commit graph. */
+  commitHistory: (id: string, limit?: number) => invoke<CommitGraph>("commit_history", { id, limit }),
   lintDeck: (id: string) => invoke<LintIssue[]>("lint_deck", { id }),
   /**
    * Screenshots `rect` of the window; returns an absolute session image path. Both are in CSS

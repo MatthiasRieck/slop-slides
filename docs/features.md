@@ -90,8 +90,18 @@ shorter tour with screenshots and clips; "How it works" below refers to
   (spaces become dashes, Enter creates) and makes the branch where you are, also before the
   first commit, taking everything staged and not staged along. With a commit checked out
   instead of a branch, the new branch comes first: that is how the commits made there get onto
-  one. The commit button's tooltip says which branch it commits to. Without
-  a repository, or without `git` installed, there is no Git tab. The
+  one. The commit button's tooltip says which branch it commits to. The **Graph** tab of the
+  sidebar (from its **+**, or the graph button in Git mode's bar) draws the repository's
+  newest 300 commits as a commit graph: a coloured lane per branch with a dot per commit,
+  curved where branches part and merge, a ring for the commit checked out and a row on top
+  for uncommitted changes; before each subject the branches, remotes and tags at that commit
+  (a branch and its remote at the same commit as one chip, `main | origin`), then, as far as
+  the sidebar's width goes, the commit's hash (a click copies it), date and author, which a
+  narrow sidebar keeps in the row's tooltip. Merges are muted, the commit checked out is
+  bold. Clicking a row changes nothing; another local branch's chip offers to switch to it.
+  The graph is read again after a commit, a new branch, a switch and on coming back to the
+  window. Without
+  a repository, or without `git` installed, there is no Git tab and no Graph. The
   slide list marks each slide with an icon in a corner of its thumbnail: a green plus for
   added, an orange pen for modified, a red trash can for removed and a blue arrow for moved
   (with the number it used to have). A slide that was edited and moved shows both, and removed

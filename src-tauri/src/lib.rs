@@ -203,6 +203,7 @@ pub fn run() {
             commands::git::branches,
             commands::git::create_branch,
             commands::git::switch_branch,
+            commands::git::commit_history,
             commands::deck::lint_deck,
             commands::chat::capture_sketch,
             commands::chat::capture_area,

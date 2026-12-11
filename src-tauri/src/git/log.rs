@@ -80,6 +80,8 @@ pub fn history(file: &Path, limit: Option<usize>) -> Result<CommitGraph> {
         "--date-order",
         "--decorate=full",
         "--decorate-refs-exclude=refs/stash",
+        // With `log.showSignature` on, git prints what it found of a signature before the commit.
+        "--no-show-signature",
         "-z",
         &count,
         &format,
@@ -118,7 +120,12 @@ fn parse(out: &str, head: Option<&str>) -> Vec<GraphCommit> {
 fn parse_commit(record: &str, head: Option<&str>) -> Option<GraphCommit> {
     // The subject is last: whatever it holds, it is not taken for a field.
     let mut fields = record.splitn(7, FIELD);
-    let hash = fields.next().filter(|hash| !hash.is_empty())?;
+    // Whatever git printed before a commit (a signature's check, on an older git) is on lines
+    // of its own before the hash, and is not part of it.
+    let hash = fields.next()?.rsplit('\n').next()?;
+    if hash.is_empty() || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
     let short_hash = fields.next()?;
     let parents = fields.next()?;
     let author = fields.next()?;
@@ -391,6 +398,83 @@ mod tests {
             "fix: a, b (HEAD -> x)\u{1f}and | more"
         );
         assert_eq!(refs(&found.commits[0]), [(RefKind::Head, "main")]);
+    }
+
+    #[test]
+    fn what_git_prints_before_a_commit_is_not_its_hash() {
+        // `log.showSignature` on a git that does not take `--no-show-signature`.
+        let (one, two) = ("a".repeat(40), "b".repeat(40));
+        let record = |before: &str, hash: &str, parents: &str| {
+            format!(
+                "{before}{hash}\u{1f}abc1234\u{1f}{parents}\u{1f}Ada\u{1f}5\u{1f}\u{1f}Subject\0"
+            )
+        };
+        let out = [
+            record("No signature\n", &two, &one),
+            record(
+                "gpg: Signature made today\ngpg: Good signature from \"Ada\"\n",
+                &one,
+                "",
+            ),
+        ]
+        .concat();
+        let found = parse(&out, Some(&two));
+        let hashes: Vec<&str> = found.iter().map(|c| c.hash.as_str()).collect();
+        assert_eq!(hashes, [two.as_str(), one.as_str()]);
+        assert!(found[0].head && !found[1].head);
+        assert_eq!(
+            found[0].parents,
+            std::slice::from_ref(&one),
+            "the parent is among them"
+        );
+        assert!(parse("not a commit\u{1f}a\u{1f}\u{1f}\u{1f}\u{1f}\u{1f}\0", None).is_empty());
+    }
+
+    #[test]
+    fn a_signature_shown_by_the_users_settings_does_not_get_into_the_commits() {
+        let repo = committed();
+        add(&repo, "second");
+        repo.run(&["config", "log.showSignature", "true"]);
+        // A signed commit, where this machine can make one: git prints what it finds of the
+        // signature (that it cannot check it, here) before such a commit.
+        let key = repo.0.join("key");
+        let made = std::process::Command::new("ssh-keygen")
+            .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+            .arg(&key)
+            .output();
+        let signing = [
+            "-c",
+            "gpg.format=ssh",
+            "-c",
+            &format!("user.signingkey={}.pub", key.display()),
+            "commit",
+            "-q",
+            "-S",
+            "--allow-empty",
+            "-m",
+            "signed",
+        ];
+        let signed = made.is_ok_and(|out| out.status.success())
+            && std::process::Command::new("git")
+                .args(signing)
+                .current_dir(&repo.0)
+                .output()
+                .is_ok_and(|out| out.status.success());
+        let _ = std::fs::remove_file(&key);
+        let _ = std::fs::remove_file(key.with_extension("pub"));
+
+        let found = graph(&repo);
+        let expected: &[&str] = match signed {
+            true => &["signed", "second", "first"],
+            false => &["second", "first"],
+        };
+        assert_eq!(subjects(&found), expected);
+        assert!(found.commits[0].head);
+        assert_eq!(
+            found.commits[0].parents,
+            std::slice::from_ref(&found.commits[1].hash)
+        );
+        assert!(found.commits.iter().all(|c| c.hash.len() == 40));
     }
 
     #[test]

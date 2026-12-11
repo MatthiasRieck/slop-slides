@@ -14,11 +14,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useChanges } from "../../changesStore";
-import type { DeckChanges, FileChange } from "../../lib/api";
+import type { Attachment, DeckChanges, FileChange, SlideChange } from "../../lib/api";
 import { cn, deckFileUrl } from "../../lib/utils";
 import { useApp } from "../../store";
 import { SECTION_HEADING } from "../styles";
 import {
+  describeAttachment,
   describeFile,
   fileDiscardOf,
   fileMarkOf,
@@ -27,6 +28,7 @@ import {
   slidesLabel,
   slidesUsing,
   splitPath,
+  unusedLabel,
   usageOf,
 } from "./fileRows";
 import { MarkBadge, StagedDot } from "./marks";
@@ -66,11 +68,84 @@ export function FilesSection({ deck, changes, canStage }: { deck: string; change
   );
 }
 
+/**
+ * The files of the deck's `assets/` folder that are as the last commit has them, under the ones
+ * that changed: which of them the deck uses and where, and which it does not use any more.
+ * Folded away until asked for, as none of them is a change.
+ */
+export function AttachmentsSection({ deck, changes }: { deck: string; changes: DeckChanges }) {
+  const [open, setOpen] = useState(false);
+  const { attachments } = changes;
+  if (attachments.length === 0) return null;
+  const unused = unusedLabel(attachments);
+  return (
+    <li data-testid="attachments-section" className="flex gap-2">
+      <span className="w-4 shrink-0" />
+      <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <CollapsibleTrigger
+          title="The committed files of this deck's assets folder, and where the deck uses them"
+          className={cn(
+            "flex items-center gap-1 self-start rounded-sm outline-none focus-visible:ring-2",
+            SECTION_HEADING,
+          )}
+        >
+          <ChevronRight className={cn("size-3 shrink-0", open && "rotate-90")} />
+          Attachments
+          <span className="tabular-nums">{attachments.length}</span>
+          {unused && <span className="font-normal normal-case tracking-normal">· {unused}</span>}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul className="flex flex-col gap-1">
+            {attachments.map((file) => (
+              <li
+                key={file.path}
+                data-testid="attachment-row"
+                data-used={file.used}
+                aria-label={describeAttachment(file)}
+                className="flex min-w-0 items-center gap-1.5 px-1.5 text-xs"
+              >
+                <FilePicture deck={deck} path={file.path} />
+                <FileName file={file} slides={changes.slides} />
+              </li>
+            ))}
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
+  );
+}
+
+/** A file's name, and under it the slides that use it (a click shows the first) or that none does. */
+function FileName({ file, slides }: { file: FileChange | Attachment; slides: SlideChange[] }) {
+  const { folder, name } = splitPath(file.path);
+  const uses = slidesUsing(file, slides);
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <span title={file.path} className="truncate">
+        {folder && <span className="text-muted-foreground">{folder}</span>}
+        {name}
+      </span>
+      {uses.length > 0 ? (
+        <button
+          type="button"
+          title={`Show slide ${uses[0]?.number}, which uses this file`}
+          onClick={() => uses[0] && useChanges.getState().pick(uses[0].key)}
+          className="self-start truncate rounded-sm text-2xs tabular-nums text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2"
+        >
+          {slidesLabel(uses.map((use) => use.number))}
+        </button>
+      ) : (
+        <span data-testid="file-usage" className="truncate text-2xs text-muted-foreground">
+          {usageOf(file)}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** One file: its picture, name and mark, where the deck uses it, and its buttons. */
 function FileRow(props: { deck: string; file: FileChange; changes: DeckChanges; canStage: boolean }) {
   const { deck, file, changes, canStage } = props;
-  const { folder, name } = splitPath(file.path);
-  const uses = slidesUsing(file, changes.slides);
   return (
     <li
       data-testid="file-row"
@@ -79,27 +154,8 @@ function FileRow(props: { deck: string; file: FileChange; changes: DeckChanges; 
       className="flex min-w-0 flex-col gap-1.5 rounded-md border border-dashed px-1.5 py-1.5 text-xs"
     >
       <div className="flex min-w-0 items-center gap-1.5">
-        <FilePicture deck={deck} file={file} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span title={file.path} className="truncate">
-            {folder && <span className="text-muted-foreground">{folder}</span>}
-            {name}
-          </span>
-          {uses.length > 0 ? (
-            <button
-              type="button"
-              title={`Show slide ${uses[0]?.number}, which uses this file`}
-              onClick={() => uses[0] && useChanges.getState().pick(uses[0].key)}
-              className="self-start truncate rounded-sm text-2xs tabular-nums text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2"
-            >
-              {slidesLabel(uses.map((use) => use.number))}
-            </button>
-          ) : (
-            <span data-testid="file-usage" className="truncate text-2xs text-muted-foreground">
-              {usageOf(file)}
-            </span>
-          )}
-        </div>
+        <FilePicture deck={deck} path={file.path} gone={file.status === "deleted"} />
+        <FileName file={file} slides={changes.slides} />
         {file.staged && <StagedDot />}
         <MarkBadge mark={fileMarkOf(file.status)} small />
       </div>
@@ -109,13 +165,13 @@ function FileRow(props: { deck: string; file: FileChange; changes: DeckChanges; 
 }
 
 /** The file as it is on disk, small, when it is a picture; an icon for any other and for one that is gone. */
-function FilePicture({ deck, file }: { deck: string; file: FileChange }) {
+function FilePicture({ deck, path, gone = false }: { deck: string; path: string; gone?: boolean }) {
   // An image that changed on disk is asked for again.
   const rev = useApp((s) => s.assetsRev);
   const [failed, setFailed] = useState<string | null>(null);
-  const url = deckFileUrl(deck, file.path, `v=${rev}`);
-  const shown = file.status !== "deleted" && isImage(file.path) && failed !== url;
-  const Icon = file.status === "deleted" ? FileX : File;
+  const url = deckFileUrl(deck, path, `v=${rev}`);
+  const shown = !gone && isImage(path) && failed !== url;
+  const Icon = gone ? FileX : File;
   return (
     <span
       data-testid="file-picture"

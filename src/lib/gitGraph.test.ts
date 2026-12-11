@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { GraphRef } from "./api";
 import {
   chipLabel,
+  describeChip,
   type GraphGeometry,
   type GraphNode,
   graphPaths,
@@ -19,11 +20,11 @@ const commits = (...specs: string[]): GraphNode[] =>
     return { hash, parents: parents.split(",").filter(Boolean) };
   });
 
-/** A row as `lane/colour` and its lines as `from>to/colour`. */
+/** A row as `lane/colour` and its lines as `from>to/colour`, with a `~` after a stub. */
 const drawn = (...specs: string[]) =>
   layoutGraph(commits(...specs)).map((row) => [
     `${row.lane}/${row.color}`,
-    ...row.lines.map((line) => `${line.from}>${line.to}/${line.color}`),
+    ...row.lines.map((line) => `${line.from}>${line.to}/${line.color}${line.stub ? "~" : ""}`),
   ]);
 
 describe("layoutGraph", () => {
@@ -75,7 +76,8 @@ describe("layoutGraph", () => {
     const rows = drawn("x2:x1", "y2:y1", "x1:x0", "y1:y0");
     expect(rows.map(([dot]) => dot)).toEqual(["0/0", "1/1", "0/0", "1/1"]);
     expect(rows[1]).toEqual(["1/1", "0>0/0", "1>1/1"]);
-    expect(rows[2]).toEqual(["0/0", "1>1/1", "0>0/0"]);
+    // Where x ends in what was read, its line is a stub.
+    expect(rows[2]).toEqual(["0/0", "1>1/1", "0>0/0~"]);
   });
 
   it("gives a lane that ended to the next branch, in a new colour", () => {
@@ -96,14 +98,25 @@ describe("layoutGraph", () => {
     ]);
   });
 
-  it("runs a lane on past the last row when the parent is beyond what was read", () => {
+  it("ends a line to a parent beyond what was read in a stub, without keeping a lane for it", () => {
     const rows = layoutGraph(commits("b:a", "a:older"));
-    expect(rows[1]).toEqual({ lane: 0, color: 0, lines: [{ from: 0, to: 0, color: 0 }] });
-    // A merge whose other parent was not read keeps that lane open to the end too.
-    expect(drawn("m:a,gone", "a")).toEqual([
-      ["0/0", "0>0/0", "0>1/1"],
-      ["0/0", "1>1/1"],
-    ]);
+    expect(rows[1]).toEqual({ lane: 0, color: 0, lines: [{ from: 0, to: 0, color: 0, stub: true }] });
+    // A merge whose other parent was not read has a stub towards a lane of its own.
+    expect(drawn("m:a,gone", "a")).toEqual([["0/0", "0>0/0", "0>1/1~"], ["0/0"]]);
+    // Both parents beyond: two stubs, in two lanes.
+    expect(drawn("m:gone,lost")).toEqual([["0/0", "0>0/0~", "0>1/1~"]]);
+  });
+
+  it("frees the lane of a branch whose beginning is beyond what was read for the next one", () => {
+    // Twenty old branches, each one commit whose parent was not read, above a line of main.
+    const tips = Array.from({ length: 20 }, (_, at) => `t${at}:old${at}`);
+    const rows = layoutGraph(commits(...tips, "c:b", "b:a", "a"));
+    expect(laneCount(rows)).toBe(1);
+    expect(rows.at(-1)).toEqual({ lane: 0, color: 20, lines: [] });
+    // While a branch that is still open keeps its lane beside them.
+    const beside = layoutGraph(commits("c:b", ...tips, "b:a", "a"));
+    expect(laneCount(beside)).toBe(2);
+    expect(beside.slice(1, 21).every((row) => row.lane === 1)).toBe(true);
   });
 
   it("puts a row above the commit checked out when that is its only child", () => {
@@ -128,7 +141,7 @@ describe("layoutGraph", () => {
   });
 });
 
-const GEOMETRY: GraphGeometry = { rowHeight: 20, padding: 8, laneWidth: 12, maxWidth: 52 };
+const GEOMETRY: GraphGeometry = { rowHeight: 20, padding: 8, laneWidth: 12, maxWidth: 52, minLaneWidth: 3 };
 
 describe("laneScale", () => {
   it("spaces the lanes evenly while they fit", () => {
@@ -149,6 +162,13 @@ describe("laneScale", () => {
     expect(x(9)).toBe(44);
     expect(x(1) - x(0)).toBe(4);
   });
+
+  it("never brings the lanes closer than their least distance, and gets wider instead", () => {
+    const { width, x } = laneScale(21, GEOMETRY);
+    expect(x(1) - x(0)).toBe(3);
+    expect(width).toBe(16 + 20 * 3);
+    expect(x(20)).toBe(width - 8);
+  });
 });
 
 describe("graphPaths", () => {
@@ -156,6 +176,12 @@ describe("graphPaths", () => {
     const rows = layoutGraph(commits("c:a", "b:a", "a"));
     const paths = graphPaths(rows, laneScale(2, GEOMETRY).x, 20, 3);
     expect(paths).toEqual(["M8 10V30M8 30V50", "M20 30C20 40 8 40 8 50", ""]);
+  });
+
+  it("draws a stub half as far, to the edge of its row", () => {
+    const rows = layoutGraph(commits("m:gone,lost"));
+    const paths = graphPaths(rows, laneScale(2, GEOMETRY).x, 20, 2);
+    expect(paths).toEqual(["M8 10V20", "M8 10C8 15 20 15 20 20"]);
   });
 
   it("wraps the colours around the palette", () => {
@@ -199,5 +225,18 @@ describe("refChips", () => {
       "tag main",
     ]);
     expect(refChips([])).toEqual([]);
+  });
+
+  it("says in words what kind of name a chip is", () => {
+    const said = (...refs: GraphRef[]) => refChips(refs).map(describeChip);
+    expect(said(ref("head", "main"), ref("remote", "origin/main"), ref("remote", "fork/main"))).toEqual([
+      "Current branch main, also on origin, fork",
+    ]);
+    expect(said(ref("branch", "draft"), ref("remote", "origin/q3"), ref("tag", "v1.0"))).toEqual([
+      "Branch draft",
+      "Remote branch origin/q3",
+      "Tag v1.0",
+    ]);
+    expect(said(ref("head", "HEAD"))).toEqual(["Checked out, on no branch: HEAD"]);
   });
 });

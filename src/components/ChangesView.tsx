@@ -68,7 +68,7 @@ import {
   stageTitle,
   stylesActions,
 } from "./changes/changeRows";
-import { FilesSection } from "./changes/FilesSection";
+import { AttachmentsSection, FilesSection } from "./changes/FilesSection";
 import { FILES } from "./changes/fileRows";
 import { MarkBadge, StagedDot } from "./changes/marks";
 import { SlideComparison } from "./SlideComparison";
@@ -184,6 +184,7 @@ export function ChangesRail() {
           ))}
         {changes && stylesChanged && <StylesRow deck={deck.id} changes={changes} canStage={canStage} />}
         {changes && <FilesSection deck={deck.id} changes={changes} canStage={canStage} />}
+        {changes && <AttachmentsSection deck={deck.id} changes={changes} />}
         {rows.map((row) => (
           <ChangeRow
             key={row.key}
@@ -269,7 +270,7 @@ function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
         <Button
           variant="outline"
           size="xs"
-          tooltip="Stage everything in this deck"
+          tooltip="Stage everything in this deck, and every changed file in its folder"
           disabled={!hasUnstaged}
           onClick={() => void useChanges.getState().stageAll(deck.id)}
         >

@@ -47,6 +47,7 @@ const changes = (overrides: Partial<DeckChanges> = {}): DeckChanges => ({
   stagedElsewhere: 0,
   hasUnstaged: true,
   files: [],
+  attachments: [],
   ...overrides,
 });
 

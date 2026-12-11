@@ -12,9 +12,10 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Spinner } from "@/components/ui/spinner";
 import { useChanges } from "../../changesStore";
 import { useGraph } from "../../graphStore";
-import type { CommitGraph, GraphCommit } from "../../lib/api";
+import type { CommitGraph, DeckChanges, GraphCommit } from "../../lib/api";
 import {
   chipLabel,
+  describeChip,
   type GraphGeometry,
   type GraphRow,
   graphPaths,
@@ -27,8 +28,15 @@ import {
 import { cn, plural, relativeTime } from "../../lib/utils";
 import { lintKey, reportingErrors, showSuccess, useApp } from "../../store";
 
-/** Rows are all this high, so the drawing beside them lines up with them. With more lanes than fit, they squeeze. */
-const GEOMETRY: GraphGeometry = { rowHeight: 28, padding: 10, laneWidth: 14, maxWidth: 90 };
+/**
+ * Rows are all this high, so the drawing beside them lines up with them. With more lanes than
+ * fit, they move closer, but no closer than a dot is wide: beyond that the drawing gets wider
+ * and the list scrolls sideways.
+ */
+const GEOMETRY: GraphGeometry = { rowHeight: 28, padding: 10, laneWidth: 14, maxWidth: 90, minLaneWidth: 8 };
+
+/** The room a row's text keeps beside the drawing, however wide that gets. */
+const TEXT_WIDTH = 180;
 
 /** The colours of the branches, from the theme, so they read in light and dark; they repeat after the last. */
 const LANE_COLORS = ["var(--primary)", "var(--success)", "var(--warning)", "var(--info)", "var(--destructive)"];
@@ -47,23 +55,55 @@ const UNCOMMITTED = "uncommitted";
 export function GitGraph() {
   const deck = useApp((s) => s.deck?.id ?? null);
   const inRepository = useChanges((s) => deck !== null && s.repository === deck);
+  // Whether the deck is in a repository is asked when it opens (see ModeTabs): until git
+  // answered, nothing is known, and saying that it is in none would be wrong for most decks.
+  const checked = useChanges((s) => deck !== null && s.repositoryChecked === deck);
   if (!deck) return <Message title="No deck open">The commit graph is of the repository an open deck is in.</Message>;
+  if (!inRepository && !checked) return <Reading />;
   if (!inRepository) {
     return <Message title="No repository">This deck is not in a git repository, so it has no commits to show.</Message>;
   }
   return <Graph deck={deck} />;
 }
 
-/** Reads the commits when the deck or the repository changes, and on coming back to the window. */
+function Reading() {
+  return (
+    <Empty role="status" className="h-full rounded-none">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Spinner aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyDescription className="text-xs/relaxed">Reading commits…</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+/**
+ * What Git mode last found that the graph shows too: the commit and branch checked out (another
+ * after a commit, a new branch or a switch), and what is left to commit, which is what the row
+ * of uncommitted changes stands for (gone after discarding the last changed file, say).
+ */
+function tipOf(changes: DeckChanges | null): string {
+  if (!changes) return "";
+  const { commit, branch, stagedFiles, hasUnstaged, files } = changes;
+  return [commit?.hash, branch, stagedFiles, hasUnstaged, files.length].join("|");
+}
+
+/**
+ * Reads the commits when the deck or the repository changes, when a turn of the agent starts or
+ * ends (it may have committed or switched branch, which changes nothing in the deck), and on
+ * coming back to the window.
+ */
 function useRefreshGraph(deck: string) {
   // The deck's key is worked out once per deck object, not on every update of the store.
   const content = useApp((s) => `${s.assetsRev}|${lintKey(s.deck)}`);
-  // What Git mode found after a commit, a new branch or a switch: the graph is another one then.
-  const tip = useChanges((s) => (s.deck === deck ? `${s.changes?.commit?.hash}|${s.changes?.branch}` : ""));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read again whenever the deck's content or the commit checked out changes
+  const running = useApp((s) => s.running);
+  const tip = useChanges((s) => (s.deck === deck ? tipOf(s.changes) : ""));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again whenever the deck's content, the agent's turn or what Git mode found changes
   useEffect(() => {
     void useGraph.getState().refresh(deck);
-  }, [deck, content, tip]);
+  }, [deck, content, running, tip]);
   useEffect(() => {
     const onFocus = () => void useGraph.getState().refresh(deck);
     window.addEventListener("focus", onFocus);
@@ -89,18 +129,7 @@ function Graph({ deck }: { deck: string }) {
       </Message>
     );
   }
-  if (!graph) {
-    return (
-      <Empty role="status" className="h-full rounded-none">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Spinner aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyDescription className="text-xs/relaxed">Reading commits…</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
+  if (!graph) return <Reading />;
   if (graph.commits.length === 0 && !graph.uncommitted) {
     return <Message title="No commits yet">The first commit of this repository will show here.</Message>;
   }
@@ -138,9 +167,11 @@ function Commits({ deck, graph }: { deck: string; graph: CommitGraph }) {
   }, [graph]);
   const offset = graph.uncommitted ? 1 : 0;
   const head = graph.commits.findIndex((commit) => commit.head);
+  const checkedOut = graph.commits[head];
   return (
-    <div className="@container h-full overflow-x-hidden overflow-y-auto" data-testid="git-graph">
-      <ol aria-label="Commits" className="relative min-w-0 py-1 text-xs">
+    <div className="@container h-full overflow-auto" data-testid="git-graph">
+      {/* A drawing of many lanes leaves the text its room, and the list scrolls sideways. */}
+      <ol aria-label="Commits" className="relative py-1 text-xs" style={{ minWidth: width + TEXT_WIDTH }}>
         <Lanes
           rows={rows}
           headRow={head < 0 ? -1 : head + offset}
@@ -156,6 +187,7 @@ function Commits({ deck, graph }: { deck: string; graph: CommitGraph }) {
             style={rowStyle(width)}
           >
             <span className="truncate">Uncommitted changes</span>
+            {checkedOut && <span className="sr-only">, on top of {checkedOut.subject}</span>}
           </li>
         )}
         {graph.commits.map((commit, at) => (
@@ -247,6 +279,8 @@ const CommitRow = memo(function CommitRow(props: { deck: string; commit: GraphCo
   return (
     <li
       data-row={commit.head ? "head" : merge ? "merge" : "commit"}
+      // The commit checked out, which the drawing shows as a ring and the row in bold.
+      aria-current={commit.head ? "true" : undefined}
       title={rowTitle(commit)}
       className="flex items-center gap-2 pr-2 hover:bg-muted/60"
       style={rowStyle(indent)}
@@ -264,10 +298,18 @@ const CommitRow = memo(function CommitRow(props: { deck: string; commit: GraphCo
       >
         {commit.subject}
       </span>
-      <span className="hidden w-16 shrink-0 truncate text-muted-foreground @md:block">
+      {/* When and by whom are columns only where there is room; a screen reader gets them either way. */}
+      <span className="sr-only">
+        {commit.head && "checked out, "}
+        {merge && "a merge, "}
+        {relativeTime(commit.date * 1000)}, by {commit.author}
+      </span>
+      <span aria-hidden="true" className="hidden w-16 shrink-0 truncate text-muted-foreground @md:block">
         {relativeTime(commit.date * 1000)}
       </span>
-      <span className="hidden w-24 shrink-0 truncate text-muted-foreground @lg:block">{commit.author}</span>
+      <span aria-hidden="true" className="hidden w-24 shrink-0 truncate text-muted-foreground @lg:block">
+        {commit.author}
+      </span>
       <Button
         variant="ghost"
         size="2xs"
@@ -298,24 +340,39 @@ function Chip({ deck, chip, color }: { deck: string; chip: RefChip; color: strin
   const content = (
     <>
       {chip.kind === "tag" && <Tag aria-hidden="true" className="size-2.5 shrink-0" />}
-      <span className="truncate">{label}</span>
+      <span data-label className="truncate">
+        {label}
+      </span>
     </>
   );
   if (chip.kind !== "branch") {
     return (
       <span data-ref={chip.kind} className={CHIP} style={style}>
-        {content}
+        {/* Its kind is in its looks alone; in words for a screen reader. */}
+        <span className="sr-only">{describeChip(chip)}</span>
+        <span aria-hidden="true" className="contents">
+          {content}
+        </span>
       </span>
     );
   }
   const switchTo = async () => {
     await useChanges.getState().switchBranch(deck, chip.name);
+    // Not for a deck closed meanwhile: the store reads the commits of the open deck only.
     await useGraph.getState().refresh(deck);
   };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<button type="button" data-ref={chip.kind} className={cn(CHIP, "cursor-pointer")} style={style} />}
+        render={
+          <button
+            type="button"
+            data-ref={chip.kind}
+            aria-label={`${describeChip(chip)}: switch to it…`}
+            className={cn(CHIP, "cursor-pointer")}
+            style={style}
+          />
+        }
       >
         {content}
       </DropdownMenuTrigger>

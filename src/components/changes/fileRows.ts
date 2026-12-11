@@ -1,6 +1,6 @@
 import { Paperclip } from "lucide-react";
 
-import type { FileChange, FileStatus, SlideChange } from "../../lib/api";
+import type { Attachment, FileChange, FileStatus, SlideChange } from "../../lib/api";
 import { MARKS, type Mark, type RestoreAction, slideNumbers } from "./changeRows";
 
 /** The files around the deck (its images and other attachments), as the header counts them. */
@@ -30,7 +30,7 @@ export function splitPath(path: string): { folder: string; name: string } {
 }
 
 /** The slides that refer to a file, in the deck's order: each one's row in the list and its number. */
-export function slidesUsing(file: FileChange, rows: SlideChange[]): { key: string; number: number }[] {
+export function slidesUsing(file: Pick<FileChange, "slides">, rows: SlideChange[]): { key: string; number: number }[] {
   const numbers = slideNumbers(rows);
   return rows.flatMap((row) => {
     const number = numbers.get(row.key);
@@ -39,7 +39,7 @@ export function slidesUsing(file: FileChange, rows: SlideChange[]): { key: strin
 }
 
 /** Where the deck uses a file, in words, when no slide of the list stands for it. */
-export function usageOf(file: FileChange): string {
+export function usageOf(file: Pick<FileChange, "used" | "slides">): string {
   if (!file.used) return "Not used by this deck";
   return file.slides.length === 0 ? "Used by the shared styles" : "Used by this deck";
 }
@@ -84,3 +84,13 @@ export const describeFile = (file: FileChange) =>
   ]
     .filter(Boolean)
     .join(", ");
+
+/** An attachment's row to a screen reader: "assets/a.png, not used by this deck". */
+export const describeAttachment = (file: Attachment) =>
+  [file.path, !file.used && "not used by this deck"].filter(Boolean).join(", ");
+
+/** What the heading of the committed attachments says of them: how many the deck does not use, if any. */
+export function unusedLabel(attachments: Attachment[]): string | null {
+  const unused = attachments.filter((file) => !file.used).length;
+  return unused === 0 ? null : `${unused} not used`;
+}

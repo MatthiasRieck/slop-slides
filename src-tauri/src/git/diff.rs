@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use crate::html;
 
+use super::refs::References;
 use super::{SlideChange, SlideStatus};
 
 /// Whether `a` and `b` have the same slides in the same order, whatever is between them.
@@ -240,10 +241,13 @@ fn change(
         return row(SlideStatus::Added, None, Vec::new(), false, None);
     };
     let parts = slide.parts.iter().zip(&old.parts);
+    // Read for its files only when some changed.
+    let refs = (!assets.is_empty()).then(|| References::of(&slide.markup));
+    let shown = |asset: &&String| refs.as_ref().is_some_and(|refs| refs.names(asset));
     let details: Vec<String> = parts
         .filter(|(new, old)| new.1 != old.1)
         .map(|(new, _)| new.0.to_string())
-        .chain(assets.iter().filter(|a| slide.markup.contains(*a)).cloned())
+        .chain(assets.iter().filter(shown).cloned())
         .collect();
     let status = if slide.hash != old.hash || !details.is_empty() {
         SlideStatus::Modified

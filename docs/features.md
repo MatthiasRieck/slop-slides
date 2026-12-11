@@ -124,11 +124,16 @@ shorter tour with screenshots and clips; "How it works" below refers to
   small picture, its mark, a check once it is staged and the slides that use it (click to go to
   the first), or that the deck does not use it; the header counts them. Each has **Stage** or
   **Unstage**, and a changed file **Discard changes…** (after asking, as nothing brings its
-  changes back) and a deleted one **Bring back**; a new file is never deleted. Putting a
+  changes back) and a deleted one **Bring back**; a new file is never deleted. Other
+  repositories in the folder (submodules) are not files and are not listed. **Attachments**,
+  under them and folded until clicked, lists the committed files of the deck's `assets/` folder
+  that did not change, each with the slides that use it, and says how many the deck no longer
+  uses. A file counts as used when an attribute or a `url()` of the deck is its path, however
+  that is written (`my%20dot.png`, `./`, a query). Putting a
   slide's change back is undone with ⌘Z. The box above
   the list commits what is staged, or with nothing staged everything (**Commit all**), and says
   which commit it made; **Stage all** and **Unstage all** take the whole deck (changes to
-  sections only go in that way) with the files it uses, and **Discard all…** puts the whole deck back as committed,
+  sections only go in that way) with every file the Files list has, used by the deck or not, and **Discard all…** puts the whole deck back as committed,
   after asking. With nothing changed there is no commit box, just "No changes since" the last
   commit. Before a
   deck's first commit every slide is new; staging one puts the deck with just the staged slides in

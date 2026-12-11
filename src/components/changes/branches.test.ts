@@ -42,7 +42,7 @@ describe("where commits go", () => {
   it("is in what the commit button says", () => {
     expect(commitTitle(false, { branch: "talks/q3", detached: false })).toBe("Commit what is staged to talks/q3");
     expect(commitTitle(true, { branch: "talks/q3", detached: false })).toBe(
-      "Stage everything in this deck and commit it to talks/q3",
+      "Stage everything in this deck and its folder, and commit it to talks/q3",
     );
     expect(commitTitle(false, { branch: null, detached: true })).toBe("Commit what is staged, on no branch");
     expect(commitTitle(false, { branch: null, detached: false })).toBe("Commit what is staged");

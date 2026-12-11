@@ -503,6 +503,16 @@ export interface FileChange {
   slides: string[];
 }
 
+/** A file of the deck's `assets/` folder that is as the last commit has it (see src-tauri/src/git/files.rs). */
+export interface Attachment {
+  /** Where the file is, from the deck's folder, with `/` between its parts. */
+  path: string;
+  /** The deck's source refers to the file. */
+  used: boolean;
+  /** The ids of the slides that refer to the file, as a `FileChange`'s. */
+  slides: string[];
+}
+
 /** A local branch of the deck's repository. */
 export interface Branch {
   name: string;
@@ -568,6 +578,8 @@ export interface DeckChanges {
   hasUnstaged: boolean;
   /** The other files in the deck's folder that changed or are new, such as its images. */
   files: FileChange[];
+  /** The files of the deck's `assets/` folder that are as the last commit has them. */
+  attachments: Attachment[];
 }
 
 /** An attached screen (see src-tauri/src/screens.rs). */

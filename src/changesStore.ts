@@ -34,6 +34,8 @@ interface ChangesState {
   branches: Branch[] | null;
   /** The deck last found in a git repository, which is what offers Git mode. */
   repository: string | null;
+  /** The deck last asked about, once git answered: until then nothing is known of a deck's repository. */
+  repositoryChecked: string | null;
   picked: string | null;
   /** Leaves the slides that did not change out of the list. */
   onlyChanges: boolean;
@@ -127,6 +129,7 @@ export const useChanges = create<ChangesState>((set, get) => {
     error: null,
     branches: null,
     repository: null,
+    repositoryChecked: null,
     picked: null,
     onlyChanges: false,
     divider: DEFAULT_DIVIDER,
@@ -139,7 +142,7 @@ export const useChanges = create<ChangesState>((set, get) => {
       } catch {
         // A deck that cannot be checked just has no Git mode.
       }
-      if (useApp.getState().deck?.id === deck) set({ repository: found ? deck : null });
+      if (useApp.getState().deck?.id === deck) set({ repository: found ? deck : null, repositoryChecked: deck });
     },
 
     refresh: async (deck) => {
@@ -243,7 +246,8 @@ export const useChanges = create<ChangesState>((set, get) => {
         showError(error);
         done = false;
       }
-      await Promise.all([get().refresh(deck), get().loadBranches(deck)]);
+      // With another deck open by now, what Git mode shows is that deck's.
+      if (useApp.getState().deck?.id === deck) await Promise.all([get().refresh(deck), get().loadBranches(deck)]);
       return done;
     },
 

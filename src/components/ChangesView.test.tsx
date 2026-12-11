@@ -45,6 +45,7 @@ const changes = (overrides: Partial<DeckChanges> = {}): DeckChanges => ({
   stagedElsewhere: 0,
   hasUnstaged: true,
   files: [],
+  attachments: [],
   ...overrides,
 });
 
@@ -439,7 +440,7 @@ describe("committing", () => {
     expect(isOff(button())).toBe(true);
     expect(tooltipOf(button())).toBe("Write a message to commit");
     fireEvent.change(message(), { target: { value: "Fix" } });
-    expect(tooltipOf(button())).toBe("Stage everything in this deck and commit it to mainCtrl+Enter");
+    expect(tooltipOf(button())).toBe("Stage everything in this deck and its folder, and commit it to mainCtrl+Enter");
     await act(async () => {
       fireEvent.click(button());
     });
@@ -464,6 +465,8 @@ describe("committing", () => {
     const stageAll = screen.getByRole("button", { name: "Stage all" });
     const unstageAll = screen.getByRole("button", { name: "Unstage all" });
     expect(stageAll.textContent).toBe("Stage all");
+    // Every file the list has goes in, used by the deck or not.
+    expect(tooltipOf(stageAll)).toBe("Stage everything in this deck, and every changed file in its folder");
     expect(unstageAll.textContent).toBe("Unstage all");
     await act(async () => {
       fireEvent.click(stageAll);

@@ -38,6 +38,9 @@ impl Repo {
         // `commit` goes by the repository's identity, and CI machines have none of their own.
         repo.run(&["config", "user.name", "Test"]);
         repo.run(&["config", "user.email", "test@example.com"]);
+        // Nor do the files git checks out depend on the machine: git for Windows turns line
+        // endings into CRLF unless told not to.
+        repo.run(&["config", "core.autocrlf", "false"]);
         repo
     }
 
@@ -67,5 +70,22 @@ impl Repo {
 
     pub(super) fn deck(&self) -> PathBuf {
         self.0.join("talk/deck.html")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repository_checks_files_out_as_they_were_committed() {
+        // Whatever the machine's own settings say (git for Windows: `core.autocrlf=true`).
+        let repo = Repo::new();
+        let out = Command::new("git")
+            .args(["config", "--local", "core.autocrlf"])
+            .current_dir(&repo.0)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "false");
     }
 }

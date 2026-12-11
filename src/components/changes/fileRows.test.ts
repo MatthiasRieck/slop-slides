@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { FileChange, SlideChange, SlideStatus } from "../../lib/api";
 import { MARKS } from "./changeRows";
 import {
+  describeAttachment,
   describeFile,
   fileDiscardOf,
   fileMarkOf,
@@ -11,6 +12,7 @@ import {
   slidesLabel,
   slidesUsing,
   splitPath,
+  unusedLabel,
   usageOf,
 } from "./fileRows";
 
@@ -80,6 +82,15 @@ describe("file rows", () => {
     expect(fileStageTitle(file())).toBe("Add this file to the next commit");
     expect(fileStageTitle(file({ status: "deleted" }))).toBe("Take this file out of the deck with the next commit");
     expect(fileStageTitle(file({ staged: true }))).toBe("Take this file out of the next commit");
+  });
+
+  it("describes a committed attachment, and counts those the deck does not use", () => {
+    const used = { path: "assets/a.png", used: true, slides: ["a"] };
+    const unused = { path: "assets/old.png", used: false, slides: [] };
+    expect(describeAttachment(used)).toBe("assets/a.png");
+    expect(describeAttachment(unused)).toBe("assets/old.png, not used by this deck");
+    expect(unusedLabel([used])).toBeNull();
+    expect(unusedLabel([used, unused, unused])).toBe("2 not used");
   });
 
   it("describes a file in words", () => {

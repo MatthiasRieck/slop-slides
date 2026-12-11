@@ -33,6 +33,7 @@ const changes = (...slides: SlideChange[]): DeckChanges => ({
   stagedElsewhere: 0,
   hasUnstaged: true,
   files: [],
+  attachments: [],
 });
 
 const answer = (value: DeckChanges) => vi.mocked(invoke).mockResolvedValue(value);
@@ -186,12 +187,19 @@ describe("checkRepository", () => {
   const found = (value: Promise<boolean>) => vi.mocked(invoke).mockReturnValue(value);
 
   it("remembers a deck in a repository, and forgets it when that is gone", async () => {
-    found(Promise.resolve(true));
-    await useChanges.getState().checkRepository(DECK);
+    useChanges.setState({ repositoryChecked: null });
+    let answer!: (found: boolean) => void;
+    found(new Promise((resolve) => (answer = resolve)));
+    const checking = useChanges.getState().checkRepository(DECK);
+    expect(useChanges.getState().repositoryChecked, "nothing is known until git answers").toBeNull();
+    answer(true);
+    await checking;
     expect(useChanges.getState().repository).toBe(DECK);
+    expect(useChanges.getState().repositoryChecked).toBe(DECK);
     found(Promise.resolve(false));
     await useChanges.getState().checkRepository(DECK);
     expect(useChanges.getState().repository).toBeNull();
+    expect(useChanges.getState().repositoryChecked, "found in none is an answer too").toBe(DECK);
   });
 
   it("counts a failed check as no repository, without an error", async () => {
@@ -375,6 +383,24 @@ describe("branches", () => {
     expect(called()).toEqual(expect.arrayContaining(["deck_changes", "branches"]));
     expect(useApp.getState().deck!.slides.map((slide) => slide.id)).toContain("hello");
     expect(toastTexts(useApp.getState(), "success")).toEqual(["Switched to draft"]);
+  });
+
+  it("leaves what Git mode shows alone when another deck was opened while git switched", async () => {
+    const first = useApp.getState().deck!;
+    const other = { ...first, id: "/decks/other/deck.html" };
+    let switched!: () => void;
+    answers({ switch_branch: () => new Promise<void>((resolve) => (switched = resolve)), load_deck: () => first });
+    const switching = useChanges.getState().switchBranch(first.id, "draft");
+    // The other deck opens, and Git mode reads its changes.
+    useApp.setState({ deck: other });
+    await useChanges.getState().refresh(other.id);
+    vi.mocked(invoke).mockClear();
+    switched();
+    expect(await switching).toBe(true);
+    expect(called()).toEqual(["load_deck"]);
+    expect(useChanges.getState().deck).toBe(other.id);
+    expect(useChanges.getState().changes).not.toBeNull();
+    expect(useApp.getState().deck).toBe(other);
   });
 
   it("passes on why git refused to switch, and keeps the deck", async () => {

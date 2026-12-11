@@ -22,7 +22,7 @@ export function branchTitle({ branch, detached }: Where): string {
 
 /** What the commit button does, and to which branch: `all` when it stages everything first. */
 export function commitTitle(all: boolean, { branch, detached }: Where): string {
-  const what = all ? "Stage everything in this deck and commit it" : "Commit what is staged";
+  const what = all ? "Stage everything in this deck and its folder, and commit it" : "Commit what is staged";
   if (detached) return `${what}, on no branch`;
   return branch ? `${what} to ${branch}` : what;
 }

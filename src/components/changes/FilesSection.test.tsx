@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useChanges } from "../../changesStore";
@@ -47,6 +47,7 @@ const changes = (overrides: Partial<DeckChanges> = {}): DeckChanges => ({
   stagedElsewhere: 0,
   hasUnstaged: true,
   files: [],
+  attachments: [],
   ...overrides,
 });
 
@@ -86,6 +87,45 @@ describe("the files of Git mode", () => {
     await show(changes({ slides: [row("modified", "intro")] }));
     expect(screen.queryByTestId("files-section")).toBeNull();
     expect(screen.queryByTitle(/around the deck changed/)).toBeNull();
+  });
+
+  it("lists the committed attachments, folded, with the slides that use each and those the deck does not use", async () => {
+    const attachments = [
+      { path: "assets/a.png", used: true, slides: ["#2"] },
+      { path: "assets/theme.css", used: true, slides: [] },
+      { path: "assets/old.png", used: false, slides: [] },
+    ];
+    // With nothing changed at all: what the deck uses is not a matter of changes.
+    await show(changes({ hasUnstaged: false, attachments }));
+    expect(screen.queryByTestId("files-section")).toBeNull();
+    const section = screen.getByTestId("attachments-section");
+    const heading = within(section).getByRole("button", { name: /Attachments/ });
+    expect(heading.textContent).toBe("Attachments3· 1 not used");
+    expect(screen.queryAllByTestId("attachment-row")).toEqual([]);
+    await press(heading);
+    const rows = screen.getAllByTestId("attachment-row");
+    expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual([
+      "assets/a.png",
+      "assets/theme.css",
+      "assets/old.png, not used by this deck",
+    ]);
+    expect(within(rows[1]!).getByTestId("file-usage").textContent).toBe("Used by the shared styles");
+    expect(within(rows[2]!).getByTestId("file-usage").textContent).toBe("Not used by this deck");
+    const deck = useApp.getState().deck!.id;
+    expect(rows[0]!.querySelector("img")?.getAttribute("src")).toBe(deckFileUrl(deck, "assets/a.png", "v=3"));
+    // Nothing to stage or discard: they are as committed.
+    expect(within(section).queryByRole("button", { name: /Stage|Discard/ })).toBeNull();
+    // The slide that uses one is a click away.
+    await press(within(rows[0]!).getByRole("button", { name: "Slide 2" }));
+    expect(useChanges.getState().picked).toBe("#2");
+  });
+
+  it("has no attachments section without committed attachments, and no count of unused ones when all are used", async () => {
+    await show(changes({ attachments: [] }));
+    expect(screen.queryByTestId("attachments-section")).toBeNull();
+    cleanup();
+    await show(changes({ attachments: [{ path: "assets/a.png", used: true, slides: [] }] }));
+    expect(within(screen.getByTestId("attachments-section")).getByRole("button").textContent).toBe("Attachments1");
   });
 
   it("lists each file with its folder muted, its mark and whether it is staged", async () => {

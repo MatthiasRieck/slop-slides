@@ -151,6 +151,7 @@ pub fn run() {
             commands::deck::close_deck,
             commands::deck::load_deck,
             commands::deck::rename_deck,
+            commands::deck::set_deck_instructions,
             commands::deck::save_review,
             commands::deck::save_comments,
             commands::deck::reorder_slides,

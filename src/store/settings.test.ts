@@ -22,6 +22,7 @@ describe("the app's settings", () => {
       rewind: "deck",
       providers: { claude: { enabled: true }, codex: { enabled: false }, copilot: { enabled: true } },
       libraryFolder: "/Volumes/work/decks",
+      instructions: "British spelling.\nNo emoji.",
     };
     hand(handed);
     expect((await freshStore()).getState().settings).toEqual(handed);
@@ -34,6 +35,7 @@ describe("the app's settings", () => {
       rewind: "ask",
       providers: { claude: { enabled: true }, codex: { enabled: true }, copilot: { enabled: true } },
       libraryFolder: null,
+      instructions: "",
     });
   });
 

@@ -781,7 +781,6 @@ mod tests {
         TurnArgs {
             bin,
             dir,
-            app_home: dir,
             session_dir: dir,
             lint_server: Path::new("/app/slopslide"),
             chat: "deck-1",
@@ -882,6 +881,8 @@ def event(kind, data, id=None):
             workspace_skills: Some("/talk/.agents/skills".into()),
             plugins: vec!["/home/.slopslides/plugins/p".into()],
             instructions: Some("Be brief.".into()),
+            settings_instructions: Some("Short sentences.".into()),
+            deck_instructions: Some("Dark slides only.".into()),
             warnings: Vec::new(),
         };
         let mut args = args(Path::new("copilot"), Path::new("/talk"), "hi");
@@ -910,6 +911,12 @@ def event(kind, data, id=None):
         assert_eq!(
             config["systemMessage"]["content"],
             ext.system_prompt(SYSTEM_PROMPT)
+        );
+        let content = config["systemMessage"]["content"].as_str().unwrap();
+        assert!(content.contains("\n\nShort sentences.\n\nBe brief.\n\n# This deck's"));
+        assert!(
+            content.ends_with("\n\nDark slides only."),
+            "the deck's come last"
         );
     }
 

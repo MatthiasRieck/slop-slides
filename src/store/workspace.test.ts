@@ -587,6 +587,55 @@ describe("renaming a deck", () => {
     expect(useApp.getState().deck?.title).toBe(DECK.title);
   });
 
+  it("keeps the deck's instructions for the agent, tidied, and shows the deck as saved", async () => {
+    const useApp = await freshStore();
+    backend({ set_deck_instructions: ({ instructions }) => ({ ...DECK, instructions: instructions || null }) });
+    useApp.setState({ deck: DECK });
+    expect(await useApp.getState().setDeckInstructions("  Formal tone.\r\nNo emoji.\n")).toBe(true);
+    expect(calls("set_deck_instructions")).toEqual([{ id: DECK.id, instructions: "Formal tone.\nNo emoji." }]);
+    expect(useApp.getState().deck?.instructions).toBe("Formal tone.\nNo emoji.");
+    // The same again is no change; blank text takes them away.
+    expect(await useApp.getState().setDeckInstructions("Formal tone.\nNo emoji. ")).toBe(true);
+    expect(calls("set_deck_instructions")).toHaveLength(1);
+    expect(await useApp.getState().setDeckInstructions(" ")).toBe(true);
+    expect(calls("set_deck_instructions").at(-1)).toEqual({ id: DECK.id, instructions: "" });
+    expect(useApp.getState().deck?.instructions).toBeNull();
+    // A deck without any is not written to for none.
+    expect(await useApp.getState().setDeckInstructions("")).toBe(true);
+    expect(calls("set_deck_instructions")).toHaveLength(2);
+  });
+
+  it("says why a deck's instructions could not be saved, and keeps the old ones", async () => {
+    const useApp = await freshStore();
+    backend({
+      set_deck_instructions: () => {
+        throw "Instructions can be at most 20000 characters long.";
+      },
+    });
+    useApp.setState({ deck: { ...DECK, instructions: "Old ones." } });
+    expect(await useApp.getState().setDeckInstructions("New ones.")).toBe(false);
+    expect(lastError(useApp.getState())).toBe("Instructions can be at most 20000 characters long.");
+    expect(useApp.getState().deck?.instructions).toBe("Old ones.");
+    useApp.setState({ deck: null });
+    expect(await useApp.getState().setDeckInstructions("New ones.")).toBe(false);
+  });
+
+  it("saves instructions typed for a deck that has been left to that deck, not the open one", async () => {
+    const useApp = await freshStore();
+    const other = { ...DECK, id: "/decks/other/deck.html", path: "/decks/other/deck.html", instructions: "Typed." };
+    backend({ set_deck_instructions: ({ id, instructions }) => ({ ...DECK, id, instructions }) });
+    useApp.setState({ deck: other });
+    // The same text as the open deck has, but for another deck: saved there all the same.
+    expect(await useApp.getState().setDeckInstructions("Typed.", DECK.id)).toBe(true);
+    expect(calls("set_deck_instructions")).toEqual([{ id: DECK.id, instructions: "Typed." }]);
+    expect(useApp.getState().deck).toBe(other);
+    // With no deck open either.
+    useApp.setState({ deck: null });
+    expect(await useApp.getState().setDeckInstructions("Later.", DECK.id)).toBe(true);
+    expect(calls("set_deck_instructions").at(-1)).toEqual({ id: DECK.id, instructions: "Later." });
+    expect(useApp.getState().deck).toBeNull();
+  });
+
   it("renames nothing without a deck", async () => {
     const useApp = await freshStore();
     expect(await useApp.getState().renameDeck("Other")).toBe(false);

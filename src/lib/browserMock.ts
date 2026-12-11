@@ -5,6 +5,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
 import type { ExportProgress } from "./api";
 import { EXPORT_CANCELLED, EXPORT_FILES, EXPORT_PROGRESS } from "./export";
+import { tidyInstructions } from "./instructions";
 import { PROVIDER_IDS } from "./models";
 import { defaultSettings, patchSettings, SETTINGS_CHANGED, type SettingsPatch } from "./settings";
 import { loadJson } from "./storage";
@@ -44,6 +45,13 @@ export function installBrowserMock() {
   };
   /** The app's settings, kept while the page is open: the preview has no file to keep them in. */
   let settings = defaultSettings();
+  /** The instructions typed for decks, by deck id, kept while the page is open: the preview writes no deck. */
+  const deckInstructions = new Map<string, string>();
+  /** The deck `id` as the server reads it, with the instructions typed for it here. */
+  const deckFromServer = async (id: string) => {
+    const deck = await fromServer("deck", { id });
+    return deckInstructions.has(id) ? { ...deck, instructions: deckInstructions.get(id) || null } : deck;
+  };
   /** The pretended export that is running (its run id, and what stops it); null when none is. */
   let exporting: { run: string; stop: () => void } | null = null;
   const running = () => exporting;
@@ -100,7 +108,10 @@ export function installBrowserMock() {
           return fromServer("open", { path: String(a.path) });
         case "open_deck":
         case "load_deck":
-          return fromServer("deck", { id: String(a.id) });
+          return deckFromServer(String(a.id));
+        case "set_deck_instructions":
+          deckInstructions.set(String(a.id), tidyInstructions(String(a.instructions)));
+          return deckFromServer(String(a.id));
         case "list_providers":
           return [
             {

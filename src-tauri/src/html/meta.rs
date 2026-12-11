@@ -78,18 +78,21 @@ pub struct AppMetas {
     pub narration_voice: Option<String>,
     /// See [`narration_language`].
     pub narration_language: Option<String>,
+    /// See [`instructions`].
+    pub instructions: Option<String>,
 }
 
 impl AppMetas {
     pub fn read(html: &str) -> Self {
         // The first tag of each setting counts, whatever its content, as in `app_meta`.
-        let mut found: [Option<Option<String>>; 5] = Default::default();
-        const NAMES: [&str; 5] = [
+        let mut found: [Option<Option<String>>; 6] = Default::default();
+        const NAMES: [&str; 6] = [
             TEMPLATE_META,
             size::SIZE_META,
             NARRATION_PROVIDER_META,
             NARRATION_VOICE_META,
             NARRATION_LANGUAGE_META,
+            INSTRUCTIONS_META,
         ];
         for (_, tag) in metas(html) {
             for (slot, name) in found.iter_mut().zip(NAMES) {
@@ -101,7 +104,7 @@ impl AppMetas {
                 break;
             }
         }
-        let [template, size, narration_provider, narration_voice, narration_language] =
+        let [template, size, narration_provider, narration_voice, narration_language, instructions] =
             found.map(Option::flatten);
         Self {
             template,
@@ -109,6 +112,7 @@ impl AppMetas {
             narration_provider,
             narration_voice,
             narration_language,
+            instructions,
         }
     }
 
@@ -210,6 +214,34 @@ pub fn set_narration_language(html: &str, language: &str) -> String {
     set_app_meta(html, NARRATION_LANGUAGE_META, Some(language))
 }
 
+/// The app setting holding what the user asks of the agent for this deck alone, in plain
+/// text of any number of lines: `<meta name="slopslide-instructions" content="…">`. The agent
+/// gets it with its instructions on every turn in the deck's chat (see
+/// [`crate::extensions::Extensions::system_prompt`]). A template's goes to the decks made
+/// from it, as the rest of its head does.
+pub const INSTRUCTIONS_META: &str = "slopslide-instructions";
+
+/// The deck's instructions for the agent (see [`INSTRUCTIONS_META`]), if it has any.
+pub fn instructions(html: &str) -> Option<String> {
+    app_meta_content(html, INSTRUCTIONS_META)
+}
+
+/// Keeps the deck's instructions for the agent in its `<meta>` (right after `<title>`); none,
+/// or only blank ones, remove the tag. Line ends become `\n`, and the blank around the text goes.
+pub fn set_instructions(html: &str, instructions: Option<&str>) -> String {
+    let text = instructions.map(|text| text.replace("\r\n", "\n").replace('\r', "\n"));
+    let text = text.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    set_app_meta(html, INSTRUCTIONS_META, text)
+}
+
+/// Where the deck's instructions tag is, with the blank before it: no page shows it, so the
+/// deck's shell is the same with and without it (see [`super::spans::shell_hash`]).
+pub(crate) fn instructions_range(html: &str) -> Option<std::ops::Range<usize>> {
+    let (at, tag) = app_meta(html, INSTRUCTIONS_META)?;
+    let blank = html[..at].len() - html[..at].trim_end().len();
+    Some(at - blank..tag.end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,7 +328,7 @@ mod tests {
         );
     }
 
-    /// The settings as five lookups of their own read them.
+    /// The settings as lookups of their own read them.
     fn separately(html: &str) -> AppMetas {
         AppMetas {
             template: template(html),
@@ -304,17 +336,19 @@ mod tests {
             narration_provider: narration_provider(html),
             narration_voice: narration_voice(html),
             narration_language: narration_language(html),
+            instructions: instructions(html),
         }
     }
 
     #[test]
     fn one_pass_reads_every_setting_like_the_lookups_of_their_own() {
         assert_eq!(AppMetas::read(STYLED), AppMetas::default());
+        let all = set_instructions(STYLED, Some("Keep it short."));
         let all = set_narration_language(
             &set_narration_voice(
                 &set_narration_provider(
                     &set_slide_size(
-                        &set_template(STYLED, Some("swiss")),
+                        &set_template(&all, Some("swiss")),
                         SlideSize::parse("1080x1080").unwrap(),
                     ),
                     Some("elevenlabs"),
@@ -327,6 +361,7 @@ mod tests {
         assert_eq!(metas, separately(&all));
         assert_eq!(metas.template.as_deref(), Some("swiss"));
         assert_eq!(metas.narration_language.as_deref(), Some("de"));
+        assert_eq!(metas.instructions.as_deref(), Some("Keep it short."));
         assert_eq!(metas.slide_size(), slide_size(&all));
         for html in [
             // The first tag of a setting counts, even an empty one.
@@ -335,10 +370,54 @@ mod tests {
             // Not in markup: a comment, a script.
             "<!-- <meta name=\"slopslide-template\" content=\"ghost\"> --><script>'<meta name=\"slopslide-size\" content=\"1x1\">'</script>",
             "<meta name=\"slopslide-template\">",
+            "<meta name=\"slopslide-instructions\" content=\" \"><meta name=\"slopslide-instructions\" content=\"late\">",
             "",
         ] {
             assert_eq!(AppMetas::read(html), separately(html), "{html}");
         }
+    }
+
+    #[test]
+    fn reads_and_writes_the_instructions_meta() {
+        assert_eq!(instructions(STYLED), None);
+        let text = "Use British spelling.\n\n  - \"Quote\" sources & never use <b>bold</b>\n- One idea per slide -->";
+        let set = set_instructions(STYLED, Some(&format!("\n {text}\r\n\n")));
+        assert!(
+            set.contains(
+                "<title>Talk</title>\n  <meta name=\"slopslide-instructions\" content=\"Use British spelling.\n\n  - &quot;Quote&quot; sources &amp; never use &lt;b&gt;bold&lt;/b&gt;\n- One idea per slide --&gt;\">"
+            ),
+            "{set}"
+        );
+        // Every line comes back as it was typed, whatever is in it.
+        assert_eq!(instructions(&set).as_deref(), Some(text));
+        assert_eq!(AppMetas::read(&set).instructions.as_deref(), Some(text));
+        // The slides are still found: nothing in the text reads as markup.
+        assert_eq!(ids(&set), ids(STYLED));
+
+        // Changing it replaces the tag; Windows line ends are stored as plain ones.
+        let changed = set_instructions(&set, Some("One\r\nTwo\rThree"));
+        assert_eq!(changed.matches(INSTRUCTIONS_META).count(), 1);
+        assert_eq!(instructions(&changed).as_deref(), Some("One\nTwo\nThree"));
+
+        // None, and blank text, remove it: removing undoes adding.
+        assert_eq!(set_instructions(&set, None), STYLED);
+        assert_eq!(set_instructions(&set, Some(" \n\t")), STYLED);
+        assert_eq!(set_instructions(STYLED, Some("")), STYLED);
+    }
+
+    #[test]
+    fn finds_the_instructions_tag_with_the_blank_before_it() {
+        assert_eq!(instructions_range(STYLED), None);
+        let set = set_instructions(STYLED, Some("Short\nlines."));
+        let range = instructions_range(&set).unwrap();
+        assert_eq!(
+            &set[range.clone()],
+            "\n  <meta name=\"slopslide-instructions\" content=\"Short\nlines.\">"
+        );
+        assert_eq!(
+            format!("{}{}", &set[..range.start], &set[range.end..]),
+            STYLED
+        );
     }
 
     #[test]

@@ -21,6 +21,57 @@ const picked = (name: string) => radio(name).getAttribute("aria-checked") === "t
 const patches = () => calls("update_settings").map((args) => args.patch);
 
 describe("GeneralSection", () => {
+  describe("custom instructions", () => {
+    const field = () => screen.getByRole("textbox", { name: "Custom instructions" }) as HTMLTextAreaElement;
+
+    it("are empty at first, saying what they are for", () => {
+      render(<GeneralSection />);
+      expect(field().value).toBe("");
+      expect(field().placeholder).toContain("British English");
+      expect(screen.getByRole("heading", { name: "Custom instructions" })).toBeTruthy();
+      expect(screen.getByText(/What the agent should keep to in every deck/).id).toBe(
+        field().getAttribute("aria-describedby"),
+      );
+    });
+
+    it("has the app's settings keep what is typed, on leaving the field", async () => {
+      render(<GeneralSection />);
+      fireEvent.change(field(), { target: { value: " British spelling.\nNo emoji.\n" } });
+      fireEvent.blur(field());
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved"));
+      expect(patches()).toEqual([{ instructions: "British spelling.\nNo emoji." }]);
+      expect(useApp.getState().settings.instructions).toBe("British spelling.\nNo emoji.");
+      // Taking the text out clears them.
+      fireEvent.change(field(), { target: { value: "" } });
+      fireEvent.blur(field());
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(patches()[1]).toEqual({ instructions: "" });
+    });
+
+    it("shows the settings' instructions, and a change made in another window", () => {
+      useApp.setState({ settings: { ...defaultSettings(), instructions: "Be brief." } });
+      render(<GeneralSection />);
+      expect(field().value).toBe("Be brief.");
+      act(() => useApp.setState({ settings: { ...defaultSettings(), instructions: "Be thorough." } }));
+      expect(field().value).toBe("Be thorough.");
+    });
+
+    it("says when the settings did not take them, keeping what was typed", async () => {
+      backend({
+        update_settings: () => {
+          throw "Instructions can be at most 20000 characters long.";
+        },
+      });
+      render(<GeneralSection />);
+      fireEvent.change(field(), { target: { value: "Be brief." } });
+      fireEvent.blur(field());
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Not saved"));
+      expect(lastError(useApp.getState())).toBe("Instructions can be at most 20000 characters long.");
+      expect(field().value).toBe("Be brief.");
+      expect(useApp.getState().settings.instructions).toBe("");
+    });
+  });
+
   describe("appearance", () => {
     it("follows the system until told otherwise", () => {
       render(<GeneralSection />);

@@ -30,8 +30,13 @@ pub fn apply_template(id: String, template: String) -> Result<Deck> {
         id: &template,
         html: &html,
     };
+    // What the deck took from the template it followed so far is not its own.
+    let instructions_of = |template: &str| {
+        let html = templates::source(&root, template).ok()?;
+        crate::html::instructions(&html)
+    };
     changing(&id, Change::new(Source::Deck, "Apply template"), |file| {
-        deck::apply_template(file, source)
+        deck::apply_template(file, source, instructions_of)
     })
 }
 

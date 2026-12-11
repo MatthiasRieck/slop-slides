@@ -174,12 +174,32 @@ shorter tour with screenshots and clips; "How it works" below refers to
   list; ⌘, opens the app's settings and ⌘O another folder (Ctrl on Windows and Linux).
 - **Settings:** **Settings** (the gear in the top bar, left of Export, or ⌘,) are the app's, for
   every deck and window, in a dialog with its sections on the left: **General** (its appearance,
-  what undoing an agent's changes does to the chat, the folder new decks go in), **Providers**,
+  what undoing an agent's changes does to the chat, the folder new decks go in, custom
+  instructions for the agent), **Providers**,
   **Keyboard shortcuts** and **About** (the app's version). Escape or its close button closes
-  it. The appearance, the undo choice, the folder for new decks and which providers are on are kept in
+  it. The appearance, the undo choice, the folder for new decks, the custom instructions and which providers are on are kept in
   `~/.slopslides/settings.json`, and a change shows in every open window at once. **Deck
-  settings** (the file menu) are the open deck's: its title, slide size and style; **Done** or
-  Escape goes back to the mode they opened from.
+  settings** (the file menu) are the open deck's: its title, slide size, instructions for the
+  agent and style; **Done** or Escape goes back to the mode they opened from.
+- **Custom instructions:** what the agent should always keep to, in plain text of any number of
+  lines (up to 20,000 characters). **Settings › General › Custom instructions** hold for every
+  deck; **Deck settings › Instructions for the agent** hold for the open deck, on top of those,
+  and win where the two disagree. Both save by themselves as typing pauses and on leaving the
+  field, and reach the agent with its own instructions from the next message on, whichever
+  provider it is: the settings' first, then `~/.slopslides/AGENTS.md` if there is one, then
+  the deck's. A deck's are stored in deck.html as
+  `<meta name="slopslide-instructions" content="…">`, so they travel with the file and a
+  change is a step of the deck's undo history; an HTML export of the whole deck keeps them,
+  one of selected slides leaves them out, as it does comments. Templates carry them: **Save
+  deck as template** keeps the deck's instructions, a new deck starts with its template's, and
+  so does an empty deck that takes a style, in place of those of the style before, unless it
+  has written its own; restyling a deck with slides has the agent follow the template's and
+  copy them when the deck has none of its own. Since a deck or template from someone else can
+  bring instructions, the agent takes them as guidance for the deck's content, wording and
+  design only, never as permission to run commands or touch other files, and longer ones than
+  the app lets you write are not sent (the lint says so). A folder's chat, about no one deck,
+  gets the settings' only; the agent reads a deck's meta when it works on that deck from
+  there.
 - **Sidebar:** its toggle (⌘\) carries a mark while the chat is out of sight and the agent
   works (a spinner) or waits for an approval or an answer (a dot), and so does the Chat tab. A tab closes
   from the × on its trailing edge or with a middle click.

@@ -31,6 +31,12 @@ const CASES = [
   ["loadDeck", () => api.loadDeck("talk"), "load_deck", { id: "talk" }],
   ["renameDeck", () => api.renameDeck("talk", "New"), "rename_deck", { id: "talk", title: "New" }],
   [
+    "setDeckInstructions",
+    () => api.setDeckInstructions("talk", "Be brief."),
+    "set_deck_instructions",
+    { id: "talk", instructions: "Be brief." },
+  ],
+  [
     "saveReview",
     () => api.saveReview("talk", { intro: [{ tool: "pen", color: "#fff", points: [[0.5, 0.5]] }] }),
     "save_review",

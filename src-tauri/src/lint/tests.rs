@@ -1523,6 +1523,56 @@ fn checks_the_template_meta() {
 }
 
 #[test]
+fn checks_the_instructions_meta() {
+    let plain = deck(r#"<section class="slide" id="a"></section>"#);
+    // As the app writes it: any number of lines, markup and quotes escaped.
+    let set = html::set_instructions(
+        &plain,
+        Some("Use British spelling.\n\n- \"Quote\" sources\n- No <b>bold</b>, no <meta> --> tags"),
+    );
+    assert_eq!(html::instructions(&set).map(|t| t.lines().count()), Some(4));
+    assert_eq!(rules(&set), Vec::<&str>::new());
+    let message = |html: &str| lint(html, |_| true, &[])[0].message.clone();
+    let empty = plain.replace(
+        "<title>Talk</title>",
+        "<title>Talk</title><meta name=\"slopslide-instructions\" content=\" \n \">",
+    );
+    assert_eq!(rules(&empty), ["instructions-meta-empty"]);
+    assert!(
+        message(&empty).contains("remove the tag"),
+        "{}",
+        message(&empty)
+    );
+    let no_content = plain.replace(
+        "<title>Talk</title>",
+        "<title>Talk</title><meta name=\"slopslide-instructions\">",
+    );
+    assert_eq!(rules(&no_content), ["instructions-meta-empty"]);
+    let twice = set.replace(
+        "<title>Talk</title>",
+        "<title>Talk</title><meta name=\"SlopSlide-Instructions\" content=\"Others.\">",
+    );
+    assert_eq!(rules(&twice), ["instructions-meta-duplicate"]);
+    let in_body = deck(
+        r#"<section class="slide" id="a"><meta name="slopslide-instructions" content="x"></section>"#,
+    );
+    assert_eq!(rules(&in_body), ["instructions-meta-misplaced"]);
+    let commented = deck(r#"<!-- <meta name="slopslide-instructions" content=""> -->"#);
+    assert_eq!(rules(&commented), Vec::<&str>::new());
+    // As long as the app lets them be, and no longer.
+    let max = crate::settings::MAX_INSTRUCTIONS;
+    let fits = html::set_instructions(&plain, Some(&"é".repeat(max)));
+    assert_eq!(rules(&fits), Vec::<&str>::new());
+    let long = html::set_instructions(&plain, Some(&"x".repeat(max + 5)));
+    assert_eq!(rules(&long), ["instructions-meta-too-long"]);
+    assert!(
+        message(&long).contains("holds 20005 characters"),
+        "{}",
+        message(&long)
+    );
+}
+
+#[test]
 fn checks_the_narration_voice_and_language_metas() {
     let set = html::set_narration_language(
         &html::set_narration_voice(

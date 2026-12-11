@@ -1,4 +1,5 @@
 import { api, type Deck, type OpenedFile, type WorkspaceInfo } from "../lib/api";
+import { tidyInstructions } from "../lib/instructions";
 import { loadText, saveText } from "../lib/storage";
 import { basename, dirname } from "../lib/utils";
 import { leaveChat, loadChat } from "./chat";
@@ -66,6 +67,12 @@ export interface WorkspaceSlice {
   closeDeck: () => Promise<boolean>;
   /** Gives the open deck the title `title`; false when it is empty or the deck could not be renamed. */
   renameDeck: (title: string) => Promise<boolean>;
+  /**
+   * Keeps `instructions` as what the user asks of the agent for the deck `id` (blank for none):
+   * the open deck, unless the text was typed for another that has since been left. False when
+   * they could not be saved.
+   */
+  setDeckInstructions: (instructions: string, id?: string) => Promise<boolean>;
   setCodeDirty: (dirty: boolean) => void;
 }
 
@@ -414,6 +421,21 @@ export const createWorkspaceSlice: Slice<WorkspaceSlice> = (set, get, app) => ({
     try {
       const renamed = await api.renameDeck(deck.id, next);
       if (get().deck?.id === deck.id) get().setDeck(renamed);
+      return true;
+    } catch (error) {
+      showErrorIn(app, error);
+      return false;
+    }
+  },
+
+  setDeckInstructions: async (instructions, id = get().deck?.id) => {
+    if (!id) return false;
+    const next = tidyInstructions(instructions);
+    const open = get().deck;
+    if (open?.id === id && next === (open.instructions ?? "")) return true;
+    try {
+      const saved = await api.setDeckInstructions(id, next);
+      if (get().deck?.id === id) get().setDeck(saved);
       return true;
     } catch (error) {
       showErrorIn(app, error);

@@ -17,9 +17,11 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 import { api } from "../../lib/api";
+import { tidyInstructions } from "../../lib/instructions";
 import { APPEARANCES, type Appearance, type RewindSetting } from "../../lib/settings";
 import { revealLabel } from "../../lib/utils";
 import { showError, useApp } from "../../store";
+import { InstructionsField } from "../InstructionsField";
 import { pickFolder } from "../openDialogs";
 
 const APPEARANCE_LABELS: Record<Appearance, string> = { system: "System", light: "Light", dark: "Dark" };
@@ -33,7 +35,7 @@ const REWIND_OPTIONS: [RewindSetting, string][] = [
 
 /**
  * The settings' General section, for every deck alike: how the app looks, how undoing an agent's
- * changes treats the chat, and where the library is. (A deck's own settings, its title, slide
+ * changes treats the chat, where the library is, and what the agent is to keep to in every deck. (A deck's own settings, its title, slide
  * size and style, open from the file menu.) A choice is the backend's to keep: it shows once the
  * backend has it, in every window.
  */
@@ -42,6 +44,7 @@ export function GeneralSection() {
   const rewind = useApp((s) => s.settings.rewind);
   /** The folder the settings name for new decks; null while it is the default one. */
   const saved = useApp((s) => s.settings.libraryFolder);
+  const instructions = useApp((s) => s.settings.instructions);
   const [library, setLibrary] = useState<string | null>(null);
   const id = useId();
 
@@ -69,6 +72,12 @@ export function GeneralSection() {
     } catch (error) {
       showError(error);
     }
+  };
+
+  /** Whether the settings hold `text` once the backend has answered: what it refuses, it says itself. */
+  const saveInstructions = async (text: string) => {
+    await update({ instructions: text });
+    return useApp.getState().settings.instructions === tidyInstructions(text);
   };
 
   const changeLibrary = async () => {
@@ -168,6 +177,28 @@ export function GeneralSection() {
               Use default
             </Button>
           )}
+        </ItemFooter>
+      </Item>
+      <ItemSeparator className="my-0" />
+      <Item>
+        <ItemContent>
+          <ItemTitle role="heading" aria-level={4}>
+            <label htmlFor={`${id}-instructions`}>Custom instructions</label>
+          </ItemTitle>
+          <ItemDescription id={`${id}-instructions-description`} className="line-clamp-none text-xs">
+            What the agent should keep to in every deck: your language, tone, brand, do's and don'ts. They apply from
+            the next message on. A deck adds its own in its deck settings.
+          </ItemDescription>
+        </ItemContent>
+        <ItemFooter>
+          <InstructionsField
+            id={`${id}-instructions`}
+            saved={instructions}
+            describedBy={`${id}-instructions-description`}
+            placeholder="e.g. Write in British English. Headlines of eight words at most. Never use emoji."
+            onSave={saveInstructions}
+            className="w-full"
+          />
         </ItemFooter>
       </Item>
     </ItemGroup>

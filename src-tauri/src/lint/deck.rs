@@ -443,6 +443,46 @@ pub(super) fn check_template(l: &mut Linter) {
     );
 }
 
+/// The instructions `<meta>`, which the agent gets with every message in the deck's chat: at
+/// most one (the first is the one read), in `<head>`, holding the instructions, which are no
+/// longer than the app lets the user write them.
+pub(super) fn check_instructions(l: &mut Linter) {
+    check_app_meta(
+        l,
+        html::INSTRUCTIONS_META,
+        [
+            "instructions-meta-empty",
+            "instructions-meta-duplicate",
+            "instructions-meta-misplaced",
+        ],
+        |content| {
+            content.is_empty().then(|| {
+                format!(
+                    "<meta name=\"{}\"> needs the deck's instructions in `content`; remove the tag if the deck has none.",
+                    html::INSTRUCTIONS_META
+                )
+            })
+        },
+    );
+    // Longer ones the app neither lets the user write nor sends to the agent.
+    let max = crate::settings::MAX_INSTRUCTIONS;
+    let Some(length) = html::instructions(l.html).map(|text| text.chars().count()) else {
+        return;
+    };
+    if length > max {
+        let at = html::instructions_range(l.html).map_or(0, |range| range.end - 1);
+        l.report(
+            "instructions-meta-too-long",
+            Severity::Warning,
+            at,
+            format!(
+                "<meta name=\"{}\"> holds {length} characters, more than the {max} the agent is given: shorten the deck's instructions.",
+                html::INSTRUCTIONS_META
+            ),
+        );
+    }
+}
+
 /// The slide size meta must name a size the app can use (see [`size::SlideSize::parse`]).
 pub(super) fn check_slide_size(l: &mut Linter) {
     check_app_meta(

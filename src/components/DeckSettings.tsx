@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { openLayer } from "../lib/layers";
 import { useApp } from "../store";
+import { InstructionsField } from "./InstructionsField";
 import { SlideSizeSettings } from "./SlideSize";
 import { StylePicker } from "./Templates";
 import { TitleField } from "./TitleField";
@@ -17,7 +18,8 @@ const card = "gap-0 py-0";
 const MODE_NAMES = { view: "View", edit: "Edit", git: "Git" };
 
 /**
- * The deck's settings, in the place of the slide: its title, the slide size and its style. No
+ * The deck's settings, in the place of the slide: its title, the slide size, what the agent is
+ * to keep to in it, and its style. No
  * mode tab is selected meanwhile; the header's Done button, and Escape, go back to the mode the
  * settings opened from. (The app's own settings are a tab of the sidebar.)
  */
@@ -47,6 +49,9 @@ export function DeckSettings() {
           <SlideSizeSettings />
         </Card>
         <Card className={card}>
+          <DeckInstructions />
+        </Card>
+        <Card className={card}>
           <StylePicker />
         </Card>
       </div>
@@ -72,6 +77,35 @@ function DeckTitle() {
       <FieldDescription className="text-2xs">
         Shown in the top bar and the window, and what exports are named after. The deck's file keeps its name.
       </FieldDescription>
+    </Field>
+  );
+}
+
+/** What the user asks of the agent for this deck alone: kept in the deck file, and given to the agent with every message. */
+function DeckInstructions() {
+  const deckId = useApp((s) => s.deck?.id);
+  const instructions = useApp((s) => s.deck?.instructions ?? "");
+  const id = useId();
+  return (
+    <Field className="gap-1 p-3">
+      <FieldLabel htmlFor={id} className="text-xs">
+        Instructions for the agent
+      </FieldLabel>
+      <FieldDescription id={`${id}-description`} className="text-2xs">
+        What the agent should keep to in this deck: its audience, tone, wording, do's and don'ts. They add to the custom
+        instructions in the app's settings and win where the two disagree. Kept in the deck file, so a template saved
+        from this deck brings them to the decks made from it.
+      </FieldDescription>
+      <InstructionsField
+        // Another deck's are another field's: nothing typed for one is saved to the other.
+        key={deckId}
+        id={id}
+        saved={instructions}
+        describedBy={`${id}-description`}
+        placeholder="e.g. For the board: formal tone, a number on every slide, no stock photos."
+        // For this deck, also when the text is saved as the field goes away for another's.
+        onSave={(text) => useApp.getState().setDeckInstructions(text, deckId)}
+      />
     </Field>
   );
 }

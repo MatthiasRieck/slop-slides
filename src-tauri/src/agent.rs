@@ -407,6 +407,13 @@ pub fn subject(chat: &str) -> Result<PathBuf> {
     Ok(path.canonicalize()?)
 }
 
+/// What a turn about `subject` (a deck file, or a folder) in the workspace `dir` runs with:
+/// the user's extensions, the instructions of the settings, and those the deck has.
+fn turn_extensions(app_home: &Path, dir: &Path, settings: &str, subject: &Path) -> Extensions {
+    Extensions::load(app_home, dir)
+        .with_instructions(settings, crate::deck::instructions(subject).as_deref())
+}
+
 /// Why a turn about `subject` cannot start beside the turns running in the chats `running`.
 /// A folder's chat works on all its decks, so it does not run beside theirs; the chats of two
 /// decks do run side by side.
@@ -482,7 +489,14 @@ impl AgentManager {
         let app_home = crate::files::app_home()?;
         let session_dir = Sessions::new(&app_home).current_or_start(&subject)?;
         let bin = args.provider.resolve()?;
-        let extensions = Extensions::load(&app_home, &dir);
+        // Read for each turn: what the user changes in the settings or the deck holds from
+        // the next message on.
+        let extensions = turn_extensions(
+            &app_home,
+            &dir,
+            &app.state::<Settings>().get().instructions,
+            &subject,
+        );
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let (mode_tx, mode_rx) = watch::channel(args.permission_mode);
         let (steer_tx, steers) = mpsc::unbounded_channel();
@@ -646,7 +660,7 @@ struct Turn {
     emit: Box<dyn Fn(&AgentEvent) + Send + Sync>,
     /// The workspace root, where the agent works.
     dir: PathBuf,
-    /// Where the files every deck's agent shares are written (see [`crate::files::app_home`]).
+    /// The app's home (see [`crate::files::app_home`]), which the deck's undo history is in.
     app_home: PathBuf,
     /// The chat's session this turn belongs to: chat state, provider session ids.
     session_dir: PathBuf,
@@ -683,8 +697,6 @@ pub(crate) struct TurnArgs<'a> {
     pub bin: &'a Path,
     /// The workspace root, where the agent works.
     pub dir: &'a Path,
-    /// Where the files every deck's agent shares are written (see [`crate::files::app_home`]).
-    pub app_home: &'a Path,
     /// The chat's session the turn belongs to (see [`crate::sessions`]).
     pub session_dir: &'a Path,
     /// This app's binary, which serves the app's MCP tools (`mcp.rs`).
@@ -868,7 +880,6 @@ impl Turn {
         let args = TurnArgs {
             bin: &self.bin,
             dir: &self.dir,
-            app_home: &self.app_home,
             session_dir: &self.session_dir,
             lint_server: &lint_server,
             chat: &self.chat,
@@ -1904,8 +1915,7 @@ echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id
             );
             assert_eq!(fx.session().as_deref(), Some("new-session"));
             assert_eq!(fx.prompt(), "Make it pop");
-            let home = fx.dir.join("home");
-            let prompt_file = home.join("system-prompt.md");
+            let prompt_file = fx.session_dir().join("system-prompt.md");
             assert_eq!(fs::read_to_string(&prompt_file).unwrap(), SYSTEM_PROMPT);
             let mcp_file = fx.session_dir().join("mcp.json");
             let mcp: Value = serde_json::from_str(&fs::read_to_string(&mcp_file).unwrap()).unwrap();
@@ -1995,8 +2005,63 @@ echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id
                 "--strict-mcp-config drops plugins' servers, so the app adds them"
             );
             assert!(mcp["mcpServers"]["slopslide"].is_object());
-            let prompt = fs::read_to_string(home.join("system-prompt.md")).unwrap();
+            let prompt = fs::read_to_string(fx.session_dir().join("system-prompt.md")).unwrap();
             assert!(prompt.starts_with(SYSTEM_PROMPT) && prompt.ends_with("Be brief."));
+        }
+
+        #[tokio::test]
+        async fn a_turn_gets_the_instructions_of_the_settings_and_of_its_deck() {
+            let fx = Fixture::new(
+                r#"echo '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'"#,
+            );
+            let home = fx.dir.join("home");
+            let deck = fx.dir.join("talk.html");
+            fs::write(
+                &deck,
+                crate::html::set_instructions(
+                    "<html><head><title>T</title></head><body><main class=\"deck\">\
+                     <section class=\"slide\" id=\"a\"></section></main></body></html>",
+                    Some("Dark slides only.\nNo \"emoji\"."),
+                ),
+            )
+            .unwrap();
+
+            let (_tx, rx) = watch::channel(false);
+            let mut turn = fx.turn();
+            turn.extensions = turn_extensions(&home, &fx.dir, " Short sentences.\n", &deck);
+            assert!(
+                !tokio::time::timeout(Duration::from_secs(20), turn.run("Hi", rx))
+                    .await
+                    .unwrap()
+            );
+            assert!(fx.errors().is_empty(), "{:?}", fx.errors());
+            let file = fx.session_dir().join("system-prompt.md");
+            assert!(has_flag(
+                &fx.invocations()[0],
+                "--append-system-prompt-file",
+                &file.to_string_lossy()
+            ));
+            let prompt = fs::read_to_string(&file).unwrap();
+            let rest = prompt.strip_prefix(SYSTEM_PROMPT).unwrap();
+            assert!(
+                rest.starts_with("\n\n# The user's instructions\n\nShort sentences.\n\n# This deck's instructions\n\n"),
+                "{rest}"
+            );
+            assert!(
+                rest.ends_with("\n\nDark slides only.\nNo \"emoji\"."),
+                "{rest}"
+            );
+            assert!(
+                !home.join("system-prompt.md").exists(),
+                "the chat's own file: another deck's chat has another"
+            );
+
+            // A folder's chat is about no one deck, and a deck without any has none.
+            let folder = turn_extensions(&home, &fx.dir, "", &fx.dir);
+            assert_eq!(folder.system_prompt(SYSTEM_PROMPT), SYSTEM_PROMPT);
+            fs::write(&deck, "<html><head><title>T</title></head></html>").unwrap();
+            let plain = turn_extensions(&home, &fx.dir, "", &deck);
+            assert!(plain.deck_instructions.is_none());
         }
 
         #[tokio::test]

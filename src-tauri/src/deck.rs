@@ -113,6 +113,11 @@ pub struct Deck {
     pub size: SizeInfo,
     /// The voice and language its narration is said in (see [`crate::narration`]).
     pub narration: narration::Settings,
+    /// What the user asks of the agent for this deck alone (see [`html::INSTRUCTIONS_META`]).
+    pub instructions: Option<String>,
+    /// Changes whenever the instructions' tag does (its text, or where it is): it is no part
+    /// of `shell_hash`, so that typing them reloads no slide. Empty without the tag.
+    pub instructions_rev: String,
 }
 
 /// The deck file a command's deck id names: the absolute path of an existing HTML file.
@@ -177,6 +182,8 @@ pub struct Parsed {
     contents: Vec<(String, html::SlideContent)>,
     title: Option<String>,
     shell_hash: String,
+    /// See [`Deck::instructions_rev`].
+    instructions_rev: String,
     review: Review,
     comments: Comments,
     metas: html::AppMetas,
@@ -209,6 +216,9 @@ impl Parsed {
             contents,
             title: html::title(source),
             shell_hash: html::shell_hash(source, &slides, &sections),
+            instructions_rev: html::instructions_range(source)
+                .map(|r| html::content_hash(&format!("{}:{}", r.start, &source[r.clone()])))
+                .unwrap_or_default(),
             review: review::read(source),
             comments: comments::read(source),
             metas: html::AppMetas::read(source),
@@ -275,6 +285,8 @@ impl Parsed {
             template: self.metas.template.clone(),
             size: self.metas.slide_size().into(),
             narration: narration::Settings::from_metas(&self.metas),
+            instructions: self.metas.instructions.clone(),
+            instructions_rev: self.instructions_rev.clone(),
             sections: self
                 .sections
                 .iter()
@@ -427,6 +439,25 @@ pub fn rename(file: &Path, title: &str) -> Result<Deck> {
     edit(file, |s| Ok(html::set_title(s, &title)))
 }
 
+/// Keeps what the user asks of the agent for this deck in the deck file (see
+/// [`html::INSTRUCTIONS_META`]); blank text removes it.
+pub fn set_instructions(file: &Path, instructions: &str) -> Result<Deck> {
+    let text = crate::settings::instructions(instructions)?;
+    edit(file, |s| Ok(html::set_instructions(s, Some(&text))))
+}
+
+/// The instructions the deck `file` has for the agent, as they are in the file now; None for
+/// a file without any or with too long ones, and for what is no deck file (a folder's chat).
+pub fn instructions(file: &Path) -> Option<String> {
+    if !file.is_file() {
+        return None;
+    }
+    let deck = deck_cache::get(file).ok()?;
+    let text = deck.parsed().metas.instructions.clone()?;
+    // Longer than the app lets anyone write them (the lint says so): not sent with every message.
+    (text.chars().count() <= crate::settings::MAX_INSTRUCTIONS).then_some(text)
+}
+
 /// What a change from the slide rail did. The deck's history takes it back (see
 /// [`crate::history`]), so the source before and after it does not travel to the frontend.
 #[derive(Debug, Serialize)]
@@ -456,7 +487,13 @@ pub fn add_blank(file: &Path, after: Option<String>) -> Result<(Deck, String)> {
 }
 
 /// Gives a deck without slides the template's design (styles, fonts), keeping its title.
-pub fn apply_template(file: &Path, template: TemplateSource) -> Result<Deck> {
+/// `instructions_of` gives the instructions of the template with an id, if it has any: those
+/// the deck took from the template it followed so far are not its own.
+pub fn apply_template(
+    file: &Path,
+    template: TemplateSource,
+    instructions_of: impl Fn(&str) -> Option<String>,
+) -> Result<Deck> {
     edit(file, |s| {
         if !html::find_slides(s).is_empty() {
             return Err("Only a deck without slides takes a template's styles directly.".into());
@@ -468,7 +505,16 @@ pub fn apply_template(file: &Path, template: TemplateSource) -> Result<Deck> {
             Some(_) => html::ensure_runtime(&html::set_slide_size(&shell, html::slide_size(s))),
             None => shell,
         };
-        Ok(shell)
+        // So do instructions the deck has of its own; without any, the template's come along,
+        // in place of those of the template it followed before.
+        let inherited =
+            html::app_meta_content(s, html::TEMPLATE_META).and_then(|id| instructions_of(&id));
+        Ok(match html::instructions(s) {
+            Some(own) if Some(&own) != inherited.as_ref() => {
+                html::set_instructions(&shell, Some(&own))
+            }
+            _ => shell,
+        })
     })
 }
 
@@ -2208,7 +2254,7 @@ mod tests {
             id: "synthwave",
             html: source,
         };
-        let styled = apply_template(&dir, template()).unwrap();
+        let styled = apply_template(&dir, template(), |_| None).unwrap();
         assert_eq!(styled.template.as_deref(), Some("synthwave"));
         assert_eq!(styled.title, "Pitch", "keeps the deck's title");
         assert!(read_html(&dir).unwrap().contains("Audiowide"));
@@ -2216,7 +2262,7 @@ mod tests {
         let (with_slide, _) = add_blank(&dir, None).unwrap();
         assert_eq!(with_slide.slides.len(), 1);
         let before = read_html(&dir).unwrap();
-        assert!(apply_template(&dir, template()).is_err());
+        assert!(apply_template(&dir, template(), |_| None).is_err());
         assert_eq!(read_html(&dir).unwrap(), before);
     }
 
@@ -2262,6 +2308,214 @@ mod tests {
     }
 
     #[test]
+    fn the_instructions_for_the_agent_are_kept_in_the_deck() {
+        let deck = TempDeck::new(EDITED);
+        let loaded = load(&deck.file()).unwrap();
+        assert_eq!(loaded.instructions, None);
+        assert_eq!(instructions(&deck.file()), None);
+
+        let text = "Use British spelling.\n\n- \"Quote\" sources & no <b>bold</b>";
+        let saved = set_instructions(&deck.file(), &format!("  {text}\r\n")).unwrap();
+        assert_eq!(saved.instructions.as_deref(), Some(text));
+        assert_eq!(saved.shell_hash, loaded.shell_hash, "no slide reloads");
+        assert_eq!(saved.slides.len(), 2);
+        assert!(deck.html().contains(
+            "<title>Talk</title>\n  <meta name=\"slopslide-instructions\" content=\"Use British spelling.\n\n- &quot;Quote&quot; sources &amp; no &lt;b&gt;bold&lt;/b&gt;\">"
+        ));
+        // As the file has them now, for the turn that starts next.
+        assert_eq!(instructions(&deck.file()).as_deref(), Some(text));
+        assert_eq!(
+            load(&deck.file()).unwrap().instructions.as_deref(),
+            Some(text)
+        );
+
+        let saved = set_instructions(&deck.file(), "Other ones.").unwrap();
+        assert_eq!(saved.instructions.as_deref(), Some("Other ones."));
+        assert_eq!(deck.html().matches("slopslide-instructions").count(), 1);
+
+        // Too long: refused, and the deck stays as it was.
+        let before = deck.html();
+        let long = "x".repeat(crate::settings::MAX_INSTRUCTIONS + 1);
+        let error = set_instructions(&deck.file(), &long).unwrap_err();
+        assert!(error.to_string().contains("at most 20000"), "{error}");
+        assert_eq!(deck.html(), before);
+
+        // Blank text removes them, and the file is as it was before any.
+        assert_eq!(
+            set_instructions(&deck.file(), " \n").unwrap().instructions,
+            None
+        );
+        assert_eq!(deck.html(), EDITED);
+        // Not a deck file: none.
+        assert_eq!(instructions(deck.file().parent().unwrap()), None);
+    }
+
+    #[test]
+    fn a_template_gives_its_instructions_to_decks_without_their_own() {
+        let lib = TempLib::new();
+        let guided = html::set_instructions(
+            include_str!("../templates/swiss.html"),
+            Some("Black, white and one red.\nNo more than six words a headline."),
+        );
+        let template = || TemplateSource {
+            id: "swiss",
+            html: &guided,
+        };
+        // A new deck from the template starts with the template's.
+        let made = create(&lib.0, "Guided", Some(template())).unwrap();
+        assert_eq!(
+            made.instructions.as_deref(),
+            Some("Black, white and one red.\nNo more than six words a headline.")
+        );
+        assert_eq!(lint(Path::new(&made.id), None).unwrap(), vec![]);
+
+        // So does an empty deck that takes its style, unless it has its own.
+        let plain = create(&lib.0, "Plain", None).unwrap();
+        let styled = apply_template(Path::new(&plain.id), template(), |_| None).unwrap();
+        assert!(styled.instructions.unwrap().starts_with("Black, white"));
+        let own = create(&lib.0, "Own", None).unwrap();
+        set_instructions(Path::new(&own.id), "Mine & only mine.").unwrap();
+        let styled = apply_template(Path::new(&own.id), template(), |_| None).unwrap();
+        assert_eq!(styled.template.as_deref(), Some("swiss"));
+        assert_eq!(styled.instructions.as_deref(), Some("Mine & only mine."));
+        let html = read_html(Path::new(&own.id)).unwrap();
+        assert_eq!(html.matches("slopslide-instructions").count(), 1);
+        assert_eq!(lint(Path::new(&own.id), None).unwrap(), vec![]);
+
+        // A template without any leaves a deck's own alone, and adds none.
+        let bare = || TemplateSource {
+            id: "swiss",
+            html: include_str!("../templates/swiss.html"),
+        };
+        let kept = apply_template(Path::new(&own.id), bare(), |_| None).unwrap();
+        assert_eq!(kept.instructions.as_deref(), Some("Mine & only mine."));
+        let none = create(&lib.0, "None", Some(bare())).unwrap();
+        assert_eq!(none.instructions, None);
+    }
+
+    #[test]
+    fn a_new_style_replaces_the_instructions_of_the_one_before() {
+        let lib = TempLib::new();
+        let swiss = html::set_instructions(
+            include_str!("../templates/swiss.html"),
+            Some("Black, white and one red."),
+        );
+        let synth = html::set_instructions(
+            include_str!("../templates/synthwave.html"),
+            Some("Neon on black."),
+        );
+        // What each template has, as the app looks it up by the deck's template id.
+        let instructions_of = |id: &str| match id {
+            "swiss" => html::instructions(&swiss),
+            "synthwave" => html::instructions(&synth),
+            _ => None,
+        };
+        let made = create(
+            &lib.0,
+            "Restyled",
+            Some(TemplateSource {
+                id: "swiss",
+                html: &swiss,
+            }),
+        )
+        .unwrap();
+        let file = PathBuf::from(&made.id);
+        assert_eq!(
+            made.instructions.as_deref(),
+            Some("Black, white and one red.")
+        );
+        // Swiss's instructions were never the deck's own: Synthwave's take their place.
+        let synthwave = || TemplateSource {
+            id: "synthwave",
+            html: &synth,
+        };
+        let styled = apply_template(&file, synthwave(), instructions_of).unwrap();
+        assert_eq!(styled.template.as_deref(), Some("synthwave"));
+        assert_eq!(styled.instructions.as_deref(), Some("Neon on black."));
+        // Once the user changed them they are the deck's, and stay.
+        set_instructions(&file, "Neon on black.\nNo more than five slides.").unwrap();
+        let back = TemplateSource {
+            id: "swiss",
+            html: &swiss,
+        };
+        let styled = apply_template(&file, back, instructions_of).unwrap();
+        assert_eq!(
+            styled.instructions.as_deref(),
+            Some("Neon on black.\nNo more than five slides.")
+        );
+        // A template without any takes the inherited ones away with the style.
+        let made = create(
+            &lib.0,
+            "Plainer",
+            Some(TemplateSource {
+                id: "swiss",
+                html: &swiss,
+            }),
+        )
+        .unwrap();
+        let bare = TemplateSource {
+            id: "synthwave",
+            html: include_str!("../templates/synthwave.html"),
+        };
+        let styled = apply_template(Path::new(&made.id), bare, instructions_of).unwrap();
+        assert_eq!(styled.instructions, None);
+    }
+
+    #[test]
+    fn the_instructions_tag_has_a_revision_of_its_own() {
+        let deck = TempDeck::new(EDITED);
+        let none = load(&deck.file()).unwrap();
+        assert_eq!(none.instructions_rev, "");
+        let set = set_instructions(&deck.file(), "Be brief.").unwrap();
+        assert_ne!(set.instructions_rev, "");
+        assert_eq!(set.shell_hash, none.shell_hash);
+        let changed = set_instructions(&deck.file(), "Be thorough.").unwrap();
+        assert_ne!(changed.instructions_rev, set.instructions_rev);
+        // An empty tag reads as no instructions, but is there for the lint to see; so is one
+        // that moved.
+        let empty = EDITED.replace(
+            "<title>Talk</title>",
+            "<title>Talk</title><meta name=\"slopslide-instructions\" content=\"\">",
+        );
+        fs::write(deck.file(), &empty).unwrap();
+        let loaded = load(&deck.file()).unwrap();
+        assert_eq!(loaded.instructions, None);
+        assert_ne!(loaded.instructions_rev, "");
+        assert_eq!(loaded.shell_hash, none.shell_hash);
+        let moved = empty.replace("<head><title>", "<head> <title>");
+        fs::write(deck.file(), &moved).unwrap();
+        assert_ne!(
+            load(&deck.file()).unwrap().instructions_rev,
+            loaded.instructions_rev
+        );
+        assert_eq!(
+            set_instructions(&deck.file(), "").unwrap().instructions_rev,
+            ""
+        );
+    }
+
+    #[test]
+    fn instructions_too_long_to_be_written_in_the_app_are_not_sent() {
+        let max = crate::settings::MAX_INSTRUCTIONS;
+        let deck = TempDeck::new(&html::set_instructions(EDITED, Some(&"é".repeat(max))));
+        assert_eq!(
+            instructions(&deck.file()).map(|t| t.chars().count()),
+            Some(max)
+        );
+        fs::write(
+            deck.file(),
+            html::set_instructions(EDITED, Some(&"x".repeat(max + 1))),
+        )
+        .unwrap();
+        assert_eq!(instructions(&deck.file()), None);
+        // The deck's settings still show them, to be shortened there.
+        assert!(load(&deck.file()).unwrap().instructions.is_some());
+        // Line ends count once, as the settings count theirs.
+        let lines = format!("{}\r\n{}", "x".repeat(max - 2), "y");
+        assert!(set_instructions(&deck.file(), &lines).is_ok());
+    }
+
+    #[test]
     fn applying_a_template_keeps_a_chosen_slide_size() {
         let lib = TempLib::new();
         let source = include_str!("../templates/swiss.html");
@@ -2273,7 +2527,7 @@ mod tests {
         let dir = PathBuf::from(&deck.id);
         let square = SlideSize::parse("1080x1080").unwrap();
         set_slide_size(&dir, square).unwrap();
-        let styled = apply_template(&dir, template()).unwrap();
+        let styled = apply_template(&dir, template(), |_| None).unwrap();
         assert_eq!(styled.template.as_deref(), Some("swiss"));
         assert_eq!(styled.size.size, square);
         assert!(read_html(&dir).unwrap().contains("--slop-h: 1080px;"));
@@ -2289,6 +2543,7 @@ mod tests {
                 id: "swiss",
                 html: &portrait,
             },
+            |_| None,
         )
         .unwrap();
         assert_eq!(

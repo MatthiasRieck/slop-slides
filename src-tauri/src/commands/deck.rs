@@ -130,6 +130,20 @@ pub fn rename_deck(id: String, title: String) -> Result<Deck> {
     Ok(deck)
 }
 
+/// Keeps the deck's instructions for the agent in the deck file. Saves that follow each other
+/// while the user types are one step of the deck's history.
+#[tauri::command(async)]
+pub fn set_deck_instructions(id: String, instructions: String) -> Result<Deck> {
+    changing(&id, instructions_edit(), |file| {
+        deck::set_instructions(file, &instructions)
+    })
+}
+
+/// The history's entry for a save of the deck's instructions, one of a run while typing.
+fn instructions_edit() -> Change {
+    Change::new(Source::Deck, "Edit deck instructions").grouped("instructions")
+}
+
 #[tauri::command(async)]
 pub fn reorder_slides(id: String, slides: Vec<String>) -> Result<RailEdit> {
     changing(&id, Change::new(Source::Rail, "Move slides"), |file| {
@@ -404,6 +418,19 @@ mod tests {
         // The same elements on another slide, or other elements, are another run.
         assert_ne!(slide_edit("plan", Some("nudge:0.2")).group, nudge.group);
         assert_ne!(slide_edit("intro", Some("nudge:1")).group, nudge.group);
+    }
+
+    #[test]
+    fn typing_the_decks_instructions_is_one_group_in_its_history() {
+        let edit = instructions_edit();
+        assert_eq!(
+            (edit.source, edit.label.as_str()),
+            (Source::Deck, "Edit deck instructions")
+        );
+        assert_eq!(edit.group.as_deref(), Some("instructions"));
+        assert_eq!(instructions_edit().group, edit.group);
+        // A run of its own: no slide's edits join it.
+        assert_ne!(slide_edit("instructions", Some("x")).group, edit.group);
     }
 
     #[test]

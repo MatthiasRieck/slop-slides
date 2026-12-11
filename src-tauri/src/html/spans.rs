@@ -195,14 +195,15 @@ pub fn content_hash(text: &str) -> String {
     format!("{:x}", hasher.finish())
 }
 
-/// Hash of everything except the slides, section markers, review marks and comments: shared
-/// styles, fonts, runtime. The leading whitespace of each of those goes with it, so adding or
-/// removing one leaves the hash alone.
+/// Hash of everything except the slides, section markers, review marks, comments and the
+/// deck's instructions for the agent: shared styles, fonts, runtime. The leading whitespace of
+/// each of those goes with it, so adding or removing one leaves the hash alone.
 pub fn shell_hash(html: &str, slides: &[SlideSpan], sections: &[SectionSpan]) -> String {
     let mut cut: Vec<Range<usize>> = slides.iter().map(|s| with_indent(html, &s.range)).collect();
     cut.extend(sections.iter().map(|s| with_indent(html, &s.range)));
     cut.extend(crate::review::block_range(html).map(|r| with_indent(html, &r)));
     cut.extend(crate::comments::block_range(html).map(|r| with_indent(html, &r)));
+    cut.extend(super::instructions_range(html));
     cut.sort_by_key(|r| r.start);
     let mut shell = String::with_capacity(html.len());
     let mut at = 0;
@@ -486,6 +487,22 @@ mod tests {
         let html = "<script>x = '<div class=\"deck-section\" data-title=\"js\"></div>'</script>\
             <div class=\"deck-section\" data-title=\"real\"></div>";
         assert_eq!(section_titles(html), [("real".to_string(), 0)]);
+    }
+
+    #[test]
+    fn shell_hash_ignores_the_instructions_for_the_agent() {
+        let deck = normalize_ids(DECK).unwrap();
+        let hash = |html: &str| shell_hash(html, &find_slides(html), &find_sections(html));
+        // No page shows them: writing, changing and removing them reloads no slide.
+        let set = set_instructions(&deck, Some("Short sentences.\nNo emoji."));
+        assert_ne!(set, deck);
+        assert_eq!(hash(&deck), hash(&set));
+        assert_eq!(
+            hash(&deck),
+            hash(&set_instructions(&set, Some("Other ones.")))
+        );
+        // Other settings in the head still count.
+        assert_ne!(hash(&deck), hash(&set_template(&set, Some("swiss"))));
     }
 
     #[test]

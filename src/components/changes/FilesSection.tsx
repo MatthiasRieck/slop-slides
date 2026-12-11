@@ -85,14 +85,24 @@ export function AttachmentsSection({ deck, changes }: { deck: string; changes: D
         <CollapsibleTrigger
           title="The committed files of this deck's assets folder, and where the deck uses them"
           className={cn(
-            "flex items-center gap-1 self-start rounded-sm outline-none focus-visible:ring-2",
+            "flex items-start gap-1 self-start rounded-sm outline-none focus-visible:ring-2 [&>svg]:mt-0.5",
             SECTION_HEADING,
           )}
         >
           <ChevronRight className={cn("size-3 shrink-0", open && "rotate-90")} />
-          Attachments
-          <span className="tabular-nums">{attachments.length}</span>
-          {unused && <span className="font-normal normal-case tracking-normal">· {unused}</span>}
+          {/* In a narrow rail the note goes under the name whole, instead of breaking in two. */}
+          <span className="flex min-w-0 flex-wrap gap-x-1 text-left">
+            Attachments
+            <span className="tabular-nums">{attachments.length}</span>
+            {unused && (
+              <span
+                data-testid="attachments-unused"
+                className="font-normal tracking-normal whitespace-nowrap normal-case"
+              >
+                · {unused}
+              </span>
+            )}
+          </span>
         </CollapsibleTrigger>
         <CollapsibleContent>
           <ul className="flex flex-col gap-1">

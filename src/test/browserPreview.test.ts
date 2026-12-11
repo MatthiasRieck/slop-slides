@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  attachments,
   branches,
   changedFiles,
   commitHistory,
@@ -188,6 +189,22 @@ describe("browser preview: the files around a deck", () => {
 
       rmSync(join(root, "talk/assets/a.png"));
       expect(changedFiles(deck)[0]).toMatchObject({ path: "assets/a.png", status: "deleted" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("lists the committed files of assets/ that did not change, as the app does", () => {
+    const { root, deck, write } = repository();
+    try {
+      expect(attachments(deck)).toEqual([{ path: "assets/a.png", used: true, slides: ["a"] }]);
+      write("talk/assets/new.png", "new");
+      write("talk/notes.txt", "x");
+      expect(attachments(deck), "new files are changes, and only assets/ is listed").toHaveLength(1);
+      write("talk/deck.html", `<section class="slide" id="a"></section>`);
+      expect(attachments(deck)).toEqual([{ path: "assets/a.png", used: false, slides: [] }]);
+      write("talk/assets/a.png", "new");
+      expect(attachments(deck), "a changed file is among the changes instead").toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -101,6 +101,8 @@ describe("the files of Git mode", () => {
     const section = screen.getByTestId("attachments-section");
     const heading = within(section).getByRole("button", { name: /Attachments/ });
     expect(heading.textContent).toBe("Attachments3· 1 not used");
+    // The note stays in one piece where the rail is too narrow for it beside the name.
+    expect(within(heading).getByTestId("attachments-unused").className).toContain("whitespace-nowrap");
     expect(screen.queryAllByTestId("attachment-row")).toEqual([]);
     await press(heading);
     const rows = screen.getAllByTestId("attachment-row");

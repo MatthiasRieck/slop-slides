@@ -270,6 +270,27 @@ export function changedFiles(file: string) {
 }
 
 /**
+ * Like `unchanged` in src-tauri/src/git/files.rs: the files of the `assets/` folder around the
+ * deck `file` that the repository has and that did not change, with where the deck refers to them.
+ */
+export function attachments(file: string) {
+  const dir = path.dirname(file);
+  const html = fs.readFileSync(file, "utf8");
+  const slides = slidesOf(html);
+  const changed = new Set(changedFiles(file).map((change) => change.path));
+  // Relative to the deck's folder, as `--relative` gives the changed ones.
+  const tracked = gitPaths(dir, ["ls-files", "-z", "--", "assets"]);
+  return [...new Set(tracked)]
+    .filter((name) => !changed.has(name))
+    .sort()
+    .map((name) => ({
+      path: name,
+      used: html.includes(name),
+      slides: slides.filter((slide) => slide.markup.includes(name)).map((slide) => slide.id),
+    }));
+}
+
+/**
  * Like `stage_file` and `unstage_file` in src-tauri/src/git/files.rs: stages the file `name`
  * around the deck `file`, or takes it out of the index again. An error for the deck itself and
  * for a path that leads out of its folder.
@@ -422,7 +443,7 @@ function deckChanges(file: string) {
     staged: false,
     moveStaged: false,
   });
-  const none = { ...unknown, files: changedFiles(file) };
+  const none = { ...unknown, files: changedFiles(file), attachments: attachments(file) };
   if (committed === undefined) {
     return { ...none, tracking: "notCommitted", slides: now.map((s) => row("added", s.id, null)) };
   }

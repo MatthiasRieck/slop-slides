@@ -264,6 +264,9 @@ const CASES = [
   ["stageFile", () => api.stageFile("talk", "assets/a.png"), "stage_file", { id: "talk", path: "assets/a.png" }],
   ["unstageFile", () => api.unstageFile("talk", "assets/a.png"), "unstage_file", { id: "talk", path: "assets/a.png" }],
   ["discardFile", () => api.discardFile("talk", "assets/a.png"), "discard_file", { id: "talk", path: "assets/a.png" }],
+  ["branches", () => api.branches("talk"), "branches", { id: "talk" }],
+  ["createBranch", () => api.createBranch("talk", "q3"), "create_branch", { id: "talk", name: "q3" }],
+  ["switchBranch", () => api.switchBranch("talk", "main"), "switch_branch", { id: "talk", name: "main" }],
   ["lintDeck", () => api.lintDeck("talk"), "lint_deck", { id: "talk" }],
   [
     "createImageExportDir",

@@ -50,6 +50,7 @@ beforeEach(() => {
     view: "split",
     loading: false,
     error: null,
+    branches: null,
   });
   useApp.setState({ toasts: [] });
 });
@@ -301,6 +302,94 @@ describe("changing the repository", () => {
     expect(called().filter((cmd) => cmd === "restore_all_changes")).toHaveLength(1);
     expect(called()).toContain("deck_changes");
     expect(useApp.getState().selected).toBe("intro");
+  });
+});
+
+describe("branches", () => {
+  const LISTED = [
+    { name: "draft", current: false },
+    { name: "main", current: true },
+  ];
+  const called = () => vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
+  /** Answers each command by name; the changes and the branches unless told otherwise. */
+  const answers = (more: Record<string, () => unknown> = {}) =>
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd in more) return more[cmd]!();
+      return cmd === "branches" ? LISTED : changes();
+    });
+
+  it("reads the branches of the deck shown", async () => {
+    answers();
+    await useChanges.getState().refresh(DECK);
+    await useChanges.getState().loadBranches(DECK);
+    expect(useChanges.getState().branches).toEqual(LISTED);
+    // Another deck's branches are not this one's.
+    await useChanges.getState().loadBranches("/decks/other/deck.html");
+    expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("branches", { id: "/decks/other/deck.html" });
+    expect(useChanges.getState().branches).toEqual(LISTED);
+    await useChanges.getState().refresh("/decks/other/deck.html");
+    expect(useChanges.getState().branches).toBeNull();
+  });
+
+  it("says why the branches could not be read", async () => {
+    answers({
+      branches: () => {
+        throw "git is gone";
+      },
+    });
+    await useChanges.getState().loadBranches(DECK);
+    expect(lastError(useApp.getState())).toContain("git is gone");
+  });
+
+  it("makes a branch, says so, and reads the changes and the branches again", async () => {
+    answers();
+    expect(await useChanges.getState().createBranch(DECK, "talks/q3")).toBe(true);
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual(["create_branch", { id: DECK, name: "talks/q3" }]);
+    expect(called()).toEqual(["create_branch", "deck_changes", "branches"]);
+    expect(toastTexts(useApp.getState(), "success")).toEqual(["On new branch talks/q3"]);
+    expect(useChanges.getState().branches).toEqual(LISTED);
+  });
+
+  it("says why a branch could not be made", async () => {
+    answers({
+      create_branch: () => {
+        throw "A branch named main already exists.";
+      },
+    });
+    expect(await useChanges.getState().createBranch(DECK, "main")).toBe(false);
+    expect(lastError(useApp.getState())).toContain("A branch named main already exists.");
+    expect(toastTexts(useApp.getState(), "success")).toEqual([]);
+    expect(called()).toContain("deck_changes");
+  });
+
+  it("switches, loads the deck of the other branch, and reads the changes again", async () => {
+    const open = useApp.getState().deck!;
+    const other = { ...deckFor(DECK_HTML.replace('id="intro"', 'id="hello"'), "2"), id: open.id };
+    answers({ load_deck: () => other });
+    await useChanges.getState().refresh(open.id);
+    vi.mocked(invoke).mockClear();
+
+    expect(await useChanges.getState().switchBranch(open.id, "draft")).toBe(true);
+    expect(called().slice(0, 2)).toEqual(["switch_branch", "load_deck"]);
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual(["switch_branch", { id: open.id, name: "draft" }]);
+    expect(called()).toEqual(expect.arrayContaining(["deck_changes", "branches"]));
+    expect(useApp.getState().deck!.slides.map((slide) => slide.id)).toContain("hello");
+    expect(toastTexts(useApp.getState(), "success")).toEqual(["Switched to draft"]);
+  });
+
+  it("passes on why git refused to switch, and keeps the deck", async () => {
+    const open = useApp.getState().deck!;
+    answers({
+      switch_branch: () => {
+        throw "error: Your local changes to the following files would be overwritten by checkout";
+      },
+    });
+    expect(await useChanges.getState().switchBranch(open.id, "draft")).toBe(false);
+    expect(lastError(useApp.getState())).toContain("would be overwritten");
+    expect(called()).not.toContain("load_deck");
+    expect(called()).toContain("deck_changes");
+    expect(useApp.getState().deck).toBe(open);
+    expect(toastTexts(useApp.getState(), "success")).toEqual([]);
   });
 });
 

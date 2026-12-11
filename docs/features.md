@@ -82,7 +82,15 @@ shorter tour with screenshots and clips; "How it works" below refers to
   temporary offset; **Tidy layout** then sends the agent a screenshot so it rebuilds the
   slide's layout around where you put things.
 - **Git:** for a deck in a git repository, the Git tab shows what changed since the last commit,
-  staged or not, and on which branch (or that a commit is checked out instead of one). Without
+  staged or not, and on which branch (or that a commit is checked out instead of one). The
+  branch over the commit message is a button: it lists the local branches, with a check at the
+  one you are on, and a click switches to another (your changes come along; when the other
+  branch would overwrite them, git refuses and nothing changes, and a branch without the deck
+  is refused too). The deck then shows as that branch has it. **New branch…** asks for a name
+  (spaces become dashes, Enter creates) and makes the branch where you are, also before the
+  first commit, taking everything staged and not staged along. With a commit checked out
+  instead of a branch, the new branch comes first: that is how the commits made there get onto
+  one. The commit button's tooltip says which branch it commits to. Without
   a repository, or without `git` installed, there is no Git tab. The
   slide list marks each slide with an icon in a corner of its thumbnail: a green plus for
   added, an orange pen for modified, a red trash can for removed and a blue arrow for moved

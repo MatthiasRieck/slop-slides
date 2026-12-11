@@ -284,12 +284,74 @@ export function stageFile(file: string, name: string, staged: boolean) {
   execFileSync("git", ["--literal-pathspecs", ...args, "--", name], { cwd: dir, stdio: "ignore" });
 }
 
+/** What `git <args>` prints in `dir`, trimmed; null when it fails. */
+function gitLine(dir: string, args: string[]): string | null {
+  try {
+    return execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] })
+      .toString("utf8")
+      .trim();
+  } catch {
+    return null;
+  }
+}
+
+/** `git <args>` in `dir`, which changes the repository; an error with what git said when it fails. */
+function gitWrite(dir: string, args: string[]) {
+  try {
+    execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    const said = String((error as { stderr?: Buffer }).stderr ?? "").trim();
+    throw new Error(said || "git failed");
+  }
+}
+
+/** Like `current_branch` in src-tauri/src/git/process.rs: null while a commit is checked out instead. */
+const currentBranch = (dir: string) => gitLine(dir, ["symbolic-ref", "--short", "-q", "HEAD"]) || null;
+
+const hasBranch = (dir: string, name: string) =>
+  name !== "" && gitLine(dir, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`]) !== null;
+
+/** Like `branches` in src-tauri/src/git/branches.rs: the local branches around the deck `file`. */
+export function branches(file: string) {
+  const dir = path.dirname(file);
+  const current = currentBranch(dir);
+  const listed = gitLine(dir, ["for-each-ref", "--format=%(refname)", "refs/heads/"]) ?? "";
+  const names = listed
+    .split("\n")
+    .filter((name) => name.startsWith("refs/heads/"))
+    .map((name) => name.slice("refs/heads/".length));
+  if (current && !names.includes(current)) names.push(current);
+  return names.sort().map((name) => ({ name, current: name === current }));
+}
+
+/** Like `create_branch` in src-tauri/src/git/branches.rs: a new branch where the repository is, checked out. */
+export function createBranch(file: string, typed: string) {
+  const dir = path.dirname(file);
+  const name = typed.trim();
+  if (gitLine(dir, ["check-ref-format", "--branch", name]) !== name) {
+    throw new Error("That is not a name a branch can have.");
+  }
+  if (hasBranch(dir, name) || currentBranch(dir) === name) throw new Error(`A branch named ${name} already exists.`);
+  gitWrite(dir, ["switch", "-q", "-c", name]);
+}
+
+/** Like `switch_branch` in src-tauri/src/git/branches.rs: goes to a local branch that has the deck. */
+export function switchBranch(file: string, name: string) {
+  const dir = path.dirname(file);
+  if (!hasBranch(dir, name)) throw new Error(`There is no branch named ${name}.`);
+  const has = (rev: string) => gitLine(dir, ["cat-file", "-e", `${rev}:./${path.basename(file)}`]) !== null;
+  if (has("HEAD") && !has(`refs/heads/${name}`)) throw new Error(`The branch ${name} does not have this deck.`);
+  gitWrite(dir, ["switch", "-q", "--no-guess", name]);
+}
+
 /** Roughly src-tauri/src/git.rs: the slides by id, the removed ones after the slide they followed. */
 function deckChanges(file: string) {
   const committed = atHead(file)?.toString("utf8");
+  const dir = path.dirname(file);
+  const branch = currentBranch(dir);
   const unknown = {
-    branch: null,
-    detached: false,
+    branch,
+    detached: branch === null && gitLine(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]) !== null,
     commit: null,
     stylesChanged: false,
     oldSize: null,
@@ -419,6 +481,21 @@ export function browserPreview(): Plugin {
             return json(true);
           } catch {
             return json(null);
+          }
+        }
+        // Branches really are made and switched in the library's repository; git's refusal is the answer.
+        if (["/__api/branches", "/__api/create-branch", "/__api/switch-branch"].includes(url.pathname)) {
+          const file = url.searchParams.get("id") ?? "";
+          if (!file.startsWith(library + path.sep) || !fs.existsSync(file)) return json(null);
+          const name = url.searchParams.get("name") ?? "";
+          try {
+            if (url.pathname === "/__api/branches") return json(branches(file));
+            if (url.pathname === "/__api/create-branch") createBranch(file, name);
+            else switchBranch(file, name);
+            return json(true);
+          } catch (error) {
+            res.statusCode = 400;
+            return json({ error: (error as Error).message });
           }
         }
         if (url.pathname === "/__api/templates") return json(listTemplates());

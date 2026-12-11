@@ -503,6 +503,13 @@ export interface FileChange {
   slides: string[];
 }
 
+/** A local branch of the deck's repository. */
+export interface Branch {
+  name: string;
+  /** It is the branch checked out, which the next commit goes to. */
+  current: boolean;
+}
+
 /** The deck compared with the last commit. */
 export interface DeckChanges {
   tracking: "noRepository" | "notCommitted" | "committed";
@@ -753,6 +760,12 @@ export const api = {
   unstageFile: (id: string, path: string) => invoke<void>("unstage_file", { id, path }),
   /** Puts one of the files around the deck back as it was committed; fails for a new file, which stays. */
   discardFile: (id: string, path: string) => invoke<void>("discard_file", { id, path }),
+  /** The local branches of the deck's repository, by name. */
+  branches: (id: string) => invoke<Branch[]>("branches", { id }),
+  /** Makes a branch where the repository is and goes to it, with everything not committed. */
+  createBranch: (id: string, name: string) => invoke<void>("create_branch", { id, name }),
+  /** Goes to a local branch; fails, in git's words, when changes not committed would be overwritten. */
+  switchBranch: (id: string, name: string) => invoke<void>("switch_branch", { id, name }),
   lintDeck: (id: string) => invoke<LintIssue[]>("lint_deck", { id }),
   /**
    * Screenshots `rect` of the window; returns an absolute session image path. Both are in CSS

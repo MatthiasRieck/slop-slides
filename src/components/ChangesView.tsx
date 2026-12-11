@@ -45,6 +45,8 @@ import { scrollBehavior } from "../lib/motion";
 import { pixelsOf } from "../lib/slideSize";
 import { cn, headSlideUrl, plural } from "../lib/utils";
 import { lintKey, useApp } from "../store";
+import { BranchMenu } from "./changes/BranchMenu";
+import { commitTitle } from "./changes/branches";
 import {
   actionsOf,
   branchLabel,
@@ -87,7 +89,7 @@ function CountBadge(props: { mark: Mark; title: string; count?: number }) {
   );
 }
 
-/** Where the next commit goes: the branch checked out, or a warning that none is. */
+/** Where the next commit goes, to read: the branch checked out, or a warning that none is. */
 function Branch({ changes, className }: { changes: DeckChanges; className?: string }) {
   const label = branchLabel(changes);
   if (!label) return null;
@@ -167,7 +169,7 @@ export function ChangesRail() {
               No changes since <code>{changes.commit?.hash}</code>
             </span>
           </p>
-          <Branch changes={changes} />
+          <BranchMenu deck={deck.id} changes={changes} />
         </div>
       )}
       {changes && !clean && changes.tracking !== "noRepository" && <CommitBox deck={deck} changes={changes} />}
@@ -206,9 +208,10 @@ export function ChangesRail() {
 }
 
 /**
- * The message of the next commit and the button that makes it, on which branch, and everything
- * at once: staging, unstaging and discarding. With nothing staged the button commits all there
- * is; while it cannot commit, its tooltip says what it waits for.
+ * The message of the next commit and the button that makes it, on which branch (a button to
+ * switch or make one), and everything at once: staging, unstaging and discarding. With nothing
+ * staged the button commits all there is; while it cannot commit, its tooltip says what it
+ * waits for.
  */
 function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
   const [message, setMessage] = useState("");
@@ -235,7 +238,7 @@ function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b px-3 pb-3">
-      <Branch changes={changes} className="text-2xs" />
+      <BranchMenu deck={deck.id} changes={changes} className="text-2xs" />
       <Textarea
         aria-label="Commit message"
         placeholder="Commit message"
@@ -251,7 +254,7 @@ function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
         size="xs"
         disabled={waitsFor !== null || committing}
         aria-busy={committing || undefined}
-        tooltip={waitsFor ?? (all ? "Stage everything in this deck and commit it" : "Commit what is staged")}
+        tooltip={waitsFor ?? commitTitle(all, changes)}
         shortcut={waitsFor ? undefined : "mod+enter"}
         onClick={() => void commit()}
         className="w-full"

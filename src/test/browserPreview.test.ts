@@ -10,7 +10,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  branches,
   changedFiles,
+  createBranch,
   libraryFolder,
   pageFor,
   scriptTags,
@@ -18,6 +20,7 @@ import {
   stageFile,
   stageScriptAt,
   stageScripts,
+  switchBranch,
 } from "../../dev/browserPreview";
 import OVERFLOW from "../../src-tauri/assets/overflow.js?raw";
 import PASTEBOARD from "../../src-tauri/assets/pasteboard.js?raw";
@@ -184,6 +187,38 @@ describe("browser preview: the files around a deck", () => {
 
       rmSync(join(root, "talk/assets/a.png"));
       expect(changedFiles(deck)[0]).toMatchObject({ path: "assets/a.png", status: "deleted" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("makes a branch with what is not committed, and switches when nothing would be overwritten", () => {
+    const { root, deck, write } = repository();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root }).toString().trim();
+    try {
+      const first = git("symbolic-ref", "--short", "HEAD");
+      expect(branches(deck)).toEqual([{ name: first, current: true }]);
+      const edited = `<section class="slide" id="a"><img src="assets/a.png"></section><section class="slide" id="b"></section>`;
+      write("talk/deck.html", edited);
+
+      createBranch(deck, " talks/q3 ");
+      expect(branches(deck).find((branch) => branch.current)?.name).toBe("talks/q3");
+      expect(readFileSync(deck, "utf8")).toBe(edited);
+      expect(() => createBranch(deck, "talks/q3")).toThrow("A branch named talks/q3 already exists.");
+      for (const name of ["", "two words", "-x", "@{-1}"]) {
+        expect(() => createBranch(deck, name), name).toThrow("That is not a name a branch can have.");
+      }
+
+      git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qam", "Second");
+      write("talk/deck.html", "mine");
+      expect(() => switchBranch(deck, first)).toThrow("would be overwritten");
+      expect(readFileSync(deck, "utf8")).toBe("mine");
+      expect(() => switchBranch(deck, "nowhere")).toThrow("There is no branch named nowhere.");
+
+      write("talk/deck.html", edited);
+      switchBranch(deck, first);
+      expect(readFileSync(deck, "utf8")).not.toBe(edited);
+      expect(branches(deck).find((branch) => branch.current)?.name).toBe(first);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

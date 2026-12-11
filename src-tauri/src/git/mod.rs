@@ -11,9 +11,10 @@
 //!
 //! The parts: [`process`] runs git and reads what it gives back, [`diff`] compares two versions
 //! of a deck slide by slide, [`merge`] makes one version with a slide (or the styles) of
-//! another, and [`files`] is about the files around the deck; this module stages, restores and
-//! commits with them.
+//! another, [`files`] is about the files around the deck, and [`branches`] lists, makes and
+//! switches branches; this module stages, restores and commits with them.
 
+mod branches;
 mod diff;
 mod files;
 mod merge;
@@ -33,6 +34,7 @@ use crate::html;
 use crate::review;
 use crate::size::SizeInfo;
 
+pub use branches::{branches, create_branch, switch_branch, Branch};
 use diff::{compare, mark_staged, same_slides, shell, slide_of, snapshots, strip_slides};
 pub use files::{discard_file, stage_file, unstage_file, FileChange};
 use merge::{adopt_slide, empty_deck, move_slide, with_slides_of};

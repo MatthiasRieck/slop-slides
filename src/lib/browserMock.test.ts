@@ -195,3 +195,37 @@ describe("the browser preview's files around a deck", () => {
     }
   });
 });
+
+describe("the browser preview's branches", () => {
+  it("lists, makes and switches them through the dev server", async () => {
+    const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => true }));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      await ask("branches", { id: "/lib/talk/deck.html" });
+      await ask("create_branch", { id: "/lib/talk/deck.html", name: "q3" });
+      await ask("switch_branch", { id: "/lib/talk/deck.html", name: "main" });
+      expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+        "/__api/branches?id=%2Flib%2Ftalk%2Fdeck.html",
+        "/__api/create-branch?id=%2Flib%2Ftalk%2Fdeck.html&name=q3",
+        "/__api/switch-branch?id=%2Flib%2Ftalk%2Fdeck.html&name=main",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("fails with what git said", async () => {
+    const refused = { ok: false, status: 400, json: async () => ({ error: "A branch named q3 already exists." }) };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => refused),
+    );
+    try {
+      await expect(ask("create_branch", { id: "/lib/talk/deck.html", name: "q3" })).rejects.toThrow(
+        "A branch named q3 already exists.",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

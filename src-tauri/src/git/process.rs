@@ -122,6 +122,25 @@ pub(super) fn unstaged_files(dir: &Path) -> Vec<String> {
     paths(git(dir, &args))
 }
 
+/// The files around `dir`, relative to it, that the index has other than the last commit does,
+/// each with whether that commit has it. Before the first commit that is every file staged.
+pub(super) fn index_changes(dir: &Path) -> Vec<(String, bool)> {
+    let args = [
+        "diff",
+        "--cached",
+        "--name-status",
+        "--no-renames",
+        "-z",
+        "--relative",
+        "--",
+        ".",
+    ];
+    let out = paths(git(dir, &args));
+    out.chunks_exact(2)
+        .map(|entry| (entry[1].clone(), entry[0] != "A"))
+        .collect()
+}
+
 /// What the next commit takes in: every file of it, and those around `dir`.
 pub(super) fn staged_files(dir: &Path) -> (usize, usize) {
     let all = ["diff", "--cached", "--name-only", "-z"];

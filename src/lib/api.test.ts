@@ -261,6 +261,9 @@ const CASES = [
   ["stageAll", () => api.stageAll("talk"), "stage_all", { id: "talk" }],
   ["unstageAll", () => api.unstageAll("talk"), "unstage_all", { id: "talk" }],
   ["commitChanges", () => api.commitChanges("talk", "Fix"), "commit_changes", { id: "talk", message: "Fix" }],
+  ["stageFile", () => api.stageFile("talk", "assets/a.png"), "stage_file", { id: "talk", path: "assets/a.png" }],
+  ["unstageFile", () => api.unstageFile("talk", "assets/a.png"), "unstage_file", { id: "talk", path: "assets/a.png" }],
+  ["discardFile", () => api.discardFile("talk", "assets/a.png"), "discard_file", { id: "talk", path: "assets/a.png" }],
   ["lintDeck", () => api.lintDeck("talk"), "lint_deck", { id: "talk" }],
   [
     "createImageExportDir",

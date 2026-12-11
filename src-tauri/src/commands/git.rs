@@ -76,3 +76,20 @@ pub fn unstage_all(id: String) -> Result<()> {
 pub fn commit_changes(id: String, message: String) -> Result<()> {
     git::commit(&deck::deck_file(&id)?, &message)
 }
+
+/// Stages one of the files around the deck, by its path from the deck's folder.
+#[tauri::command(async)]
+pub fn stage_file(id: String, path: String) -> Result<()> {
+    git::stage_file(&deck::deck_file(&id)?, &path)
+}
+
+#[tauri::command(async)]
+pub fn unstage_file(id: String, path: String) -> Result<()> {
+    git::unstage_file(&deck::deck_file(&id)?, &path)
+}
+
+/// Puts one of the files around the deck back as it was committed; a new file stays.
+#[tauri::command(async)]
+pub fn discard_file(id: String, path: String) -> Result<()> {
+    git::discard_file(&deck::deck_file(&id)?, &path)
+}

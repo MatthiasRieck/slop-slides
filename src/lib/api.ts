@@ -487,6 +487,22 @@ export type Change =
   | { kind: "move"; id: string; oldId: string }
   | { kind: "styles" };
 
+/** How a file around the deck differs from the last commit: `added` when that commit does not have it. */
+export type FileStatus = "added" | "modified" | "deleted";
+
+/** A file in the deck's folder, other than the deck, that changed or is new (see src-tauri/src/git/files.rs). */
+export interface FileChange {
+  /** Where the file is, from the deck's folder, with `/` between its parts. */
+  path: string;
+  status: FileStatus;
+  /** The index has the file as it is on disk now, or as gone. */
+  staged: boolean;
+  /** The deck's source refers to the file. */
+  used: boolean;
+  /** The ids of the slides that refer to the file; none of a file that is `used` means what the slides share does. */
+  slides: string[];
+}
+
 /** The deck compared with the last commit. */
 export interface DeckChanges {
   tracking: "noRepository" | "notCommitted" | "committed";
@@ -510,6 +526,8 @@ export interface DeckChanges {
   stagedElsewhere: number;
   /** The deck or its folder has something the index does not. */
   hasUnstaged: boolean;
+  /** The other files in the deck's folder that changed or are new, such as its images. */
+  files: FileChange[];
 }
 
 /** An attached screen (see src-tauri/src/screens.rs). */
@@ -730,6 +748,11 @@ export const api = {
   unstageAll: (id: string) => invoke<void>("unstage_all", { id }),
   /** Commits what is staged. */
   commitChanges: (id: string, message: string) => invoke<void>("commit_changes", { id, message }),
+  /** Stages one of the files around the deck, by its path from the deck's folder. */
+  stageFile: (id: string, path: string) => invoke<void>("stage_file", { id, path }),
+  unstageFile: (id: string, path: string) => invoke<void>("unstage_file", { id, path }),
+  /** Puts one of the files around the deck back as it was committed; fails for a new file, which stays. */
+  discardFile: (id: string, path: string) => invoke<void>("discard_file", { id, path }),
   lintDeck: (id: string) => invoke<LintIssue[]>("lint_deck", { id }),
   /**
    * Screenshots `rect` of the window; returns an absolute session image path. Both are in CSS

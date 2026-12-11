@@ -10,10 +10,12 @@
 //! way: the deck on disk, and the index, take the slide from the commit.
 //!
 //! The parts: [`process`] runs git and reads what it gives back, [`diff`] compares two versions
-//! of a deck slide by slide, and [`merge`] makes one version with a slide (or the styles) of
-//! another; this module stages, restores and commits with them.
+//! of a deck slide by slide, [`merge`] makes one version with a slide (or the styles) of
+//! another, and [`files`] is about the files around the deck; this module stages, restores and
+//! commits with them.
 
 mod diff;
+mod files;
 mod merge;
 mod process;
 
@@ -32,6 +34,7 @@ use crate::review;
 use crate::size::SizeInfo;
 
 use diff::{compare, mark_staged, same_slides, shell, slide_of, snapshots, strip_slides};
+pub use files::{discard_file, stage_file, unstage_file, FileChange};
 use merge::{adopt_slide, empty_deck, move_slide, with_slides_of};
 use process::{
     changed_files, current_branch, git, git_write, head_commit, in_work_tree, matching_endings,
@@ -115,6 +118,8 @@ pub struct DeckChanges {
     pub staged_elsewhere: usize,
     /// The deck or its folder has something the index does not.
     pub has_unstaged: bool,
+    /// The other files in the deck's folder that changed or are new, such as its images.
+    pub files: Vec<FileChange>,
 }
 
 /// A change to stage or restore, by the ids the list has for it.
@@ -408,6 +413,7 @@ pub fn changes(file: &Path) -> Result<DeckChanges> {
         staged_files,
         staged_elsewhere: staged_files - staged_here,
         has_unstaged: index != source || !unstaged.is_empty() || !others(untracked(dir)).is_empty(),
+        files: files::changed(dir, name, &source, &slides),
     })
 }
 
@@ -424,6 +430,7 @@ fn no_repository() -> DeckChanges {
         staged_files: 0,
         staged_elsewhere: 0,
         has_unstaged: false,
+        files: Vec::new(),
     }
 }
 
@@ -433,53 +440,7 @@ mod tests {
     use crate::git::fixtures::*;
     use crate::test_support::TempDir;
     use std::fs;
-    use std::path::PathBuf;
-    use std::process::Command;
     use SlideStatus::{Added, Modified, Removed, Unchanged};
-
-    /// A folder with a git repository in it, with the repository's commits made by a fixed person.
-    struct Repo(TempDir);
-
-    impl Repo {
-        fn new() -> Self {
-            let root = TempDir::new("git");
-            fs::create_dir_all(root.join("talk/assets")).unwrap();
-            let repo = Self(root);
-            repo.run(&["init", "-q"]);
-            // `commit` goes by the repository's identity, and CI machines have none of their own.
-            repo.run(&["config", "user.name", "Test"]);
-            repo.run(&["config", "user.email", "test@example.com"]);
-            repo
-        }
-
-        fn run(&self, args: &[&str]) {
-            let base = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-            let out = Command::new("git")
-                .args(base)
-                .args(args)
-                .current_dir(&self.0)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-
-        fn commit(&self, subject: &str) {
-            self.run(&["add", "-A"]);
-            self.run(&["commit", "-q", "-m", subject]);
-        }
-
-        fn write(&self, path: &str, text: &str) {
-            fs::write(self.0.join(path), text).unwrap();
-        }
-
-        fn deck(&self) -> PathBuf {
-            self.0.join("talk/deck.html")
-        }
-    }
 
     #[test]
     fn a_deck_outside_a_repository_has_nothing_to_compare() {

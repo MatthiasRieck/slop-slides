@@ -1,6 +1,6 @@
 // Dev-only Vite plugin: lets the UI run in a plain browser (no Tauri) against the real deck
-// library as its only workspace, read-only. Used for visual checks; the desktop app uses the
-// `slop://` protocol.
+// library as its only workspace, read-only but for staging the files around a deck in its git
+// repository. Used for visual checks; the desktop app uses the `slop://` protocol.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -230,10 +230,64 @@ const slidesOf = (html: string) =>
     markup: m[0],
   }));
 
+/** The NUL-separated paths `git <args>` prints in `dir`; none when it fails. */
+function gitPaths(dir: string, args: string[]): string[] {
+  try {
+    const out = execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
+    return out.toString("utf8").split("\0").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Like `changed` in src-tauri/src/git/files.rs: the files around the deck `file` that differ from
+ * the last commit or are new, with whether the index has them as they are and where the deck
+ * refers to them.
+ */
+export function changedFiles(file: string) {
+  const dir = path.dirname(file);
+  const html = fs.readFileSync(file, "utf8");
+  const slides = slidesOf(html);
+  const status = gitPaths(dir, ["diff", "--cached", "--name-status", "--no-renames", "-z", "--relative", "--", "."]);
+  const committed = new Map<string, boolean>();
+  for (let at = 0; at + 1 < status.length; at += 2) committed.set(status[at + 1]!, status[at] !== "A");
+  const tracked = gitPaths(dir, ["diff", "--name-only", "-z", "--relative", "--", "."]);
+  const fresh = gitPaths(dir, ["ls-files", "-o", "--exclude-standard", "-z"]);
+  for (const name of tracked) if (!committed.has(name)) committed.set(name, true);
+  for (const name of fresh) if (!committed.has(name)) committed.set(name, false);
+  const unstaged = new Set([...tracked, ...fresh]);
+  return [...committed]
+    .filter(([name]) => name !== path.basename(file))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([name, inCommit]) => ({
+      path: name,
+      status: !fs.existsSync(path.join(dir, name)) ? "deleted" : inCommit ? "modified" : "added",
+      staged: !unstaged.has(name),
+      used: html.includes(name),
+      slides: slides.filter((slide) => slide.markup.includes(name)).map((slide) => slide.id),
+    }));
+}
+
+/**
+ * Like `stage_file` and `unstage_file` in src-tauri/src/git/files.rs: stages the file `name`
+ * around the deck `file`, or takes it out of the index again. An error for the deck itself and
+ * for a path that leads out of its folder.
+ */
+export function stageFile(file: string, name: string, staged: boolean) {
+  const dir = path.dirname(file);
+  const parts = name.split("/");
+  const inside =
+    !path.isAbsolute(name) && !/[\\:]/.test(name) && parts.every((part) => part && part !== "." && part !== "..");
+  if (!inside || name === path.basename(file)) throw new Error(`${name} is not in this deck's folder`);
+  const args = staged ? ["add", "-A"] : ["reset", "-q"];
+  execFileSync("git", ["--literal-pathspecs", ...args, "--", name], { cwd: dir, stdio: "ignore" });
+}
+
 /** Roughly src-tauri/src/git.rs: the slides by id, the removed ones after the slide they followed. */
 function deckChanges(file: string) {
   const committed = atHead(file)?.toString("utf8");
-  const none = {
+  const unknown = {
     branch: null,
     detached: false,
     commit: null,
@@ -256,6 +310,7 @@ function deckChanges(file: string) {
     staged: false,
     moveStaged: false,
   });
+  const none = { ...unknown, files: changedFiles(file) };
   if (committed === undefined) {
     return { ...none, tracking: "notCommitted", slides: now.map((s) => row("added", s.id, null)) };
   }
@@ -354,6 +409,17 @@ export function browserPreview(): Plugin {
         if (url.pathname === "/__api/changes") {
           const file = url.searchParams.get("id") ?? "";
           return json(file.startsWith(library + path.sep) && fs.existsSync(file) ? deckChanges(file) : null);
+        }
+        // Staging one file around a deck, or unstaging it; discarding stays with the app.
+        if (url.pathname === "/__api/stage-file") {
+          const file = url.searchParams.get("id") ?? "";
+          if (!file.startsWith(library + path.sep) || !fs.existsSync(file)) return json(null);
+          try {
+            stageFile(file, rel, url.searchParams.get("staged") === "true");
+            return json(true);
+          } catch {
+            return json(null);
+          }
         }
         if (url.pathname === "/__api/templates") return json(listTemplates());
         if (!url.pathname.startsWith("/__deck/")) return next();

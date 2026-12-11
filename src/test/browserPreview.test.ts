@@ -3,12 +3,22 @@
  * The scripts the dev-only browser preview (dev/browserPreview.ts) adds to a deck page, which
  * mirror src-tauri/src/protocol.rs.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { libraryFolder, pageFor, scriptTags, singleSlide, stageScriptAt, stageScripts } from "../../dev/browserPreview";
+import {
+  changedFiles,
+  libraryFolder,
+  pageFor,
+  scriptTags,
+  singleSlide,
+  stageFile,
+  stageScriptAt,
+  stageScripts,
+} from "../../dev/browserPreview";
 import OVERFLOW from "../../src-tauri/assets/overflow.js?raw";
 import PASTEBOARD from "../../src-tauri/assets/pasteboard.js?raw";
 import RUNTIME from "../../src-tauri/assets/runtime.js?raw";
@@ -128,6 +138,75 @@ describe("browser preview: the library", () => {
       expect(libraryFolder(documents)).toBe(join(documents, "SlopSlides"));
     } finally {
       rmSync(documents, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("browser preview: the files around a deck", () => {
+  /** A repository whose last commit has a deck in `talk/` that shows `assets/a.png` on its slide `a`. */
+  function repository() {
+    const root = mkdtempSync(join(tmpdir(), "slopslides-files-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: root });
+    const write = (name: string, text: string) => writeFileSync(join(root, name), text);
+    mkdirSync(join(root, "talk/assets"), { recursive: true });
+    git("init", "-q");
+    write("talk/deck.html", `<section class="slide" id="a"><img src="assets/a.png"></section>`);
+    write("talk/assets/a.png", "old");
+    git("add", "-A");
+    git("commit", "-q", "-m", "First");
+    return { root, deck: join(root, "talk/deck.html"), write };
+  }
+
+  it("lists what changed or is new, as the app does, and stages one file at a time", () => {
+    const { root, deck, write } = repository();
+    try {
+      expect(changedFiles(deck)).toEqual([]);
+      write(
+        "talk/deck.html",
+        `<section class="slide" id="a"><img src="assets/a.png"></section><section class="slide" id="b"><img src="assets/new.png"></section>`,
+      );
+      write("talk/assets/a.png", "new");
+      write("talk/assets/new.png", "new");
+      write("talk/notes.txt", "x");
+      write("elsewhere.txt", "x");
+      const unstaged = [
+        { path: "assets/a.png", status: "modified", staged: false, used: true, slides: ["a"] },
+        { path: "assets/new.png", status: "added", staged: false, used: true, slides: ["b"] },
+        { path: "notes.txt", status: "added", staged: false, used: false, slides: [] },
+      ];
+      expect(changedFiles(deck)).toEqual(unstaged);
+
+      stageFile(deck, "assets/new.png", true);
+      expect(changedFiles(deck).map((file) => file.staged)).toEqual([false, true, false]);
+      stageFile(deck, "assets/new.png", false);
+      expect(changedFiles(deck)).toEqual(unstaged);
+
+      rmSync(join(root, "talk/assets/a.png"));
+      expect(changedFiles(deck)[0]).toMatchObject({ path: "assets/a.png", status: "deleted" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("stages nothing outside the deck's folder, nor the deck", () => {
+    const { root, deck, write } = repository();
+    try {
+      write("elsewhere.txt", "x");
+      for (const name of [
+        "../elsewhere.txt",
+        "assets/../../elsewhere.txt",
+        join(root, "elsewhere.txt"),
+        "",
+        "deck.html",
+      ]) {
+        expect(() => stageFile(deck, name, true), name).toThrow("not in this deck's folder");
+      }
+      expect(readFileSync(join(root, "elsewhere.txt"), "utf8")).toBe("x");
+      const staged = execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: root }).toString();
+      expect(staged).toBe("");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

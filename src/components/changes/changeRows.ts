@@ -158,8 +158,8 @@ export function caption(row: SlideChange, changes: DeckChanges): string {
 }
 
 /**
- * Whether the deck is as its last commit has it, with nothing staged or left to stage: there is
- * nothing to commit then.
+ * Whether the deck and the files around it are as the last commit has them, with nothing staged
+ * or left to stage: there is nothing to commit then.
  */
 export function isClean(changes: DeckChanges): boolean {
   return (
@@ -167,6 +167,7 @@ export function isClean(changes: DeckChanges): boolean {
     !changes.stylesChanged &&
     changes.stagedFiles === 0 &&
     !changes.hasUnstaged &&
+    changes.files.length === 0 &&
     changes.slides.every((row) => row.status === "unchanged" && !row.moved)
   );
 }

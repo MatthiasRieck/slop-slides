@@ -46,6 +46,11 @@ interface ChangesState {
   restoreAll: (deck: string) => Promise<void>;
   stageAll: (deck: string) => Promise<void>;
   unstageAll: (deck: string) => Promise<void>;
+  /** Stages one of the files around the deck, by its path from the deck's folder. */
+  stageFile: (deck: string, path: string) => Promise<void>;
+  unstageFile: (deck: string, path: string) => Promise<void>;
+  /** Puts one of the files around the deck back as it was committed. */
+  discardFile: (deck: string, path: string) => Promise<void>;
   /** Commits what is staged and says which commit it made; false when that failed. */
   commit: (deck: string, message: string) => Promise<boolean>;
   /** Stages everything in the deck, then commits it; false when either failed. */
@@ -165,6 +170,10 @@ export const useChanges = create<ChangesState>((set, get) => {
 
     stageAll: async (deck) => void (await run(deck, () => api.stageAll(deck))),
     unstageAll: async (deck) => void (await run(deck, () => api.unstageAll(deck))),
+
+    stageFile: async (deck, path) => void (await run(deck, () => api.stageFile(deck, path))),
+    unstageFile: async (deck, path) => void (await run(deck, () => api.unstageFile(deck, path))),
+    discardFile: async (deck, path) => void (await run(deck, () => api.discardFile(deck, path))),
 
     commit: async (deck, message) => {
       const done = await run(deck, () => api.commitChanges(deck, message));

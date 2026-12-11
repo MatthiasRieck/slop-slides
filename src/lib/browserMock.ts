@@ -1,5 +1,5 @@
 // Dev-only: when the UI runs in a plain browser, fake the Tauri IPC with read-only data
-// served by dev/browserPreview.ts. Never loaded inside the desktop app.
+// served by dev/browserPreview.ts, which also stages and unstages the files around a deck. Never loaded inside the desktop app.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
@@ -194,6 +194,15 @@ export function installBrowserMock() {
           return true;
         case "deck_changes":
           return fromServer("changes", { id: String(a.id) });
+        case "stage_file":
+        case "unstage_file":
+          return fromServer("stage-file", {
+            id: String(a.id),
+            path: String(a.path),
+            staged: String(cmd === "stage_file"),
+          });
+        case "discard_file":
+          throw new Error("Discarding a file is not available in the browser preview.");
         case "save_deck_source":
           throw new Error("Saving is not available in the browser preview.");
         // Where an export is saved: the preview has no save dialog, and takes the name offered.

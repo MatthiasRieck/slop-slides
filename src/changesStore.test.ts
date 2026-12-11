@@ -32,6 +32,7 @@ const changes = (...slides: SlideChange[]): DeckChanges => ({
   stagedFiles: 0,
   stagedElsewhere: 0,
   hasUnstaged: true,
+  files: [],
 });
 
 const answer = (value: DeckChanges) => vi.mocked(invoke).mockResolvedValue(value);
@@ -226,6 +227,27 @@ describe("changing the repository", () => {
     });
     await useChanges.getState().unstage(DECK, STYLES);
     expect(lastError(useApp.getState())).toContain("index.lock exists");
+    expect(called()).toContain("deck_changes");
+  });
+
+  it.each([
+    ["stageFile", "stage_file"],
+    ["unstageFile", "unstage_file"],
+    ["discardFile", "discard_file"],
+  ] as const)("%s names the file, then reads the changes again", async (action, command) => {
+    answer(changes());
+    await useChanges.getState()[action](DECK, "assets/a.png");
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual([command, { id: DECK, path: "assets/a.png" }]);
+    expect(called()).toEqual([command, "deck_changes"]);
+  });
+
+  it("says why a file could not be discarded", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === "discard_file") throw "notes.txt is new";
+      return changes();
+    });
+    await useChanges.getState().discardFile(DECK, "notes.txt");
+    expect(lastError(useApp.getState())).toContain("notes.txt is new");
     expect(called()).toContain("deck_changes");
   });
 

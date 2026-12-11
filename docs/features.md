@@ -101,10 +101,16 @@ shorter tour with screenshots and clips; "How it works" below refers to
   so a slide's edit and its move go separately; a change to the deck's shared
   styles (CSS, fonts, anything outside the slides) gets a row of its own at the top of the list,
   and its buttons are above the slide too. Staging one slide leaves the others out of the next commit,
-  and brings along the images it shows. Putting a change back is undone with ⌘Z. The box above
+  and brings along the images it shows. **Files**, above the slides, lists the other files in the
+  deck's folder that changed, are new or are gone (images and other attachments), each with a
+  small picture, its mark, a check once it is staged and the slides that use it (click to go to
+  the first), or that the deck does not use it; the header counts them. Each has **Stage** or
+  **Unstage**, and a changed file **Discard changes…** (after asking, as nothing brings its
+  changes back) and a deleted one **Bring back**; a new file is never deleted. Putting a
+  slide's change back is undone with ⌘Z. The box above
   the list commits what is staged, or with nothing staged everything (**Commit all**), and says
   which commit it made; **Stage all** and **Unstage all** take the whole deck (changes to
-  sections only go in that way), and **Discard all…** puts the whole deck back as committed,
+  sections only go in that way) with the files it uses, and **Discard all…** puts the whole deck back as committed,
   after asking. With nothing changed there is no commit box, just "No changes since" the last
   commit. Before a
   deck's first commit every slide is new; staging one puts the deck with just the staged slides in

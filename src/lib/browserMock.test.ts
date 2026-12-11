@@ -172,3 +172,26 @@ describe("the browser preview's exports", () => {
     expect(await ask("abandon_exports")).toBeNull();
   });
 });
+
+describe("the browser preview's files around a deck", () => {
+  it("stages and unstages a file through the dev server, and leaves discarding to the app", async () => {
+    const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => true }));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      await ask("stage_file", { id: "/lib/talk/deck.html", path: "assets/a.png" });
+      await ask("unstage_file", { id: "/lib/talk/deck.html", path: "assets/a.png" });
+      const asked = fetched.mock.calls.map(([url]) => Object.fromEntries(new URL(url, "http://x").searchParams));
+      expect(fetched.mock.calls.every(([url]) => url.startsWith("/__api/stage-file?"))).toBe(true);
+      expect(asked).toEqual([
+        { id: "/lib/talk/deck.html", path: "assets/a.png", staged: "true" },
+        { id: "/lib/talk/deck.html", path: "assets/a.png", staged: "false" },
+      ]);
+      await expect(ask("discard_file", { id: "/lib/talk/deck.html", path: "assets/a.png" })).rejects.toThrow(
+        "not available in the browser preview",
+      );
+      expect(fetched).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

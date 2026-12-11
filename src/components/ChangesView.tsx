@@ -65,6 +65,9 @@ import {
   stageTitle,
   stylesActions,
 } from "./changes/changeRows";
+import { FilesSection } from "./changes/FilesSection";
+import { FILES } from "./changes/fileRows";
+import { MarkBadge, StagedDot } from "./changes/marks";
 import { SlideComparison } from "./SlideComparison";
 import { SlideFrame, useSlideVersion } from "./SlideFrame";
 import { SECTION_HEADING } from "./styles";
@@ -119,6 +122,7 @@ export function ChangesRail() {
   const rows = visibleRows({ changes, onlyChanges });
   const counts = changeCounts(slides);
   const stylesChanged = !!changes?.stylesChanged;
+  const files = changes?.files.length ?? 0;
   const canStage = !!changes && changes.tracking !== "noRepository";
   const clean = !!changes && isClean(changes);
 
@@ -126,12 +130,17 @@ export function ChangesRail() {
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-3">
         <div className="flex min-w-0 items-center gap-1">
-          {counts.length === 0 && !stylesChanged && <span className={cn("truncate", SECTION_HEADING)}>Changes</span>}
+          {counts.length === 0 && !stylesChanged && files === 0 && (
+            <span className={cn("truncate", SECTION_HEADING)}>Changes</span>
+          )}
           {stylesChanged && <CountBadge mark={STYLES} title="The shared styles changed" />}
           {counts.map(({ status, count }) => {
             const mark = MARKS[status];
             return <CountBadge key={status} mark={mark} title={`${count} ${mark.label.toLowerCase()}`} count={count} />;
           })}
+          {files > 0 && (
+            <CountBadge mark={FILES} title={`${plural(files, "file")} around the deck changed`} count={files} />
+          )}
         </div>
         <Button
           variant="tool"
@@ -171,6 +180,7 @@ export function ChangesRail() {
             </li>
           ))}
         {changes && stylesChanged && <StylesRow deck={deck.id} changes={changes} canStage={canStage} />}
+        {changes && <FilesSection deck={deck.id} changes={changes} canStage={canStage} />}
         {rows.map((row) => (
           <ChangeRow
             key={row.key}
@@ -183,7 +193,11 @@ export function ChangesRail() {
         ))}
         {changes && rows.length === 0 && slides.length > 0 && (
           <li className="px-1 pt-2 text-xs leading-relaxed text-muted-foreground">
-            {stylesChanged ? "No slide changed, only the shared styles." : "No slide changed."}
+            {stylesChanged
+              ? "No slide changed, only the shared styles."
+              : files > 0
+                ? "No slide changed, only files around the deck."
+                : "No slide changed."}
           </li>
         )}
       </ol>
@@ -431,19 +445,6 @@ function MoveRow(props: { row: SlideChange; number?: number; deck: string; actio
   );
 }
 
-/** The check beside the name of what is staged, in a row of its own. */
-function StagedDot() {
-  return (
-    <span
-      data-testid="staged-mark"
-      title="Staged"
-      className="shrink-0 rounded-full bg-overlay p-0.5 text-overlay-foreground"
-    >
-      <Check className="size-2.5" />
-    </span>
-  );
-}
-
 /** The check in the corner of what is staged. */
 function StagedMark() {
   return (
@@ -481,25 +482,6 @@ function StylesRow({ deck, changes, canStage }: { deck: string; changes: DeckCha
         )}
       </Item>
     </li>
-  );
-}
-
-/** The round icon of a kind of change. */
-function MarkBadge({ mark, small, className }: { mark: Mark; small?: boolean; className?: string }) {
-  const { label, icon: Icon, color } = mark;
-  return (
-    <span
-      data-testid="change-mark"
-      title={label}
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-full shadow-md",
-        small ? "size-4" : "size-6",
-        color,
-        className,
-      )}
-    >
-      <Icon className={small ? "size-2.5" : "size-3.5"} />
-    </span>
   );
 }
 

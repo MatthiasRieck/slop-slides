@@ -22,78 +22,21 @@ use crate::html;
 use crate::review;
 use crate::size::SizeInfo;
 
+/// The built-in templates, in the order the pickers show them: the first is the style a
+/// picker starts on.
 const BUILTIN: &[(&str, &str)] = &[
-    (
-        "claymorphism",
-        include_str!("../templates/claymorphism.html"),
-    ),
-    ("cybercore", include_str!("../templates/cybercore.html")),
-    (
-        "neo-brutalism",
-        include_str!("../templates/neo-brutalism.html"),
-    ),
-    ("scrapbook", include_str!("../templates/scrapbook.html")),
-    ("surrealism", include_str!("../templates/surrealism.html")),
-    ("y2k", include_str!("../templates/y2k.html")),
-    ("pixel-art", include_str!("../templates/pixel-art.html")),
-    ("synthwave", include_str!("../templates/synthwave.html")),
-    (
-        "glassmorphism",
-        include_str!("../templates/glassmorphism.html"),
-    ),
-    ("neumorphism", include_str!("../templates/neumorphism.html")),
-    ("bento-grid", include_str!("../templates/bento-grid.html")),
-    ("editorial", include_str!("../templates/editorial.html")),
-    ("swiss", include_str!("../templates/swiss.html")),
-    ("minimalism", include_str!("../templates/minimalism.html")),
-    ("plain", include_str!("../templates/plain.html")),
-    ("maximalism", include_str!("../templates/maximalism.html")),
-    (
-        "luxury-typography",
-        include_str!("../templates/luxury-typography.html"),
-    ),
-    (
-        "conceptual-sketch",
-        include_str!("../templates/conceptual-sketch.html"),
-    ),
-    ("ethereal", include_str!("../templates/ethereal.html")),
-    ("bohemian", include_str!("../templates/bohemian.html")),
-    ("victorian", include_str!("../templates/victorian.html")),
-    ("cyberpunk", include_str!("../templates/cyberpunk.html")),
-    ("wabi-sabi", include_str!("../templates/wabi-sabi.html")),
-    ("bold-signal", include_str!("../templates/bold-signal.html")),
-    (
-        "electric-studio",
-        include_str!("../templates/electric-studio.html"),
-    ),
-    (
-        "creative-voltage",
-        include_str!("../templates/creative-voltage.html"),
-    ),
-    (
-        "dark-botanical",
-        include_str!("../templates/dark-botanical.html"),
-    ),
-    (
-        "notebook-tabs",
-        include_str!("../templates/notebook-tabs.html"),
-    ),
-    (
-        "pastel-geometry",
-        include_str!("../templates/pastel-geometry.html"),
-    ),
-    (
-        "split-pastel",
-        include_str!("../templates/split-pastel.html"),
-    ),
-    (
-        "vintage-editorial",
-        include_str!("../templates/vintage-editorial.html"),
-    ),
-    (
-        "terminal-green",
-        include_str!("../templates/terminal-green.html"),
-    ),
+    ("meridian", include_str!("../templates/meridian.html")),
+    ("exhibit", include_str!("../templates/exhibit.html")),
+    ("boardroom", include_str!("../templates/boardroom.html")),
+    ("civic", include_str!("../templates/civic.html")),
+    ("thesis", include_str!("../templates/thesis.html")),
+    ("seed", include_str!("../templates/seed.html")),
+    ("launch", include_str!("../templates/launch.html")),
+    ("obsidian", include_str!("../templates/obsidian.html")),
+    ("graphite", include_str!("../templates/graphite.html")),
+    ("raster", include_str!("../templates/raster.html")),
+    ("broadsheet", include_str!("../templates/broadsheet.html")),
+    ("hearth", include_str!("../templates/hearth.html")),
 ];
 
 /// Where staged copies of templates go inside a deck, for the agent to read.
@@ -377,13 +320,57 @@ mod tests {
 
     const MINE: &str = "<!DOCTYPE html><html><head><title>Mine</title><style>.slide{}</style></head><body><main class=\"deck\">\n<section class=\"slide\" id=\"cover\"><h1>Cover</h1></section>\n<section class=\"slide\" id=\"list\"><p>List</p></section>\n</main></body></html>";
 
+    /// The layouts every built-in template has, in the order the pickers show them.
     const LAYOUTS: &[&str] = &[
-        "title", "section", "bullets", "split", "stats", "quote", "closing",
+        "title",
+        "section",
+        "agenda",
+        "summary",
+        "content",
+        "two-columns",
+        "three-columns",
+        "image-split",
+        "image-full",
+        "statement",
+        "big-stats",
+        "bar-chart",
+        "line-chart",
+        "donut-chart",
+        "table",
+        "comparison",
+        "timeline",
+        "process",
+        "matrix",
+        "quote",
+        "team",
+        "closing",
     ];
+
+    /// The markup of the template's slide `id`.
+    fn layout<'a>(source: &'a str, id: &str) -> &'a str {
+        let slide = html::find_slides(source)
+            .into_iter()
+            .find(|s| s.id.as_deref() == Some(id))
+            .unwrap_or_else(|| panic!("no {id} layout"));
+        &source[slide.range]
+    }
+
+    /// The numbers in `text` that follow `before` and end at `after` (`height: 62%`).
+    fn numbers(text: &str, before: &str, after: &str) -> Vec<f64> {
+        text.split(before)
+            .skip(1)
+            .filter_map(|rest| {
+                let end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.'))?;
+                rest[end..]
+                    .starts_with(after)
+                    .then(|| rest[..end].parse().ok())?
+            })
+            .collect()
+    }
 
     #[test]
     fn every_builtin_template_has_the_shared_layouts_and_passes_lint() {
-        assert_eq!(BUILTIN.len(), 32);
+        assert_eq!(BUILTIN.len(), 12);
         for (id, source) in BUILTIN {
             assert!(is_valid_id(id) && html::slugify(id) == *id, "{id}");
             let ids: Vec<_> = html::find_slides(source)
@@ -391,6 +378,12 @@ mod tests {
                 .filter_map(|s| s.id)
                 .collect();
             assert_eq!(ids, LAYOUTS, "{id}");
+            for layout_id in LAYOUTS {
+                assert!(
+                    layout(source, layout_id).contains(&format!("layout-{layout_id}")),
+                    "{id}: {layout_id} carries its layout class"
+                );
+            }
             assert!(html::title(source).is_some(), "{id} has a title");
             assert!(
                 !source.contains("slopslide:runtime"),
@@ -404,7 +397,138 @@ mod tests {
                 vec![],
                 "{id} as a new deck"
             );
+            let size = html::slide_size(source);
+            assert_eq!((size.width, size.height), (1920.0, 1080.0), "{id}");
         }
+    }
+
+    #[test]
+    fn builtin_templates_have_titles_of_their_own() {
+        let mut titles: Vec<_> = BUILTIN
+            .iter()
+            .map(|(_, source)| html::title(source).unwrap())
+            .collect();
+        assert_eq!(titles[0], "Meridian", "the style a picker starts on");
+        titles.sort();
+        titles.dedup();
+        assert_eq!(titles.len(), BUILTIN.len());
+    }
+
+    /// A layout is copied into decks as markup alone, so it brings nothing that only works in
+    /// the template: no picture files, no ids, no page number written out.
+    #[test]
+    fn builtin_layouts_stand_on_their_own_in_a_deck() {
+        for (id, source) in BUILTIN {
+            for needs in [
+                "--bg:",
+                "--ink:",
+                "--muted:",
+                "--accent:",
+                "--c1:",
+                "--c5:",
+                "counter-increment: page",
+                "content: counter(page",
+            ] {
+                assert!(source.contains(needs), "{id}: {needs}");
+            }
+            assert!(!source.contains("<img"), "{id}: a built-in has no assets");
+            for slide in html::find_slides(source) {
+                let markup = &source[slide.range];
+                let inside = &markup[markup.find('>').unwrap()..];
+                assert!(
+                    !inside.contains(" id=\""),
+                    "{id}: {:?} has an element with an id, which a second copy would repeat",
+                    slide.id
+                );
+            }
+            let pages = source.matches("class=\"page\"></span>").count();
+            assert!(pages >= 12, "{id}: {pages} slides count their page");
+        }
+    }
+
+    /// What the PowerPoint export can only draw as a picture stays out of the templates, so
+    /// that their slides stay editable there (see `assets/pptx.js`).
+    #[test]
+    fn builtin_templates_keep_to_what_exports_as_shapes() {
+        for (id, source) in BUILTIN {
+            for picture in [
+                "conic-gradient",
+                "radial-gradient",
+                "repeating-",
+                "clip-path",
+                "mask:",
+                "mask-image",
+                "mix-blend-mode",
+                "backdrop-filter",
+                "<foreignObject",
+                "<use ",
+                "<text",
+                "vw;",
+                "vh;",
+                "@media",
+            ] {
+                assert!(!source.contains(picture), "{id}: {picture}");
+            }
+            for size in numbers(source, "font-size: ", "px") {
+                assert!(size >= 20.0, "{id}: text of {size}px is too small to read");
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_data_layouts_are_drawn_as_the_editor_and_exports_read_them() {
+        for (id, source) in BUILTIN {
+            let table = layout(source, "table");
+            for part in ["<table", "<thead", "<tbody", "<th", "<td"] {
+                assert!(table.contains(part), "{id}: the table has a {part}");
+            }
+            let rows = table.matches("<tr").count();
+            assert!((5..=9).contains(&rows), "{id}: {rows} table rows");
+
+            // Bars are elements sized inline, so that the user can resize one.
+            let bars = layout(source, "bar-chart");
+            let sized = numbers(bars, "height: ", "%").len() + numbers(bars, "width: ", "%").len();
+            assert!((4..=10).contains(&sized), "{id}: {sized} bars");
+
+            let line = layout(source, "line-chart");
+            assert!(line.contains("<svg") && line.contains("viewBox="), "{id}");
+            assert!(
+                line.contains("<polyline") || line.contains("<path"),
+                "{id}: the line chart draws its series"
+            );
+
+            // The slices of a donut are dashes of a circle whose circumference is 100.
+            let donut = layout(source, "donut-chart");
+            assert!(donut.contains("r=\"15.9155\""), "{id}: donut radius");
+            let slices: Vec<f64> = donut
+                .split("stroke-dasharray=\"")
+                .skip(1)
+                .filter_map(|rest| rest.split([' ', '"']).next()?.parse().ok())
+                .collect();
+            assert!((2..=5).contains(&slices.len()), "{id}: {slices:?}");
+            let whole: f64 = slices.iter().sum();
+            assert!(
+                (whole - 100.0).abs() <= 3.0,
+                "{id}: the slices make {whole}% of the donut"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deck_naming_a_template_that_is_gone_is_left_alone() {
+        let root = TempFolder::new();
+        // Styles of earlier versions: decks made from them keep their own CSS and their meta.
+        for gone in ["swiss", "synthwave", "plain"] {
+            assert!(source(&root.0, gone).is_err(), "{gone}");
+            assert_eq!(preview(&root.0, gone, "deck.html"), None);
+            assert!(stage(&TempFolder::new().0, &root.0, gone).is_err());
+            assert!(!list(&root.0).iter().any(|t| t.id == gone));
+        }
+        let deck = html::set_template(&html::ensure_runtime(MINE), Some("swiss"));
+        assert_eq!(html::template(&deck).as_deref(), Some("swiss"));
+        assert!(!lint::lint(&deck, |_| false, &[])
+            .iter()
+            .any(|issue| issue.rule.starts_with("template-meta")));
     }
 
     #[test]
@@ -414,66 +538,52 @@ mod tests {
             let start = source
                 .find(&keyframes)
                 .unwrap_or_else(|| panic!("{id}: {keyframes}"));
-            let frames = &source[start..start + source[start..].find("\n    }").unwrap()];
-            let last = frames.lines().last().unwrap().trim();
+            let plays = format!(".slide.active .reveal {{ animation: {id}-reveal ");
+            let end = source
+                .find(&plays)
+                .unwrap_or_else(|| panic!("{id}: {plays}"));
+            assert_eq!(
+                source.matches("@keyframes").count(),
+                1,
+                "{id}: one animation"
+            );
+            let frames = source[start..end]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             assert!(
-                last.starts_with("to { opacity: 1;"),
-                "{id}: the last frame shows the element ({last})"
+                frames.ends_with("to { opacity: 1; } }"),
+                "{id}: elements land on their own styles ({frames})"
             );
             assert!(
-                !last.contains("translate") && !last.contains("scale") && !last.contains("rotate"),
-                "{id}: elements land on their own styles ({last})"
+                !frames.contains("transform"),
+                "{id}: an entrance leaves the transform to hand edits"
             );
             assert!(
-                source.contains(&format!(".slide.active .reveal {{ animation: {id}-reveal ")),
-                "{id} plays its entrance"
-            );
-            assert!(
-                source[source.find(&format!("animation: {id}-reveal")).unwrap()..]
-                    .split(';')
-                    .next()
-                    .unwrap()
-                    .ends_with(" both"),
+                source[end..].split(';').next().unwrap().ends_with(" both"),
                 "{id}: elements stay hidden until their turn"
             );
         }
     }
 
     #[test]
-    fn plain_template_is_black_on_white_without_decoration() {
-        let source = builtin("plain").unwrap();
-        assert_eq!(html::title(source).as_deref(), Some("Plain"));
-        for rule in [
-            "--bg: #ffffff;",
-            "--ink: #000000;",
-            "--muted: #000000;",
-            "--accent: #000000;",
-            ".slide .deco { display: none; }",
-        ] {
-            assert!(source.contains(rule), "plain: {rule}");
-        }
-        let style = &source[source.find("/* Plain").unwrap()..];
-        for gimmick in ["gradient", "shadow", "border-radius", "translate", "rotate"] {
-            assert!(!style.contains(gimmick), "plain has no {gimmick}");
-        }
-        let size = html::slide_size(source);
-        assert_eq!((size.width, size.height), (1920.0, 1080.0));
-    }
-
-    #[test]
     fn lists_user_templates_first_and_lets_them_replace_builtins() {
         let root = TempFolder::new();
         root.add("mine", MINE);
-        root.add("swiss", &MINE.replace("Mine", "My Swiss"));
+        root.add("meridian", &MINE.replace("Mine", "My Meridian"));
         root.add("empty", "<html><head><title>Empty</title></head></html>");
         fs::create_dir_all(root.0.join("no-deck")).unwrap();
         root.add(".hidden", MINE);
 
         let all = list(&root.0);
         let ids: Vec<_> = all.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(&ids[..2], ["mine", "swiss"], "by title: Mine, My Swiss");
+        assert_eq!(
+            &ids[..2],
+            ["mine", "meridian"],
+            "by title: Mine, My Meridian"
+        );
         assert_eq!(all.len(), 2 + BUILTIN.len() - 1);
-        assert_eq!(ids.iter().filter(|id| **id == "swiss").count(), 1);
+        assert_eq!(ids.iter().filter(|id| **id == "meridian").count(), 1);
         assert!(!ids.contains(&"empty") && !ids.contains(&"no-deck") && !ids.contains(&".hidden"));
 
         let mine = &all[0];
@@ -484,11 +594,11 @@ mod tests {
             mine.path.as_deref(),
             Some(root.0.join("mine").to_str().unwrap())
         );
-        assert_eq!(all[1].title, "My Swiss");
+        assert_eq!(all[1].title, "My Meridian");
 
-        let synthwave = all.iter().find(|t| t.id == "synthwave").unwrap();
-        assert!(synthwave.builtin && synthwave.path.is_none());
-        assert_eq!(synthwave.title, "Synthwave");
+        let obsidian = all.iter().find(|t| t.id == "obsidian").unwrap();
+        assert!(obsidian.builtin && obsidian.path.is_none());
+        assert_eq!(obsidian.title, "Obsidian");
         assert_eq!(list(&root.0.join("missing")).len(), BUILTIN.len());
     }
 
@@ -500,13 +610,13 @@ mod tests {
         fs::write(dir.join("assets/logo.svg"), "<svg/>").unwrap();
 
         assert_eq!(source(&root.0, "mine").unwrap(), MINE);
-        assert!(source(&root.0, "swiss")
+        assert!(source(&root.0, "meridian")
             .unwrap()
-            .contains("<title>Swiss Design</title>"));
+            .contains("<title>Meridian</title>"));
         assert!(source(&root.0, "nope").is_err());
         assert!(source(&root.0, "../mine").is_err());
 
-        let Some(Preview::Deck { html, file: None }) = preview(&root.0, "swiss", "deck.html")
+        let Some(Preview::Deck { html, file: None }) = preview(&root.0, "meridian", "deck.html")
         else {
             panic!("a built-in template has no file");
         };
@@ -516,7 +626,7 @@ mod tests {
             Some(Preview::Asset(dir.join("assets/logo.svg")))
         );
         assert_eq!(preview(&root.0, "mine", "../mine/deck.html"), None);
-        assert_eq!(preview(&root.0, "swiss", "assets/logo.svg"), None);
+        assert_eq!(preview(&root.0, "meridian", "assets/logo.svg"), None);
         assert_eq!(preview(&root.0, "nope", "deck.html"), None);
     }
 
@@ -529,10 +639,10 @@ mod tests {
             other => panic!("no deck: {other:?}"),
         };
 
-        let (first, none) = deck("swiss");
+        let (first, none) = deck("meridian");
         assert!(none.is_none());
         assert!(
-            Arc::ptr_eq(&first, &deck("swiss").0),
+            Arc::ptr_eq(&first, &deck("meridian").0),
             "a built-in template is made once"
         );
 
@@ -564,7 +674,7 @@ mod tests {
 
     #[test]
     fn validates_ids() {
-        for ok in ["swiss", "my template", "Été"] {
+        for ok in ["meridian", "my template", "Été"] {
             assert!(is_valid_id(ok), "{ok}");
         }
         for bad in [
@@ -589,7 +699,7 @@ mod tests {
             path,
             "idempotent"
         );
-        assert!(stage(&session.0, &root.0, "bento-grid").is_ok());
+        assert!(stage(&session.0, &root.0, "graphite").is_ok());
         assert!(stage(&session.0, &root.0, "../x").is_err());
         assert!(stage(&session.0, &root.0, "nope").is_err());
     }
@@ -621,7 +731,7 @@ mod tests {
         .into();
         let source = html::set_template(
             &review::write(&html::ensure_runtime(MINE), &marks),
-            Some("swiss"),
+            Some("meridian"),
         );
         let source = html::set_instructions(&source, Some("Two colours.\nNo stock photos."));
         fs::write(deck.0.join(DECK_FILE), &source).unwrap();
@@ -668,10 +778,10 @@ mod tests {
         let again = create_from_deck(&deck.0.join(DECK_FILE), &root.0, "Quarterly review").unwrap();
         assert_eq!(again.id, "quarterly-review-2");
         assert_eq!(
-            create_from_deck(&deck.0.join(DECK_FILE), &root.0, "Swiss")
+            create_from_deck(&deck.0.join(DECK_FILE), &root.0, "Meridian")
                 .unwrap()
                 .id,
-            "swiss-2",
+            "meridian-2",
             "never shadows a built-in"
         );
         assert_eq!(

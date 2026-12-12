@@ -128,8 +128,11 @@ restyle or tidy it, rebuild its slides on real layouts and move repeated styles 
 ## Templates
 
 A template is an ordinary deck whose slides are example layouts in one style, filled with
-placeholder text: typically `title`, `section`, `bullets`, `split`, `stats`, `quote`, and
-`closing` (the slide ids). The app ships several and users save their own. When a deck
+sample content (the slide ids name the layouts). The ones the app ships have `title`,
+`section`, `agenda`, `summary`, `content`, `two-columns`, `three-columns`, `image-split`,
+`image-full`, `statement`, `big-stats`, `bar-chart`, `line-chart`, `donut-chart`, `table`,
+`comparison`, `timeline`, `process`, `matrix`, `quote`, `team`, and `closing`; users save
+their own, with whatever layouts their deck had. When a deck
 names its template in the `slopslide-template` meta, the `[context]` block of each message
 names a copy of it (`Deck template: <path>`); the user's messages also point you at a
 template copy when they pick a style or a layout. Those copies, sketches, and screenshots
@@ -137,7 +140,18 @@ live in the app's own folder outside the deck: read them, never edit them.
 
 - When the deck has a template, build new slides from its layouts: copy the layout's
   markup (with a new unique id) and replace the placeholder text with real content. Keep
-  the template's class names so the deck's styles keep applying.
+  the template's class names so the deck's styles keep applying. Replace all of the sample
+  content, its numbers too: none of it is the user's.
+- Keep a template's data layouts as they are drawn when you fill them. A bar is an element
+  with an inline `height` (or `width`) in percent of the largest value; a line chart is an
+  inline `<svg>` of lines and circles in its `viewBox` units, with every label as HTML around
+  it; a donut is one `<circle r="15.9155">` per slice with `stroke-dasharray="<percent>
+  <rest>"` and `stroke-dashoffset` the negative sum of the slices before it; a table is a
+  real `<table>`. Recompute these from the real numbers, so that the drawing agrees with the
+  labels, and keep the one accent on what the slide's title is about.
+- A template's footer counts the pages with a CSS counter (an empty `<span class="page">`):
+  never write a page number out. Put the real deck name and section in the footer's text,
+  and replace an image placeholder with the image when there is one.
 - To restyle a deck "in the style of" a template, read the template file, take over its
   `<style>` (fonts, colors, layout classes, entrance animation) and decorative elements,
   and rebuild every

@@ -49,9 +49,12 @@ its style, locking it, and asking the agent about it. The menu shows only what a
 
 ### Styles and layouts
 
-Decks can follow a template, a deck of example layouts (title, section, bullets, split,
-stats, quote, closing) in one style, with its own entrance animation. 32 come with the app;
-add your own as folders in `~/.slopslides/templates/<name>/deck.html`. Pick a style when
+Decks can follow a template, a deck of example layouts in one style, with its own entrance
+animation. Twelve come with the app, from neutral corporate and consulting to editorial, a
+dark keynote and an investor pitch, each with the same 22 layouts: title, section, agenda,
+summary, one, two and three columns, image layouts, a statement, big numbers, a bar, line and
+donut chart, a table, a comparison, a timeline, a process, a 2×2 matrix, quote, team and
+closing. Add your own as folders in `~/.slopslides/templates/<name>/deck.html`. Pick a style when
 creating a deck or in the deck's settings, where **Save deck as template** is too.
 
 ### Custom instructions
@@ -64,13 +67,13 @@ it brings them to every deck made from it. Both apply from the next message on.
 
 <a href="docs/media/styles-tour.mp4"><img src="docs/media/styles-tour.gif" alt="A scroll through the built-in styles in the deck's settings"></a>
 
-[All 32 styles in one picture](docs/media/style-gallery.png)
+[All twelve styles in one picture](docs/media/style-gallery.png)
 
 The slide list's `+` shows a blank slide and every layout of the deck's style as thumbnails
 and adds the one you click; **Layout** below the slide asks the agent to rebuild the current
 slide on a layout.
 
-![The New slide popover with a blank slide and the seven layouts of the deck's style](docs/media/new-slide-layouts.png)
+![The New slide popover with a blank slide and the layouts of the deck's style](docs/media/new-slide-layouts.png)
 
 ### Present
 

@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thesis</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;1,400&display=swap");
+
+    /* Thesis: academic talk. Assertion headline, evidence filling the main column, and a
+       margin column (.aside) for numbered captions and the reading of the figure. */
+    :root {
+      --bg: #ffffff;
+      --ink: #161616;
+      --muted: #525252;
+      --accent: #0072b2;
+      --accent-2: #b35000;
+      --panel: #f4f4f4;
+      --rule: #c6c6c6;
+      --tint: #e8f2f8;
+      --context: #a8a8a8;
+      --grid: #e0e0e0;
+      --c1: #0072b2;
+      --c2: #b35000;
+      --c3: #00805e;
+      --c4: #b5477e;
+      --c5: #a66a00;
+      --font-display: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+      --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+      --font-serif: "IBM Plex Serif", Georgia, serif;
+      --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, monospace;
+    }
+    .deck { counter-reset: page; }
+    .slide { counter-increment: page; }
+    .page::after { content: counter(page, decimal-leading-zero); }
+
+    @keyframes thesis-reveal { from { opacity: 0; } to { opacity: 1; } }
+    .slide.active .reveal { animation: thesis-reveal 200ms ease-out both; }
+
+    /* Frame shared by the content layouts: head (eyebrow + two-line title), body, footer */
+    .slide {
+      display: flex;
+      flex-direction: column;
+      padding: 64px 112px 44px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 28px;
+      line-height: 1.4;
+      font-variant-numeric: lining-nums;
+    }
+    .slide h1, .slide h2, .slide h3, .slide p, .slide ul, .slide ol, .slide figure, .slide blockquote, .slide table { margin: 0; }
+    .slide ul, .slide ol { padding: 0; list-style: none; }
+    .slide h1, .slide h2, .slide h3 { font-family: var(--font-display); font-weight: 600; }
+    .slide .head { flex: none; height: 160px; }
+    .slide .eyebrow, .slide .label { font-family: var(--font-mono); font-size: 20px; line-height: 24px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .slide .eyebrow { margin-bottom: 16px; color: var(--accent); }
+    .slide .label { color: var(--muted); }
+    .slide .title { max-width: 1560px; font-size: 52px; line-height: 60px; letter-spacing: -0.012em; }
+    .slide .body { flex: 1; min-height: 0; margin: 40px 0 32px; }
+    .slide .foot { flex: none; display: flex; align-items: center; gap: 40px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 20px; line-height: 28px; color: var(--muted); }
+    .slide .foot .org { display: flex; align-items: center; gap: 12px; color: var(--ink); font-weight: 500; }
+    .slide .mark { display: block; width: 18px; height: 18px; border: 5px solid var(--ink); box-sizing: border-box; }
+    .slide .foot .cite { flex: 1; }
+    .slide .foot .sec, .slide .foot .page { font-family: var(--font-mono); letter-spacing: 0.04em; }
+    .slide .foot .page { color: var(--ink); }
+
+    /* Evidence + margin column */
+    .slide .split { display: flex; gap: 64px; }
+    .slide .main { flex: 1; min-width: 0; }
+    .slide .aside { flex: none; width: 400px; display: flex; flex-direction: column; gap: 24px; padding-top: 20px; border-top: 2px solid var(--ink); }
+    .slide .cap { font-size: 22px; line-height: 32px; color: var(--muted); }
+    .slide .cap b { font-family: var(--font-mono); font-weight: 500; color: var(--accent); margin-right: 8px; }
+    .slide .note { font-size: 30px; line-height: 40px; font-weight: 600; }
+    .slide .metric { font-size: 24px; line-height: 32px; color: var(--muted); }
+    .slide .hl { color: var(--accent); }
+    .slide .visual { display: flex; flex-direction: column; gap: 16px; }
+    .slide .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: var(--panel); color: var(--muted); font-family: var(--font-mono); font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .slide .placeholder svg { display: block; }
+
+    /* 1 title and 22 closing share one geometry */
+    .layout-title, .layout-closing { padding: 72px 112px 64px; }
+    .layout-title .top, .layout-closing .top { display: flex; align-items: center; justify-content: space-between; padding-bottom: 28px; border-bottom: 2px solid var(--ink); }
+    .layout-title .logo, .layout-closing .logo { display: flex; align-items: center; gap: 16px; font-size: 26px; font-weight: 600; }
+    .layout-title .logo .mark, .layout-closing .logo .mark { width: 28px; height: 28px; border-width: 8px; }
+    .layout-title .stage, .layout-closing .stage { flex: 1; display: flex; align-items: center; gap: 96px; }
+    .layout-title .text, .layout-closing .text { flex: 1; display: flex; flex-direction: column; gap: 32px; }
+    .layout-title h1, .layout-closing h1 { font-size: 80px; line-height: 88px; letter-spacing: -0.02em; }
+    .layout-title .eyebrow, .layout-closing .eyebrow { margin: 0; }
+    .layout-title .sub, .layout-closing .sub { max-width: 900px; font-size: 32px; line-height: 44px; color: var(--muted); }
+    .layout-title .bottom, .layout-closing .bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; padding-top: 28px; border-top: 1px solid var(--rule); }
+    .layout-title .authors { font-size: 28px; font-weight: 500; }
+    .layout-title .affil, .layout-closing .affil { margin-top: 8px; font-size: 22px; line-height: 32px; color: var(--muted); }
+    .layout-title .date { text-align: right; white-space: nowrap; }
+    .layout-title .fig { flex: none; width: 600px; display: flex; flex-direction: column; gap: 20px; padding-top: 20px; border-top: 2px solid var(--ink); }
+    .layout-title .plot { position: relative; width: 600px; height: 340px; }
+    .layout-title .plot svg { display: block; }
+    .layout-title .pt { position: absolute; font-family: var(--font-mono); font-size: 24px; line-height: 28px; color: var(--muted); }
+    .layout-title .pt.hl { color: var(--accent); font-weight: 500; }
+    .layout-closing .contact { flex: none; width: 600px; padding-top: 20px; border-top: 2px solid var(--ink); }
+    .layout-closing .contact li { display: flex; flex-direction: column; gap: 4px; padding: 20px 0; border-bottom: 1px solid var(--rule); }
+    .layout-closing .contact li:first-child { padding-top: 0; }
+    .layout-closing .contact .val { font-size: 30px; font-weight: 500; }
+
+    /* 2 section */
+    .layout-section { --bg: #161616; --ink: #ffffff; --muted: #c6c6c6; --accent: #6cb8e6; --rule: #525252; padding: 72px 112px 64px; }
+    .layout-section .num { font-family: var(--font-mono); font-size: 28px; line-height: 36px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); padding-bottom: 28px; border-bottom: 2px solid var(--ink); }
+    .layout-section .stage { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 32px; }
+    .layout-section h2 { max-width: 1500px; font-size: 176px; line-height: 184px; letter-spacing: -0.035em; }
+    .layout-section .desc { max-width: 1100px; font-size: 40px; line-height: 56px; color: var(--muted); }
+    .layout-section .tracker { display: flex; gap: 32px; padding-top: 28px; border-top: 1px solid var(--rule); }
+    .layout-section .tracker li { flex: 1; font-family: var(--font-mono); font-size: 22px; line-height: 28px; letter-spacing: 0.04em; color: #a8a8a8; }
+    .layout-section .tracker .now { color: var(--ink); }
+    .layout-section .tracker .now span { color: var(--accent); }
+
+    /* 3 agenda */
+    .layout-agenda .items { border-top: 2px solid var(--ink); }
+    .layout-agenda .items li { display: flex; align-items: center; gap: 40px; height: 132px; border-bottom: 1px solid var(--rule); }
+    .layout-agenda .n, .layout-summary .n { flex: none; width: 72px; font-family: var(--font-mono); font-size: 26px; color: var(--muted); }
+    .layout-agenda h3 { flex: none; width: 420px; font-size: 40px; line-height: 48px; }
+    .layout-agenda .what { flex: 1; font-size: 28px; color: var(--muted); }
+    .layout-agenda .time { flex: none; width: 110px; text-align: right; font-family: var(--font-mono); font-size: 24px; color: var(--muted); }
+    .layout-agenda .now .n, .layout-agenda .now h3 { color: var(--accent); }
+    .layout-agenda .now .what { color: var(--ink); }
+
+    /* 4 summary: claim and evidence side by side */
+    .layout-summary .colhead { display: flex; gap: 40px; padding-bottom: 14px; border-bottom: 2px solid var(--ink); }
+    .layout-summary .colhead .label:first-child { width: 72px; }
+    .layout-summary .colhead .label:nth-child(2) { width: 760px; }
+    .layout-summary .claims li { display: flex; align-items: center; gap: 40px; height: 160px; border-bottom: 1px solid var(--rule); }
+    .layout-summary .n { color: var(--accent); }
+    .layout-summary h3 { flex: none; width: 760px; font-size: 38px; line-height: 48px; }
+    .layout-summary .ev { flex: 1; font-size: 28px; line-height: 40px; color: var(--muted); }
+
+    /* 5 content */
+    .layout-content .lead { font-size: 38px; line-height: 54px; margin-bottom: 44px; }
+    .layout-content .points li { display: flex; gap: 28px; padding: 30px 0; border-top: 1px solid var(--rule); font-size: 30px; line-height: 42px; }
+    .layout-content .points .dash { flex: none; width: 24px; height: 2px; margin-top: 20px; background: var(--accent); }
+    .layout-content .points p { flex: 1; }
+    .layout-content .big { font-size: 128px; line-height: 128px; font-weight: 600; letter-spacing: -0.03em; color: var(--accent); }
+    .layout-content .fact { font-size: 30px; line-height: 42px; }
+
+    /* 6 two-columns, 7 three-columns */
+    .layout-two-columns .cols, .layout-three-columns .cols { display: flex; gap: 64px; height: 100%; }
+    .layout-two-columns .col, .layout-three-columns .col { flex: 1; display: flex; flex-direction: column; gap: 20px; padding-top: 24px; border-top: 2px solid var(--ink); }
+    .layout-two-columns .col h3, .layout-three-columns .col h3 { font-size: 42px; line-height: 52px; }
+    .layout-two-columns .col .label, .layout-three-columns .col .label { color: var(--accent); }
+    .layout-two-columns .col .txt, .layout-three-columns .col .txt { font-size: 30px; line-height: 44px; color: var(--muted); }
+    .layout-two-columns .col li, .layout-image-split .specs li { padding: 20px 0; border-top: 1px solid var(--rule); font-size: 28px; }
+    .layout-two-columns .col li b, .layout-image-split .specs b { display: inline-block; width: 190px; font-family: var(--font-mono); font-size: 20px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    .layout-two-columns .col ul, .layout-three-columns .spec, .layout-image-split .specs { margin-top: auto; }
+    .layout-three-columns .spec { padding-top: 20px; border-top: 1px solid var(--rule); }
+    .layout-three-columns .spec .k { font-size: 128px; line-height: 132px; font-weight: 600; letter-spacing: -0.03em; }
+    .layout-three-columns .spec .u { font-size: 26px; color: var(--muted); }
+
+    /* 8 image-split */
+    .layout-image-split { display: grid; grid-template-columns: 1fr 800px; grid-template-rows: 160px 1fr auto; column-gap: 64px; }
+    .layout-image-split .body { display: flex; flex-direction: column; gap: 28px; }
+    .layout-image-split .body .lead { font-size: 34px; line-height: 48px; }
+    .layout-image-split .body .txt { color: var(--muted); }
+    .layout-image-split .visual { grid-column: 2; grid-row: 1 / 3; margin-bottom: 32px; }
+    .layout-image-split .foot { grid-column: 1 / 3; }
+
+    /* 9 image-full */
+    .layout-image-full { padding: 0; }
+    .layout-image-full .visual { flex: 1; gap: 0; }
+    .layout-image-full .band { display: flex; align-items: flex-end; justify-content: space-between; gap: 96px; padding: 44px 112px 48px; background: #161616; color: #ffffff; }
+    .layout-image-full h2 { max-width: 1100px; font-size: 60px; line-height: 70px; letter-spacing: -0.015em; }
+    .layout-image-full .cap { flex: none; width: 440px; color: #c6c6c6; }
+    .layout-image-full .cap b { color: #6cb8e6; }
+
+    /* 10 statement */
+    .layout-statement { padding: 72px 112px 64px; }
+    .layout-statement .label { padding-bottom: 28px; border-bottom: 2px solid var(--ink); color: var(--accent); }
+    .layout-statement .stage { flex: 1; display: flex; align-items: center; }
+    .layout-statement h2 { max-width: 1500px; font-size: 96px; line-height: 108px; letter-spacing: -0.025em; }
+    .layout-statement .ref { padding-top: 28px; border-top: 1px solid var(--rule); font-size: 22px; color: var(--muted); }
+
+    /* 11 big-stats */
+    .layout-big-stats .stats { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 40px 64px; height: 100%; }
+    .layout-big-stats .stat { display: grid; grid-template-columns: 448px 1fr; grid-template-rows: auto 1fr; column-gap: 32px; padding-top: 20px; border-top: 2px solid var(--ink); }
+    .layout-big-stats .stat .label { grid-column: 1 / 3; }
+    .layout-big-stats .value { align-self: end; font-size: 168px; line-height: 168px; font-weight: 600; letter-spacing: -0.04em; font-variant-numeric: tabular-nums lining-nums; }
+    .layout-big-stats .key .value { color: var(--accent); }
+    .layout-big-stats .txt { align-self: end; padding-bottom: 22px; }
+    .layout-big-stats .what { font-size: 30px; line-height: 40px; }
+    .layout-big-stats .ctx { margin-top: 12px; font-size: 22px; line-height: 32px; color: var(--muted); }
+
+    /* 12 bar-chart: columns are real boxes sized by an inline height */
+    .layout-bar-chart .main, .layout-line-chart .main { display: flex; flex-direction: column; gap: 20px; }
+    .layout-bar-chart .bars { flex: 1; min-height: 0; display: flex; }
+    .layout-bar-chart .bar { flex: 1; display: flex; flex-direction: column; }
+    .layout-bar-chart .stack { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 36px; border-bottom: 2px solid var(--ink); }
+    .layout-bar-chart .val { padding-bottom: 10px; font-size: 30px; line-height: 36px; font-weight: 600; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }
+    .layout-bar-chart .fill { flex: none; background: var(--context); }
+    .layout-bar-chart .cat { padding-top: 14px; font-size: 24px; line-height: 32px; text-align: center; color: var(--muted); }
+    .layout-bar-chart .key .val { color: var(--accent); }
+    .layout-bar-chart .key .fill { background: var(--c1); }
+    .layout-bar-chart .key .cat { color: var(--ink); font-weight: 600; }
+
+    /* 13 line-chart: geometry in the SVG, every label in HTML over it */
+    .layout-line-chart .plot { position: relative; width: 1232px; height: 610px; }
+    .layout-line-chart .plot svg { display: block; }
+    .layout-line-chart .plot p { position: absolute; font-size: 24px; line-height: 28px; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }
+    .layout-line-chart .y { left: 0; width: 44px; text-align: right; }
+    .layout-line-chart .x { top: 576px; width: 160px; text-align: center; }
+    .layout-line-chart .plot .ser { left: 1034px; font-size: 26px; font-weight: 600; white-space: nowrap; }
+    .layout-line-chart .plot .ser.s1 { color: var(--c1); }
+    .layout-line-chart .plot .ser.s2 { color: var(--ink); }
+
+    /* 14 donut-chart */
+    .layout-donut-chart .main { display: flex; align-items: center; gap: 80px; }
+    .layout-donut-chart .donut { position: relative; flex: none; width: 540px; height: 540px; }
+    .layout-donut-chart .donut svg { display: block; }
+    .layout-donut-chart .total { position: absolute; left: 0; top: 190px; width: 540px; text-align: center; }
+    .layout-donut-chart .total .k { font-size: 112px; line-height: 112px; font-weight: 600; letter-spacing: -0.03em; }
+    .layout-donut-chart .total .u { margin-top: 8px; font-size: 24px; color: var(--muted); }
+    .layout-donut-chart .legend { flex: 1; border-top: 2px solid var(--ink); }
+    .layout-donut-chart .legend li { display: flex; align-items: center; gap: 20px; height: 92px; border-bottom: 1px solid var(--rule); }
+    .layout-donut-chart .sw { flex: none; width: 20px; height: 20px; }
+    .layout-donut-chart .name { flex: 1; }
+    .layout-donut-chart .t { width: 80px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums lining-nums; }
+    .layout-donut-chart .pct { width: 90px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums lining-nums; }
+
+    /* 15 table: caption above, as in a paper */
+    .layout-table .cap { margin-bottom: 20px; }
+    .layout-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums lining-nums; }
+    .layout-table th { padding: 0 24px 14px; border-bottom: 2px solid var(--ink); font-family: var(--font-mono); font-size: 20px; font-weight: 400; line-height: 24px; letter-spacing: 0.06em; text-transform: uppercase; text-align: left; color: var(--muted); }
+    .layout-table td { height: 84px; padding: 0 24px; border-bottom: 1px solid var(--rule); font-size: 28px; }
+    .layout-table .num { text-align: right; }
+    .layout-table tr.key td { background: var(--tint); font-weight: 600; }
+    .layout-table tr.key td:last-child { color: var(--accent); }
+    .layout-table tr.mean td { border-bottom: 2px solid var(--ink); font-weight: 600; }
+
+    /* 16 comparison */
+    .layout-comparison .grid { display: grid; grid-template-columns: 336px 1fr 1fr; }
+    .layout-comparison .grid > div { display: flex; flex-direction: column; justify-content: center; min-height: 106px; padding: 0 32px; border-bottom: 1px solid var(--rule); font-size: 28px; line-height: 38px; }
+    .layout-comparison .grid .crit { padding-left: 0; font-family: var(--font-mono); font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .layout-comparison .grid .opt { min-height: 140px; gap: 6px; border-top: 6px solid var(--bg); border-bottom: 2px solid var(--ink); }
+    .layout-comparison .opt h3 { font-size: 36px; line-height: 44px; }
+    .layout-comparison .grid .rec { background: var(--tint); }
+    .layout-comparison .opt.rec { border-top: 6px solid var(--accent); }
+    .layout-comparison .opt.rec .label { color: var(--accent); }
+    .layout-comparison .rec.cell { font-weight: 500; }
+
+    /* 17 timeline */
+    .layout-timeline .track { position: relative; display: flex; height: 100%; }
+    .layout-timeline .axis { position: absolute; left: 0; right: 0; top: 279px; height: 2px; background: var(--ink); }
+    .layout-timeline .stop { position: relative; flex: 1; display: flex; flex-direction: column; padding-right: 28px; }
+    .layout-timeline .when { height: 240px; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 28px; font-size: 64px; line-height: 64px; font-weight: 600; letter-spacing: -0.015em; }
+    .layout-timeline .dot { width: 24px; height: 24px; margin: 28px 0 40px; border: 2px solid var(--ink); border-radius: 12px; box-sizing: border-box; background: var(--ink); }
+    .layout-timeline .stop h3 { font-size: 30px; line-height: 40px; margin-bottom: 12px; }
+    .layout-timeline .what { font-size: 26px; line-height: 36px; color: var(--muted); }
+    .layout-timeline .now .when, .layout-timeline .now h3 { color: var(--accent); }
+    .layout-timeline .now .dot { border-color: var(--accent); background: var(--accent); }
+    .layout-timeline .next .dot { background: var(--bg); }
+    .layout-timeline .next .when { color: var(--muted); }
+
+    /* 18 process */
+    .layout-process .steps { display: flex; height: 100%; }
+    .layout-process .step { flex: 1; display: flex; flex-direction: column; gap: 16px; padding-top: 24px; border-top: 2px solid var(--ink); }
+    .layout-process .step .n { font-size: 128px; line-height: 128px; font-weight: 600; letter-spacing: -0.03em; color: var(--accent); margin: 12px 0 8px; }
+    .layout-process .step h3 { font-size: 44px; line-height: 52px; }
+    .layout-process .step .txt { font-size: 28px; line-height: 40px; color: var(--muted); }
+    .layout-process .step .out { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--rule); }
+    .layout-process .step .res { margin-top: 8px; font-size: 28px; line-height: 38px; font-weight: 600; }
+    .layout-process .arrow { flex: none; width: 64px; display: flex; justify-content: center; padding-top: 90px; }
+    .layout-process .arrow svg { display: block; }
+
+    /* 19 matrix */
+    .layout-matrix .mx { display: grid; grid-template-columns: 196px 1fr 1fr; grid-template-rows: 1fr 1fr 56px; height: 100%; }
+    .layout-matrix .ylab { display: flex; flex-direction: column; justify-content: center; padding-right: 24px; }
+    .layout-matrix .xlab { display: flex; align-items: flex-end; padding-left: 28px; }
+    .layout-matrix .cell { display: flex; flex-direction: column; gap: 12px; padding: 28px; border-left: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
+    .layout-matrix .cell.r1 { border-bottom: 1px solid var(--rule); }
+    .layout-matrix .cell.c2 { border-left: 1px solid var(--rule); }
+    .layout-matrix .cell h3 { font-size: 32px; line-height: 40px; }
+    .layout-matrix .cell p { font-size: 24px; line-height: 34px; color: var(--muted); }
+    .layout-matrix .cell .sites { margin-top: auto; font-family: var(--font-mono); font-size: 20px; color: var(--muted); }
+    .layout-matrix .cell.key { background: var(--tint); }
+    .layout-matrix .cell.key h3 { color: var(--accent); }
+
+    /* 20 quote */
+    .layout-quote { padding: 72px 112px 64px; }
+    .layout-quote .label { padding-bottom: 28px; border-bottom: 2px solid var(--ink); }
+    .layout-quote .stage { flex: 1; display: flex; align-items: center; }
+    .layout-quote blockquote { max-width: 1480px; font-family: var(--font-serif); font-size: 76px; line-height: 96px; letter-spacing: -0.015em; }
+    .layout-quote .by { display: flex; align-items: center; gap: 28px; padding-top: 28px; border-top: 1px solid var(--rule); }
+    .layout-quote .face { flex: none; width: 88px; height: 88px; border-radius: 44px; background: var(--panel); display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 26px; color: var(--muted); }
+    .layout-quote .name { font-size: 30px; font-weight: 600; }
+    .layout-quote .role { font-size: 24px; color: var(--muted); }
+
+    /* 21 team */
+    .layout-team .people { display: flex; gap: 48px; height: 100%; }
+    .layout-team .person { flex: 1; display: flex; flex-direction: column; }
+    .layout-team .face { height: 400px; margin-bottom: 28px; background: var(--panel); display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: 56px; letter-spacing: 0.04em; color: var(--context); }
+    .layout-team h3 { font-size: 34px; line-height: 42px; }
+    .layout-team .label { margin: 10px 0 20px; color: var(--accent); }
+    .layout-team .bio { padding-top: 20px; border-top: 1px solid var(--rule); font-size: 26px; line-height: 36px; color: var(--muted); }
+
+    /* 22 closing (rest shared with title) */
+    .layout-closing .next { display: flex; flex-direction: column; }
+    .layout-closing .next li { display: flex; gap: 28px; padding: 14px 0; font-size: 28px; line-height: 40px; }
+    .layout-closing .next .n { flex: none; font-family: var(--font-mono); font-size: 22px; color: var(--accent); }
+  </style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide layout-title" id="title">
+  <div class="top reveal">
+    <div class="logo"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></div>
+    <p class="label">Ecology Colloquium · Session 4 · Wetland carbon</p>
+  </div>
+  <div class="stage">
+    <div class="text reveal reveal-delay-1">
+      <p class="eyebrow">Five-year results from six flux-tower sites</p>
+      <h1>Rewetting drained peatlands cuts emissions by 71% in five&nbsp;years</h1>
+      <p class="sub">Falling CO₂ outweighs the methane penalty at every site where the water table is brought back near the surface.</p>
+    </div>
+    <figure class="fig reveal reveal-delay-2">
+      <div class="plot">
+        <svg viewBox="0 0 600 340" width="600" height="340" aria-hidden="true">
+          <line x1="0" y1="338" x2="600" y2="338" stroke="#c6c6c6" stroke-width="2"/>
+          <polyline fill="none" stroke="#a8a8a8" stroke-width="3" stroke-linejoin="round" points="24,49 134,81 244,136 354,190 464,231 574,254"/>
+          <polyline fill="none" stroke="#0072b2" stroke-width="6" stroke-linecap="round" points="464,231 574,254"/>
+          <circle cx="24" cy="49" r="8" fill="#a8a8a8"/>
+          <circle cx="134" cy="81" r="6" fill="#a8a8a8"/>
+          <circle cx="244" cy="136" r="6" fill="#a8a8a8"/>
+          <circle cx="354" cy="190" r="6" fill="#a8a8a8"/>
+          <circle cx="464" cy="231" r="6" fill="#a8a8a8"/>
+          <circle cx="574" cy="254" r="10" fill="#0072b2"/>
+        </svg>
+        <p class="pt" style="left: 14px; top: 0px;">24.1</p>
+        <p class="pt hl" style="left: 540px; top: 201px;">7.0</p>
+      </div>
+      <figcaption class="cap"><b>Fig.</b>Net greenhouse-gas balance, t CO₂e ha⁻¹ yr⁻¹, from the drained baseline (2019) to year 5 after rewetting (2024).</figcaption>
+    </figure>
+  </div>
+  <div class="bottom reveal reveal-delay-3">
+    <div>
+      <p class="authors">Ilse Varnholt¹ · Kofi Adeyemi-Roth¹ · Maren Oyelaran² · Tobias Lindgaard¹</p>
+      <p class="affil">¹ University of Aldermoor, Department of Environmental Sciences &nbsp; ² Skerne Institute for Wetland Hydrology</p>
+    </div>
+    <p class="label date">3 December 2026</p>
+  </div>
+</section>
+
+<section class="slide layout-section" id="section">
+  <p class="num reveal">Part 03 of 04</p>
+  <div class="stage reveal reveal-delay-1">
+    <h2>Results</h2>
+    <p class="desc">What five years of continuous flux measurements show, gas by gas and site by site.</p>
+  </div>
+  <ol class="tracker reveal reveal-delay-2">
+    <li><span>01</span> Background</li>
+    <li><span>02</span> Methods</li>
+    <li class="now"><span>03</span> Results</li>
+    <li><span>04</span> Implications</li>
+  </ol>
+</section>
+
+<section class="slide layout-agenda" id="agenda">
+  <header class="head reveal">
+    <p class="eyebrow">Outline</p>
+    <h2 class="title">The talk moves from the open question to restoration policy in four parts, then opens for&nbsp;discussion</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <ol class="items">
+      <li><span class="n">01</span><h3>Background</h3><p class="what">Why drained peat matters, and the methane objection</p><span class="time">5 min</span></li>
+      <li><span class="n">02</span><h3>Methods</h3><p class="what">Six sites, eddy covariance, annual gas budgets</p><span class="time">8 min</span></li>
+      <li class="now"><span class="n">03</span><h3>Results</h3><p class="what">Net balance, the three gases, differences between sites</p><span class="time">15 min</span></li>
+      <li><span class="n">04</span><h3>Implications</h3><p class="what">How deep to rewet, and where to start</p><span class="time">7 min</span></li>
+      <li><span class="n">05</span><h3>Discussion</h3><p class="what">Questions, and the plan for years 6 to 10</p><span class="time">10 min</span></li>
+    </ol>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Varnholt et al. (2026) · Rewetting and the peatland carbon balance</span>
+    <span class="sec">Outline</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-summary" id="summary">
+  <header class="head reveal">
+    <p class="eyebrow">Summary</p>
+    <h2 class="title">Rewetting works within five years, and the water table decides how well</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="colhead"><span class="label">No.</span><span class="label">Claim</span><span class="label">Evidence</span></div>
+    <ol class="claims">
+      <li><span class="n">01</span><h3>Net emissions fall by 71% within five&nbsp;years</h3><p class="ev">From 24.1 to 7.0 t CO₂e ha⁻¹ yr⁻¹, averaged over six&nbsp;sites.</p></li>
+      <li><span class="n">02</span><h3>The methane penalty offsets less than a fifth of the gain</h3><p class="ev">CH₄ rises by 3.6 t CO₂e ha⁻¹ yr⁻¹ while CO₂ falls by 20.4.</p></li>
+      <li><span class="n">03</span><h3>Water-table depth explains most of the difference between sites</h3><p class="ev">R² = 0.78. Sites within 10 cm of the surface cut 82–89%.</p></li>
+      <li><span class="n">04</span><h3>Shallow rewetting is the better target than full inundation</h3><p class="ev">It keeps the CO₂ gain, limits methane and allows wet&nbsp;farming.</p></li>
+    </ol>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Varnholt et al. (2026) · Rewetting and the peatland carbon balance</span>
+    <span class="sec">Summary</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-content" id="content">
+  <header class="head reveal">
+    <p class="eyebrow">1 · Background</p>
+    <h2 class="title">Drained peatlands release carbon that took thousands of years to&nbsp;accumulate</h2>
+  </header>
+  <div class="body split">
+    <div class="main reveal reveal-delay-1">
+      <p class="lead">Peat forms where waterlogged soil keeps plant remains from decaying. Drain it, and oxygen reaches carbon that has been locked away since the last ice age.</p>
+      <ul class="points">
+        <li><span class="dash" aria-hidden="true"></span><p>Drainage for farming and forestry turns a slow carbon sink into a steady source of CO₂.</p></li>
+        <li><span class="dash" aria-hidden="true"></span><p>Raising the water table stops the oxidation, but wet peat produces methane.</p></li>
+        <li><span class="dash" aria-hidden="true"></span><p>Whether the methane cancels the gain has been argued mostly from short campaigns.</p></li>
+        <li><span class="dash" aria-hidden="true"></span><p>We measured all three gases continuously, for five years after rewetting.</p></li>
+      </ul>
+    </div>
+    <aside class="aside reveal reveal-delay-2">
+      <p class="label">Key fact</p>
+      <p class="big">3%</p>
+      <p class="fact">of the world’s land area is peatland, yet it holds about 30% of all soil carbon.</p>
+      <p class="cap">Global estimates; see the review in Section 1.2 of the paper.</p>
+    </aside>
+  </div>
+  <footer class="foot reveal reveal-delay-3">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Varnholt et al. (2026) · Rewetting and the peatland carbon balance</span>
+    <span class="sec">Background</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-two-columns" id="two-columns">
+  <header class="head reveal">
+    <p class="eyebrow">1 · Background</p>
+    <h2 class="title">Two hypotheses make opposite predictions about the net effect of&nbsp;rewetting</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="cols">
+      <div class="col">
+        <p class="label">H1 · Net benefit</p>
+        <h3>The CO₂ saving dominates from year&nbsp;1</h3>
+        <p class="txt">Peat oxidation stops as soon as the soil is saturated. Methane builds up slowly and levels off once wetland plants&nbsp;return.</p>
+        <ul>
+          <li><b>Predicts</b>Net balance falls every year</li>
+          <li><b>Refuted if</b>CH₄ rise exceeds CO₂ drop</li>
+          <li><b>Seen so far</b>Short campaigns, mixed results</li>
+        </ul>
+      </div>
+      <div class="col">
+        <p class="label">H2 · Methane offset</p>
+        <h3>Methane cancels the saving for decades</h3>
+        <p class="txt">Flooded, nutrient-rich peat emits methane at once. Its strong warming effect outweighs the avoided CO₂ over a horizon of 100&nbsp;years.</p>
+        <ul>
+          <li><b>Predicts</b>Net balance flat or rising</li>
+          <li><b>Refuted if</b>Balance falls at every site</li>
+          <li><b>Seen so far</b>Two flooded sites, three years</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Varnholt et al. (2026) · Rewetting and the peatland carbon balance</span>
+    <span class="sec">Background</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-three-columns" id="three-columns">
+  <header class="head reveal">
+    <p class="eyebrow">2 · Methods</p>
+    <h2 class="title">The study rests on six sites, continuous flux measurements and one shared analysis</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="cols">
+      <div class="col">
+        <p class="label">A · Sites</p>
+        <h3>A gradient of water tables</h3>
+        <p class="txt">Four fens and two bogs, all drained for at least 60 years and rewetted in the winter of 2019/20.</p>
+        <div class="spec"><p class="k">6</p><p class="u">sites, 6–31 cm water-table depth</p></div>
+      </div>
+      <div class="col">
+        <p class="label">B · Measurement</p>
+        <h3>Eddy covariance, all year</h3>
+        <p class="txt">One tower per site records CO₂ and CH₄ at 20&nbsp;Hz. Chambers add N₂O every two weeks.</p>
+        <div class="spec"><p class="k">36</p><p class="u">site-years, 2019–2024</p></div>
+      </div>
+      <div class="col">
+        <p class="label">C · Analysis</p>
+        <h3>One pipeline for every site</h3>
+        <p class="txt">Identical filtering and gap-filling, then conversion to CO₂ equivalents on a 100-year horizon.</p>
+        <div class="spec"><p class="k">±1.4</p><p class="u">t CO₂e ha⁻¹ yr⁻¹ uncertainty (95%)</p></div>
+      </div>
+    </div>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Varnholt et al. (2026) · Rewetting and the peatland carbon balance</span>
+    <span class="sec">Methods</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-image-split" id="image-split">
+  <header class="head reveal">
+    <p class="eyebrow">2 · Methods</p>
+    <h2 class="title">Each site carries one flux tower and a line of water-table loggers</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <p class="lead">The tower measures the gas exchange of roughly four hectares upwind, every half hour, in all weather.</p>
+    <p class="txt">Eight loggers along a 200 m transect record the water table hourly, so each flux can be matched to the conditions in the peat below.</p>
+    <ul class="specs">
+      <li><b>Footprint</b>About 4 ha upwind of the tower</li>
+      <li><b>Interval</b>One flux value every 30 minutes</li>
+      <li><b>Water table</b>Raised from 58 to 6 cm at Harrow Fen</li>
+    </ul>
+  </div>
+  <figure class="visual reveal reveal-delay-2">
+    <div class="placeholder">
+      <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><path d="M4 10h56v44H4z M4 44l16-16 12 12 8-8 20 18" fill="none" stroke="#8d8d8d" stroke-width="2"/><circle cx="44" cy="22" r="5" fill="none" stroke="#8d8d8d" stroke-width="2"/></svg>
+      <span>Image</span>
+    </div>
+    <figcaption class="cap"><b>Fig. 1</b>Flux tower at Harrow Fen, looking north-east across the blocked main ditch, June 2023.</figcaption>
+  </figure>
+  <footer class="foot reveal reveal-delay-3">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Photo: Aldermoor Peatland Observatory</span>
+    <span class="sec">Methods</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-image-full" id="image-full">
+  <figure class="visual reveal">
+    <div class="placeholder">
+      <svg viewBox="0 0 64 64" width="96" height="96" aria-hidden="true"><path d="M4 10h56v44H4z M4 44l16-16 12 12 8-8 20 18" fill="none" stroke="#8d8d8d" stroke-width="1.5"/><circle cx="44" cy="22" r="5" fill="none" stroke="#8d8d8d" stroke-width="1.5"/></svg>
+      <span>Full-bleed image</span>
+    </div>
+  </figure>
+  <div class="band reveal reveal-delay-1">
+    <h2>Three winters after the ditches were blocked, sedges cover the whole field</h2>
+    <p class="cap"><b>Fig. 2</b>Harrow Fen from the tower, March 2023. The former drainage ditch runs along the left edge.</p>
+  </div>
+</section>
+
+<section class="slide layout-statement" id="statement">
+  <p class="label reveal">Central result</p>
+  <div class="stage reveal reveal-delay-1">
+    <h2>The methane penalty is real, but it is <span class="hl">more than five times smaller</span> than the CO₂&nbsp;saving.</h2>
+  </div>
+  <p class="ref reveal reveal-delay-2">CH₄ +3.6 against CO₂ −20.4 t CO₂e ha⁻¹ yr⁻¹, year 5 compared with the drained baseline · Varnholt et al. (2026)</p>
+</section>
+
+<section class="slide layout-big-stats" id="big-stats">
+  <header class="head reveal">
+    <p class="eyebrow">3 · Results</p>
+    <h2 class="title">Five years after rewetting, the six sites emit less than a third of what they did drained</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="stats">
+      <div class="stat key">
+        <p class="label">Net change</p>
+        <p class="value">−71%</p>
+        <div class="txt"><p class="what">net greenhouse-gas emissions by year 5</p><p class="ctx">From 24.1 to 7.0 t CO₂e ha⁻¹ yr⁻¹</p></div>
+      </div>
+      <div class="stat">
+        <p class="label">Avoided</p>
+        <p class="value">17.1</p>
+        <div class="txt"><p class="what">t CO₂e per hectare and year no longer emitted</p><p class="ctx">95% interval: 15.7 to 18.5</p></div>
+      </div>
+      <div class="stat">
+        <p class="label">Predictor</p>
+        <p class="value">0.78</p>
+        <div class="txt"><p class="what">R² of water-table depth against the emission cut</p><p class="ctx">Six sites, linear fit</p></div>
+      </div>
+      <div class="stat">
+        <p class="label">Data</p>
+        <p class="value">36</p>
+        <div class="txt"><p class="what">site-years of continuous flux measurement</p><p class="ctx">Six towers, 2019–2024</p></div>
+      </div>
+    </div>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Source: Varnholt et al. (2026), Table 2</span>
+    <span class="sec">Results</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-bar-chart" id="bar-chart">
+  <header class="head reveal">
+    <p class="eyebrow">3 · Results</p>
+    <h2 class="title">Net emissions fall in every year after rewetting and reach 7.0&nbsp;t by&nbsp;year&nbsp;5</h2>
+  </header>
+  <div class="body split">
+    <figure class="main reveal reveal-delay-1">
+      <p class="metric">Net greenhouse-gas balance, t CO₂e ha⁻¹ yr⁻¹, mean of six sites</p>
+      <div class="bars">
+        <div class="bar"><div class="stack"><p class="val">24.1</p><div class="fill" style="height: 80.3%"></div></div><p class="cat">Drained (2019)</p></div>
+        <div class="bar"><div class="stack"><p class="val">21.4</p><div class="fill" style="height: 71.3%"></div></div><p class="cat">Year 1</p></div>
+        <div class="bar"><div class="stack"><p class="val">16.8</p><div class="fill" style="height: 56%"></div></div><p class="cat">Year 2</p></div>
+        <div class="bar"><div class="stack"><p class="val">12.3</p><div class="fill" style="height: 41%"></div></div><p class="cat">Year 3</p></div>
+        <div class="bar"><div class="stack"><p class="val">8.9</p><div class="fill" style="height: 29.7%"></div></div><p class="cat">Year 4</p></div>
+        <div class="bar key"><div class="stack"><p class="val">7.0</p><div class="fill" style="height: 23.3%"></div></div><p class="cat">Year 5 (2024)</p></div>
+      </div>
+    </figure>
+    <aside class="aside reveal reveal-delay-2">
+      <p class="cap"><b>Fig. 3</b>Annual net balance of CO₂, CH₄ and N₂O. Positive values are emissions to the atmosphere.</p>
+      <p class="note">The steepest drop comes in years 2 and 3, once the peat is saturated all&nbsp;year.</p>
+      <p class="cap">By year 5 the decline slows: the sites still emit, but <span class="hl">71% less</span> than when drained.</p>
+    </aside>
+  </div>
+  <footer class="foot reveal reveal-delay-3">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Source: eddy-covariance and chamber fluxes, six sites, 2019–2024 · GWP100</span>
+    <span class="sec">Results</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-line-chart" id="line-chart">
+  <header class="head reveal">
+    <p class="eyebrow">3 · Results</p>
+    <h2 class="title">Falling CO₂ outweighs the rise in methane in every year after&nbsp;rewetting</h2>
+  </header>
+  <div class="body split">
+    <figure class="main reveal reveal-delay-1">
+      <p class="metric">Emissions by gas, t CO₂e ha⁻¹ yr⁻¹, mean of six sites</p>
+      <div class="plot">
+        <svg viewBox="0 0 1232 610" width="1232" height="610" aria-hidden="true">
+          <line x1="64" y1="160" x2="1020" y2="160" stroke="#e0e0e0" stroke-width="2"/>
+          <line x1="64" y1="360" x2="1020" y2="360" stroke="#e0e0e0" stroke-width="2"/>
+          <line x1="64" y1="560" x2="1020" y2="560" stroke="#161616" stroke-width="2"/>
+          <polyline fill="none" stroke="#a8a8a8" stroke-width="3" stroke-linejoin="round" points="80,544 266,546 452,548 638,550 824,550 1010,550"/>
+          <polyline fill="none" stroke="#161616" stroke-width="3" stroke-linejoin="round" points="80,552 266,530 452,508 638,492 824,484 1010,480"/>
+          <polyline fill="none" stroke="#0072b2" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" points="80,102 266,176 452,288 638,392 824,468 1010,510"/>
+          <circle cx="1010" cy="550" r="6" fill="#a8a8a8"/>
+          <circle cx="1010" cy="480" r="6" fill="#161616"/>
+          <circle cx="80" cy="102" r="9" fill="#0072b2"/>
+          <circle cx="1010" cy="510" r="9" fill="#0072b2"/>
+        </svg>
+        <p class="y" style="top: 146px;">20</p>
+        <p class="y" style="top: 346px;">10</p>
+        <p class="y" style="top: 546px;">0</p>
+        <p class="x" style="left: 0px;">Drained</p>
+        <p class="x" style="left: 186px;">Year 1</p>
+        <p class="x" style="left: 372px;">Year 2</p>
+        <p class="x" style="left: 558px;">Year 3</p>
+        <p class="x" style="left: 744px;">Year 4</p>
+        <p class="x" style="left: 930px;">Year 5</p>
+        <p class="ser s1" style="left: 108px; top: 70px;">CO₂ 22.9</p>
+        <p class="ser s2" style="top: 458px;">Methane 4.0</p>
+        <p class="ser s1" style="top: 496px;">CO₂ 2.5</p>
+        <p class="ser" style="top: 534px;">N₂O 0.5</p>
+      </div>
+    </figure>
+    <aside class="aside reveal reveal-delay-2">
+      <p class="cap"><b>Fig. 4</b>The three gases that make up the net balance, converted to CO₂ equivalents.</p>
+      <p class="note">CO₂ falls by 20.4 t, methane rises by 3.6&nbsp;t.</p>
+      <p class="cap">Methane levels off after year 3 and overtakes CO₂ as the largest term only in year 5.</p>
+    </aside>
+  </div>
+  <footer class="foot reveal reveal-delay-3">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Source: eddy-covariance and chamber fluxes, six sites, 2019–2024 · GWP100</span>
+    <span class="sec">Results</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-donut-chart" id="donut-chart">
+  <header class="head reveal">
+    <p class="eyebrow">3 · Results</p>
+    <h2 class="title">Methane now accounts for 57% of the emissions that remain after&nbsp;rewetting</h2>
+  </header>
+  <div class="body split">
+    <figure class="main reveal reveal-delay-1">
+      <div class="donut">
+        <svg viewBox="0 0 42 42" width="540" height="540" aria-hidden="true">
+          <g transform="rotate(-90 21 21)" fill="none" stroke-width="5">
+            <circle cx="21" cy="21" r="15.9155" stroke="#0072b2" stroke-dasharray="39.6 60.4" stroke-dashoffset="0"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#8d8d8d" stroke-dasharray="35.6 64.4" stroke-dashoffset="-40"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#6cb8e6" stroke-dasharray="16.6 83.4" stroke-dashoffset="-76"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#c6c6c6" stroke-dasharray="6.6 93.4" stroke-dashoffset="-93"/>
+          </g>
+        </svg>
+        <div class="total"><p class="k">7.0</p><p class="u">t CO₂e ha⁻¹ yr⁻¹</p></div>
+      </div>
+      <ul class="legend">
+        <li><span class="sw" style="background: #0072b2" aria-hidden="true"></span><span class="name">Methane, field surface</span><span class="t">2.8</span><span class="pct">40%</span></li>
+        <li><span class="sw" style="background: #8d8d8d" aria-hidden="true"></span><span class="name">CO₂, residual oxidation</span><span class="t">2.5</span><span class="pct">36%</span></li>
+        <li><span class="sw" style="background: #6cb8e6" aria-hidden="true"></span><span class="name">Methane, ditches</span><span class="t">1.2</span><span class="pct">17%</span></li>
+        <li><span class="sw" style="background: #c6c6c6" aria-hidden="true"></span><span class="name">N₂O</span><span class="t">0.5</span><span class="pct">7%</span></li>
+      </ul>
+    </figure>
+    <aside class="aside reveal reveal-delay-2">
+      <p class="cap"><b>Fig. 5</b>Composition of the year-5 net balance, in t CO₂e ha⁻¹ yr⁻¹ and as a share of the total.</p>
+      <p class="note">Old ditches cover 4% of the area but emit 17% of the&nbsp;total.</p>
+      <p class="cap">Filling them is the cheapest remaining measure.</p>
+    </aside>
+  </div>
+  <footer class="foot reveal reveal-delay-3">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Source: year-5 budgets (2024), mean of six sites · GWP100</span>
+    <span class="sec">Results</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-table" id="table">
+  <header class="head reveal">
+    <p class="eyebrow">3 · Results</p>
+    <h2 class="title">The closer the water table is to the surface, the larger the cut in&nbsp;emissions</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <p class="cap"><b>Table 1</b>Net greenhouse-gas balance per site, t CO₂e ha⁻¹ yr⁻¹, sorted by water-table depth in year 5.</p>
+    <table>
+      <thead>
+        <tr><th>Site</th><th>Peat type</th><th class="num">Water table (cm)</th><th class="num">Drained</th><th class="num">Year 5</th><th class="num">Change</th></tr>
+      </thead>
+      <tbody>
+        <tr class="key"><td>Harrow Fen</td><td>Fen</td><td class="num">6</td><td class="num">27.3</td><td class="num">3.1</td><td class="num">−89%</td></tr>
+        <tr><td>Lower Brindle</td><td>Fen</td><td class="num">9</td><td class="num">25.8</td><td class="num">4.6</td><td class="num">−82%</td></tr>
+        <tr><td>Tarn Moss</td><td>Bog</td><td class="num">12</td><td class="num">24.6</td><td class="num">6.2</td><td class="num">−75%</td></tr>
+        <tr><td>Eskdale Carr</td><td>Fen</td><td class="num">17</td><td class="num">23.9</td><td class="num">7.4</td><td class="num">−69%</td></tr>
+        <tr><td>Wickham Level</td><td>Bog</td><td class="num">23</td><td class="num">22.4</td><td class="num">9.0</td><td class="num">−60%</td></tr>
+        <tr><td>Sallow Mire</td><td>Fen</td><td class="num">31</td><td class="num">20.6</td><td class="num">11.7</td><td class="num">−43%</td></tr>
+        <tr class="mean"><td>Mean of six sites</td><td></td><td class="num">16</td><td class="num">24.1</td><td class="num">7.0</td><td class="num">−71%</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Source: Varnholt et al. (2026), Table 2 · water table as annual mean depth below the surface</span>
+    <span class="sec">Results</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-comparison" id="comparison">
+  <header class="head reveal">
+    <p class="eyebrow">4 · Implications</p>
+    <h2 class="title">Holding the water just below the surface gives the larger net cut and keeps the land in&nbsp;use</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="grid">
+      <div class="crit opt"></div>
+      <div class="opt"><p class="label">Option A</p><h3>Full inundation</h3></div>
+      <div class="opt rec"><p class="label">Option B · Recommended</p><h3>Shallow rewetting, 5–10 cm</h3></div>
+      <div class="crit">CO₂ saving</div><div class="cell">Complete, from year 1</div><div class="cell rec">Near complete by year 3</div>
+      <div class="crit">Methane</div><div class="cell">High and persistent</div><div class="cell rec">Low, levels off after year 3</div>
+      <div class="crit">Net cut, year 5</div><div class="cell">About 45%, from published flooded sites</div><div class="cell rec">82–89% at our two shallowest sites</div>
+      <div class="crit">Land use</div><div class="cell">None; open water</div><div class="cell rec">Wet crops such as reed and sedge</div>
+      <div class="crit">Upkeep</div><div class="cell">Minimal once flooded</div><div class="cell rec">Weirs need adjusting each season</div>
+    </div>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Option A values from the literature review in Section 5.1; Option B from this study</span>
+    <span class="sec">Implications</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-timeline" id="timeline">
+  <header class="head reveal">
+    <p class="eyebrow">4 · Implications</p>
+    <h2 class="title">The towers keep running until 2029 to show whether the sites become net sinks</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="track">
+      <div class="axis" aria-hidden="true"></div>
+      <div class="stop"><p class="when">2019</p><div class="dot" aria-hidden="true"></div><h3>Baseline year</h3><p class="what">Fluxes measured on all six sites while still drained.</p></div>
+      <div class="stop"><p class="when">2020</p><div class="dot" aria-hidden="true"></div><h3>Ditches blocked</h3><p class="what">Rewetting finished before the growing season.</p></div>
+      <div class="stop"><p class="when">2022</p><div class="dot" aria-hidden="true"></div><h3>Vegetation shift</h3><p class="what">Sedges and mosses replace pasture grasses.</p></div>
+      <div class="stop now"><p class="when">2024</p><div class="dot" aria-hidden="true"></div><h3>Five-year budget</h3><p class="what">The results in this talk; paper in review.</p></div>
+      <div class="stop next"><p class="when">2027</p><div class="dot" aria-hidden="true"></div><h3>Ditch infill trial</h3><p class="what">Tests the cheapest way to cut methane.</p></div>
+      <div class="stop next"><p class="when">2029</p><div class="dot" aria-hidden="true"></div><h3>Ten-year budget</h3><p class="what">Do the shallow sites cross zero?</p></div>
+    </div>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Filled markers: completed · open markers: funded and planned</span>
+    <span class="sec">Implications</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-process" id="process">
+  <header class="head reveal">
+    <p class="eyebrow">2 · Methods</p>
+    <h2 class="title">Every site’s raw data pass through the same five steps to an annual budget</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="steps">
+      <div class="step"><p class="n">1</p><h3>Measure</h3><p class="txt">Wind and gas concentrations at 20&nbsp;Hz on each tower.</p><div class="out"><p class="label">Output</p><p class="res">1.7 TB of raw series</p></div></div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 32 24" width="32" height="24"><path d="M0 12h28M19 3l9 9-9 9" fill="none" stroke="#161616" stroke-width="2"/></svg></div>
+      <div class="step"><p class="n">2</p><h3>Compute</h3><p class="txt">Half-hourly fluxes with standard corrections.</p><div class="out"><p class="label">Output</p><p class="res">17,520 values a year</p></div></div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 32 24" width="32" height="24"><path d="M0 12h28M19 3l9 9-9 9" fill="none" stroke="#161616" stroke-width="2"/></svg></div>
+      <div class="step"><p class="n">3</p><h3>Filter</h3><p class="txt">Drop calm nights, rain and sensor faults.</p><div class="out"><p class="label">Output</p><p class="res">62% of values kept</p></div></div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 32 24" width="32" height="24"><path d="M0 12h28M19 3l9 9-9 9" fill="none" stroke="#161616" stroke-width="2"/></svg></div>
+      <div class="step"><p class="n">4</p><h3>Gap-fill</h3><p class="txt">A random forest predicts the missing half hours.</p><div class="out"><p class="label">Output</p><p class="res">Model R² of 0.84</p></div></div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 32 24" width="32" height="24"><path d="M0 12h28M19 3l9 9-9 9" fill="none" stroke="#161616" stroke-width="2"/></svg></div>
+      <div class="step"><p class="n">5</p><h3>Sum</h3><p class="txt">Annual totals per gas, as CO₂ equivalents.</p><div class="out"><p class="label">Output</p><p class="res">Budget ±1.4 t CO₂e</p></div></div>
+    </div>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Code and processed data: doi.org/10.5555/apo.2026.fluxes</span>
+    <span class="sec">Methods</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-matrix" id="matrix">
+  <header class="head reveal">
+    <p class="eyebrow">4 · Implications</p>
+    <h2 class="title">Restoration should start where a shallow water table meets nutrient-poor peat</h2>
+  </header>
+  <div class="body split">
+    <figure class="main reveal reveal-delay-1">
+      <div class="mx">
+        <p class="label ylab">Shallow<br>water table</p>
+        <div class="cell r1 key"><h3>Restore first</h3><p>A large cut and little methane to&nbsp;manage.</p><p class="sites">Tarn Moss</p></div>
+        <div class="cell r1 c2"><h3>Restore, then manage methane</h3><p>Large cut; fill ditches and harvest biomass.</p><p class="sites">Harrow Fen · Lower Brindle</p></div>
+        <p class="label ylab">Deep<br>water table</p>
+        <div class="cell"><h3>Raise the water further</h3><p>Half the benefit until the drains are fully blocked.</p><p class="sites">Wickham Level</p></div>
+        <div class="cell c2"><h3>Lowest priority</h3><p>Smallest cut, and N₂O persists.</p><p class="sites">Eskdale Carr · Sallow Mire</p></div>
+        <span aria-hidden="true"></span>
+        <p class="label xlab">Nutrient-poor (bog)</p>
+        <p class="label xlab">Nutrient-rich (fen)</p>
+      </div>
+    </figure>
+    <aside class="aside reveal reveal-delay-2">
+      <p class="cap"><b>Fig. 6</b>The six sites by water-table depth after rewetting and by nutrient status of the peat.</p>
+      <p class="note">Depth sets the size of the cut; nutrients set the methane risk.</p>
+      <p class="cap">The split between shallow and deep is drawn at 15 cm.</p>
+    </aside>
+  </div>
+  <footer class="foot reveal reveal-delay-3">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Varnholt et al. (2026) · Rewetting and the peatland carbon balance</span>
+    <span class="sec">Implications</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-quote" id="quote">
+  <p class="label reveal">From the field</p>
+  <div class="stage reveal reveal-delay-1">
+    <blockquote>“The ditch we blocked in one afternoon has done more for this fen’s carbon than ten years of careful grazing.”</blockquote>
+  </div>
+  <div class="by reveal reveal-delay-2">
+    <div class="face" aria-hidden="true">HM</div>
+    <div><p class="name">Hedda Marlowe</p><p class="role">Reserve manager, Harrow Fen</p></div>
+  </div>
+</section>
+
+<section class="slide layout-team" id="team">
+  <header class="head reveal">
+    <p class="eyebrow">Acknowledgements</p>
+    <h2 class="title">Four people have run the towers, the loggers and the analysis since&nbsp;2019</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="people">
+      <div class="person"><div class="face" aria-hidden="true">IV</div><h3>Ilse Varnholt</h3><p class="label">Principal investigator</p><p class="bio">Designed the study and leads the observatory.</p></div>
+      <div class="person"><div class="face" aria-hidden="true">KA</div><h3>Kofi Adeyemi-Roth</h3><p class="label">Flux measurements</p><p class="bio">Built and maintains the six towers.</p></div>
+      <div class="person"><div class="face" aria-hidden="true">MO</div><h3>Maren Oyelaran</h3><p class="label">Hydrology</p><p class="bio">Runs the logger network and the water-table model.</p></div>
+      <div class="person"><div class="face" aria-hidden="true">TL</div><h3>Tobias Lindgaard</h3><p class="label">Data analysis</p><p class="bio">Wrote the gap-filling and budget pipeline.</p></div>
+    </div>
+  </div>
+  <footer class="foot reveal reveal-delay-2">
+    <span class="org"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></span>
+    <span class="cite">Funded by the Northern Wetlands Research Fund, grant NW-2018-114</span>
+    <span class="sec">Acknowledgements</span>
+    <span class="page"></span>
+  </footer>
+</section>
+
+<section class="slide layout-closing" id="closing">
+  <div class="top reveal">
+    <div class="logo"><span class="mark" aria-hidden="true"></span><span>Aldermoor Peatland Observatory</span></div>
+    <p class="label">Ecology Colloquium · Session 4 · Wetland carbon</p>
+  </div>
+  <div class="stage">
+    <div class="text reveal reveal-delay-1">
+      <p class="eyebrow">Thank you</p>
+      <h1>Questions and next&nbsp;steps</h1>
+      <ol class="next">
+        <li><span class="n">01</span><p>Fill the old ditches at two sites and measure the methane response.</p></li>
+        <li><span class="n">02</span><p>Extend all six records to ten years, to 2029.</p></li>
+        <li><span class="n">03</span><p>Publish the processed fluxes as an open dataset this winter.</p></li>
+      </ol>
+    </div>
+    <ul class="contact reveal reveal-delay-2">
+      <li><span class="label">Contact</span><span class="val">ilse.varnholt@aldermoor.example</span></li>
+      <li><span class="label">Preprint</span><span class="val">doi.org/10.5555/apo.2026.rewetting</span></li>
+      <li><span class="label">Data and code</span><span class="val">doi.org/10.5555/apo.2026.fluxes</span></li>
+    </ul>
+  </div>
+  <div class="bottom reveal reveal-delay-3">
+    <p class="affil">Funded by the Northern Wetlands Research Fund, grant NW-2018-114. We thank the reserve staff at all six sites.</p>
+    <p class="label date">3 December 2026</p>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

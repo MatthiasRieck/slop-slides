@@ -239,9 +239,14 @@ shorter tour with screenshots and clips; "How it works" below refers to
 - **Appearance:** the app follows the system's light or dark appearance, native controls and
   scrollbars included, unless Settings › General › Appearance says Light or Dark, and its request for reduced motion: nothing in the app then slides,
   fades or spins, and lists jump instead of scrolling. A slide's own animations are the deck's.
-- **Styles and layouts:** decks can follow a template, a deck of example layouts (title,
-  section, bullets, split, stats, quote, closing) in one style, with its own entrance animation. 32 come
-  with the app (Claymorphism, Swiss Design, Synthwave, Terminal Green, Wabi-Sabi, …); add your own as folders in
+- **Styles and layouts:** decks can follow a template, a deck of example layouts in one style, with its own
+  entrance animation. Twelve come with the app (Meridian, Exhibit, Boardroom, Civic, Thesis, Seed,
+  Launch, Obsidian, Graphite, Raster, Broadsheet, Hearth), each with the same 22 layouts: title,
+  section, agenda, summary, content, two and three columns, image split and full image, statement,
+  big stats, bar, line and donut chart, table, comparison, timeline, process, matrix, quote, team
+  and closing. Their charts and tables are plain HTML and SVG shapes, so their numbers and bars
+  are edited on the slide and export to PowerPoint as shapes, and their footers count the
+  pages themselves. A deck made with a style of an earlier version keeps its look; add your own as folders in
   `~/.slopslides/templates/<name>/deck.html`. Pick a style when creating a deck or in the
   deck's settings (it puts a restyle request in the chat, and says so; an empty deck
   takes it at once); the same page has **Save deck as template**, which copies the deck there

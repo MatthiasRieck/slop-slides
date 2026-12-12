@@ -7,6 +7,7 @@ import {
   describeSize,
   formatSize,
   orientationOf,
+  parseSize,
   pixelsOf,
   SIZE_PRESETS,
   sameSize,
@@ -63,6 +64,16 @@ describe("slide sizes", () => {
     expect(sizeProblem({ width: 1, height: 1, unit: "in" })).toBe("Each side must be 100–10,000 px (now 96×96 px).");
     expect(sizeProblem({ width: 20000, height: 1080, unit: "px" })).toContain("now 20000×1080 px");
     for (const preset of SIZE_PRESETS) expect(sizeProblem(preset.size)).toBeNull();
+  });
+
+  it("reads a size as a deck's meta names it, like the backend", () => {
+    expect(parseSize("1080x1350")).toEqual({ width: 1080, height: 1350, unit: "px" });
+    expect(parseSize(" 1080 × 1350 PX ")).toEqual({ width: 1080, height: 1350, unit: "px" });
+    expect(parseSize("8.5x11in")).toEqual({ width: 8.5, height: 11, unit: "in" });
+    expect(parseSize("21 x 29.7 cm")).toEqual({ width: 21, height: 29.7, unit: "cm" });
+    for (const bad of ["", "1920", "x1080", "1920x", "axb", "1920x1080mm", "1x1", "1920x1080x3"]) {
+      expect(parseSize(bad)).toBeNull();
+    }
   });
 
   it("describes sizes for people", () => {

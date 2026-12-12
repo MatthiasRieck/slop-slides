@@ -1548,8 +1548,9 @@ describe("player: review marks", () => {
 
   it("is hidden by the runtime stylesheet until shown", () => {
     const css = readFileSync("src-tauri/assets/runtime.css", "utf8");
-    expect(css).toMatch(/\.slide > \.slop-review\s*\{[^}]*display:\s*none/);
-    expect(css).toMatch(/html\[data-slop-review\] \.slide > \.slop-review\s*\{[^}]*display:\s*block/);
+    // The rule's first selector: the same for slides pasted from another deck may follow it in the list.
+    expect(css).toMatch(/\.slide > \.slop-review(?:,[^{}]*)?\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(/html\[data-slop-review\] \.slide > \.slop-review(?:,[^{}]*)?\s*\{[^}]*display:\s*block/);
   });
 });
 

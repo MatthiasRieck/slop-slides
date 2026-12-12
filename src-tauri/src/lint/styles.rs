@@ -44,7 +44,14 @@ pub(super) fn check_slide_id_styles(l: &mut Linter) {
         if !tag.is("style") || !in_markup(l, open) {
             continue;
         }
-        let mut input = cssparser::ParserInput::new(&l.html[tag.end..end]);
+        let css = &l.html[tag.end..end];
+        // The selectors are read block by block, each one a call deeper: styles nested
+        // without end (no stylesheet written to be read is) would take the stack, and the
+        // app, with them. They are not read.
+        if crate::pasted_styles::too_deep(css) {
+            continue;
+        }
+        let mut input = cssparser::ParserInput::new(css);
         let mut parser = cssparser::Parser::new(&mut input);
         let mut found = Vec::new();
         css_id_references(&mut parser, &mut found);
@@ -196,11 +203,14 @@ pub(super) fn check_tilts(l: &mut Linter) {
 pub(super) const THEME_COLORS: [&str; 2] = ["--bg", "--ink"];
 
 /// A deck with slides must define its primary colors (see [`THEME_COLORS`]) in its styles.
+/// The styles slides pasted from another deck brought along (see [`html::pasted_blocks`]) are
+/// not the deck's: what they name the colors of is those slides' alone.
 pub(super) fn check_theme_colors(l: &mut Linter) {
     if l.slides.is_empty() {
         return;
     }
-    let blocks = style_blocks(l);
+    let mut blocks = style_blocks(l);
+    blocks.retain(|b| !l.pasted.iter().any(|block| block.range.contains(&b.start)));
     let missing: Vec<_> = THEME_COLORS
         .into_iter()
         .filter(|name| {

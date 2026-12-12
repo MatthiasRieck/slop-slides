@@ -203,6 +203,17 @@ describe("the browser preview's exports", () => {
   });
 });
 
+describe("the browser preview's slide clipboard", () => {
+  it("has no slides to paste, and leaves a pasted slide's styles to the app", async () => {
+    expect(await ask("copy_slides", { id: "/lib/talk/deck.html", slides: ["intro"] })).toBeNull();
+    // As the app answers with nothing on the clipboard: the rail then pastes nothing and says nothing.
+    expect(await ask("paste_slides", { id: "/lib/talk/deck.html", after: "intro" })).toBeNull();
+    await expect(ask("release_pasted_slides", { id: "/lib/talk/deck.html", slides: ["intro"] })).rejects.toThrow(
+      "Giving pasted slides this deck's style is not available in the browser preview.",
+    );
+  });
+});
+
 describe("the browser preview's files around a deck", () => {
   it("stages and unstages a file through the dev server, and leaves discarding to the app", async () => {
     const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => true }));

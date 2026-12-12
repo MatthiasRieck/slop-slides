@@ -136,6 +136,11 @@ export interface Slide {
   locked: boolean;
   /** Has elements moved by hand (`data-moved`) that the agent has not tidied up yet. */
   moved: boolean;
+  /**
+   * Its `pasted-…` class, when it was pasted from another deck with that deck's styles: the name
+   * of the `slopslide:pasted` block in the deck file that holds them. Null for a slide of the deck's own.
+   */
+  pasted: string | null;
   /** What is said over the slide (its `<aside class="narration">`), as plain text; empty without any. */
   narration?: string;
   /** What the presenter reads alongside it (its `<aside class="notes">`), as plain text; empty without any. */
@@ -166,6 +171,17 @@ export interface RailEdit {
   deck: Deck;
   /** Ids of the slides it added. */
   created: string[];
+}
+
+/** What pasting slides from the clipboard did, and what came along with them. */
+export interface PastedSlides extends RailEdit {
+  /**
+   * The `pasted-…` class the slides were given, when the styles of the deck they come from came
+   * along (see `Slide.pasted`); null when they take this deck's styles as they are.
+   */
+  styles: string | null;
+  /** The slide size of the deck they come from, as its meta has it (`1920x1080`, `8.5x11in`), when this deck's is another; else null. */
+  sourceSize: string | null;
 }
 
 /** A named group of slides, started by a marker between slides in the deck file. */
@@ -749,8 +765,16 @@ export const api = {
   copySlides: (id: string, slides: string[]) => invoke<void>("copy_slides", { id, slides }),
   /** Puts a screenshot of slide `slide` of deck `id` on the system clipboard, the slides' canvas width. */
   copySlideScreenshot: (id: string, slide: string) => invoke<void>("copy_slide_screenshot", { id, slide }),
-  /** Inserts the slides on the clipboard after `after`, in their order (with their images); null when there are none. */
-  pasteSlides: (id: string, after: string | null) => invoke<RailEdit | null>("paste_slides", { id, after }),
+  /**
+   * Inserts the slides on the clipboard after `after`, in their order, with their images and, from
+   * another deck, that deck's styles for them; null when there are none.
+   */
+  pasteSlides: (id: string, after: string | null) => invoke<PastedSlides | null>("paste_slides", { id, after }),
+  /**
+   * Gives `slides` that were pasted with another deck's styles (see `Slide.pasted`) this deck's
+   * instead, leaving locked ones alone; styles no slide uses any more go from the deck file.
+   */
+  releasePastedSlides: (id: string, slides: string[]) => invoke<RailEdit>("release_pasted_slides", { id, slides }),
   /** The clipboard's plain text (empty without any), for pasting into text without its formatting. */
   readClipboardText: () => invoke<string>("read_clipboard_text"),
   /** What pasting into deck `id` brings in; pasted images are saved into its assets. */

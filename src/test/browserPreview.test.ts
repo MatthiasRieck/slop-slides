@@ -17,6 +17,7 @@ import {
   createBranch,
   libraryFolder,
   pageFor,
+  readDeck,
   scriptTags,
   singleSlide,
   stageFile,
@@ -143,6 +144,33 @@ describe("browser preview: the library", () => {
       expect(libraryFolder(documents)).toBe(join(documents, "SlopSlides"));
     } finally {
       rmSync(documents, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("browser preview: the deck it reads", () => {
+  it("tells the slides pasted with another deck's styles by their class, as the app does", () => {
+    const folder = mkdtempSync(join(tmpdir(), "slopslides-deck-"));
+    try {
+      const file = join(folder, "deck.html");
+      writeFileSync(
+        file,
+        [
+          `<title>Talk</title>`,
+          `<section class="slide" id="own"><p class="pasted-3f9a2c">Not a slide's class</p></section>`,
+          `<section class="slide pasted-3f9a2c" id="brought" data-locked></section>`,
+          `<section id="quoted" class='layout-title-3f9a2c pasted-77b1d0 slide'></section>`,
+          `<section class="slide pasted-styles" id="named"></section>`,
+        ].join("\n"),
+      );
+      expect(readDeck(file).slides.map((s) => [s.id, s.pasted, s.locked])).toEqual([
+        ["own", null, false],
+        ["brought", "pasted-3f9a2c", true],
+        ["quoted", "pasted-77b1d0", false],
+        ["named", null, false],
+      ]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 });

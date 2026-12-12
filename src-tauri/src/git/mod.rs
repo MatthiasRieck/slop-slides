@@ -284,16 +284,35 @@ pub fn unstage(file: &Path, change: &Change) -> Result<()> {
     update_index(file, &v, &without_change(&v, &v.index, change)?)
 }
 
-/// `base` with `change` as it was committed.
+/// `base` with `change` as it was committed. A slide that comes back from the commit brings
+/// the styles it was pasted with (see [`with_committed_block`]).
 fn without_change(v: &Versions, base: &str, change: &Change) -> Result<String> {
     match change {
         Change::Slide { id, old_id } => {
             adopt_slide(base, &v.head, old_id.as_deref(), (&v.work, id.as_deref()))
+                .map(|out| with_committed_block(out, &v.head, old_id.as_deref()))
         }
         Change::Move { old_id, .. } => move_slide(base, &v.head, old_id),
         Change::Styles => Ok(with_slides_of(&v.head, base)),
     }
     .map_err(Error::Message)
+}
+
+/// `out`, which has the slide `id` as `head` (the deck as it was committed) has it, with the
+/// block of pasted styles that slide is styled by there (see [`html::pasted_blocks`]), when
+/// `out` has none for its class. Deleting the last slide of a block, or giving it the deck's
+/// own style, takes the block out in the same write, so the slide put back alone would carry
+/// the class of styles that are gone.
+fn with_committed_block(out: String, head: &str, id: Option<&str>) -> String {
+    let class = id.and_then(|id| html::pasted_class(slide_of(head, id)));
+    let Some(class) = class else {
+        return out;
+    };
+    let block = html::pasted_block(head, &class);
+    let css = block.map(|block| &head[block.css]);
+    // None when `out` has the block.
+    css.and_then(|css| html::insert_pasted_block(&out, &class, css))
+        .unwrap_or(out)
 }
 
 /// The deck on disk with `change` undone, and what its restore needs of the commit.
@@ -757,6 +776,123 @@ mod tests {
             },
         );
         assert_eq!(work_of(&repo), deck(&["a=A", "b=B", "c=C"]));
+    }
+
+    /// A deck with a slide of its own (`a`) and one pasted from another deck (`p`), with the
+    /// block of pasted styles that one is styled by.
+    fn pasted_deck() -> String {
+        let deck = deck(&["a=A", "p=P"]).replace(
+            "class=\"slide\" id=\"p\"",
+            "class=\"slide pasted-3f9a2c\" id=\"p\"",
+        );
+        let css = "    .slide.pasted-3f9a2c h1 { color: blue; }";
+        html::insert_pasted_block(&deck, "pasted-3f9a2c", css).unwrap()
+    }
+
+    /// Puts `change` back as the app does (see `commands::git::restore_change`): the deck
+    /// `restored` gives is written by `deck::restore`.
+    fn restore_in_app(repo: &Repo, change: &Change) {
+        let before = work_of(repo);
+        let source = restored(&repo.deck(), change).unwrap();
+        let slide = match change {
+            Change::Slide { id, .. } => id.as_deref(),
+            Change::Move { id, .. } => Some(id.as_str()),
+            Change::Styles => None,
+        };
+        crate::deck::restore(&repo.deck(), slide, source).unwrap();
+        finish_restore(&repo.deck(), change, &before).unwrap();
+    }
+
+    /// The slides of the deck that are not as committed, and whether its styles are.
+    fn changed(repo: &Repo) -> (Vec<SlideStatus>, bool) {
+        let found = changes(&repo.deck()).unwrap();
+        let slides = found.slides.iter().map(|slide| slide.status);
+        (
+            slides
+                .filter(|status| *status != SlideStatus::Unchanged)
+                .collect(),
+            found.styles_changed,
+        )
+    }
+
+    #[test]
+    fn restoring_a_deleted_pasted_slide_brings_back_the_styles_it_was_pasted_with() {
+        let repo = Repo::new();
+        let committed = pasted_deck();
+        repo.write("talk/deck.html", &committed);
+        repo.commit("First");
+        // Deleting the last slide of a block takes the block out in the same write.
+        crate::deck::delete_slides(&repo.deck(), &["p".to_string()]).unwrap();
+        assert_eq!(html::pasted_blocks(&work_of(&repo)), []);
+        assert_eq!(changed(&repo), (vec![SlideStatus::Removed], true));
+
+        let removal = Change::Slide {
+            id: None,
+            old_id: Some("p".into()),
+        };
+        restore_in_app(&repo, &removal);
+        // The slide is back with its block: nothing of the deck differs from the commit.
+        assert_eq!(work_of(&repo), committed);
+        assert_eq!(index_of(&repo), committed);
+        assert_eq!(changed(&repo), (vec![], false));
+
+        // With the removal and the styles staged, the index gets the block back too.
+        crate::deck::delete_slides(&repo.deck(), &["p".to_string()]).unwrap();
+        stage(&repo.deck(), &removal).unwrap();
+        stage(&repo.deck(), &Change::Styles).unwrap();
+        assert_eq!(html::pasted_blocks(&index_of(&repo)), []);
+        restore_in_app(&repo, &removal);
+        assert_eq!(work_of(&repo), committed);
+        assert_eq!(index_of(&repo), committed);
+
+        // Unstaging the removal alone puts the slide back into the index with its block.
+        crate::deck::delete_slides(&repo.deck(), &["p".to_string()]).unwrap();
+        stage(&repo.deck(), &removal).unwrap();
+        stage(&repo.deck(), &Change::Styles).unwrap();
+        unstage(&repo.deck(), &removal).unwrap();
+        assert_eq!(index_of(&repo), committed);
+        assert_eq!(
+            html::pasted_blocks(&work_of(&repo)),
+            [],
+            "the deck is left alone"
+        );
+    }
+
+    #[test]
+    fn restoring_a_pasted_slide_that_took_the_decks_style_brings_its_styles_back() {
+        let repo = Repo::new();
+        let committed = pasted_deck();
+        repo.write("talk/deck.html", &committed);
+        repo.commit("First");
+        // "Use this deck's style" takes the class off the slide, and the block out with it.
+        crate::deck::release_pasted_slides(&repo.deck(), &["p".to_string()]).unwrap();
+        let released = work_of(&repo);
+        assert_eq!(html::pasted_blocks(&released), []);
+        assert!(released.contains("<section class=\"slide\" id=\"p\">"));
+        assert_eq!(changed(&repo), (vec![SlideStatus::Modified], true));
+
+        restore_in_app(&repo, &slide("p"));
+        assert_eq!(work_of(&repo), committed);
+        assert_eq!(index_of(&repo), committed);
+        assert_eq!(changed(&repo), (vec![], false));
+
+        // A slide that never was pasted brings no block, and one whose block the deck has
+        // leaves it as it is there.
+        let edited = committed
+            .replace("<h1>A</h1>", "<h1>Ay</h1>")
+            .replace("color: blue", "color: green");
+        repo.write("talk/deck.html", &edited);
+        restore_in_app(&repo, &slide("a"));
+        assert_eq!(
+            work_of(&repo),
+            committed.replace("color: blue", "color: green")
+        );
+        repo.write(
+            "talk/deck.html",
+            &edited.replace("<h1>P</h1>", "<h1>Pea</h1>"),
+        );
+        restore_in_app(&repo, &slide("p"));
+        assert_eq!(work_of(&repo), edited);
     }
 
     #[test]

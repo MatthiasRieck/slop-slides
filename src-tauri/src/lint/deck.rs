@@ -10,6 +10,7 @@ use crate::html::{
     SECTION_TITLE_ATTR, TIME_ATTR,
 };
 use crate::narration;
+use crate::pasted_styles;
 use crate::review;
 use crate::size::{self, SlideSize};
 
@@ -420,6 +421,75 @@ pub(super) fn check_comments(l: &mut Linter) {
             "The slopslide:comments block belongs at the end of <body>, outside the slides; move it back there unchanged.".into(),
         );
     }
+}
+
+/// The blocks of pasted styles (see [`html::pasted_blocks`]) and the slides styled by them: a
+/// block is for the slides that carry its class, and such a slide needs its block. The app
+/// keeps the two together (it removes a block with its last slide); what is left apart is
+/// from the file being changed elsewhere.
+///
+/// A block is for those slides alone: the app writes none whose rules reach further (see
+/// [`pasted_styles::is_scoped`]), so one that does was changed elsewhere too, or came with a
+/// deck from somewhere else.
+pub(super) fn check_pasted_styles(l: &mut Linter) {
+    let html = l.html;
+    let blocks = std::mem::take(&mut l.pasted);
+    // The slides that carry a class of pasted styles, with that class.
+    let carrying: Vec<(&html::SlideSpan, &str)> = l
+        .slides
+        .iter()
+        .filter_map(|slide| {
+            let tag = parse_tag(html, slide.range.start)?;
+            Some((slide, html::pasted_class_of(&tag)?))
+        })
+        .collect();
+    for block in &blocks {
+        let class = &block.class;
+        if !carrying.iter().any(|(_, carried)| carried == class) {
+            l.report(
+                "unused-pasted-styles",
+                Severity::Warning,
+                block.range.start,
+                format!(
+                    "No slide carries the class `{class}`, so the slopslide:pasted {class} block styles nothing. Remove the whole block: its start comment, its end comment and the <style> between them."
+                ),
+            );
+            continue;
+        }
+        if !pasted_styles::is_scoped(&html[block.css.clone()], class) {
+            l.report(
+                "pasted-styles-unscoped",
+                Severity::Warning,
+                block.range.start,
+                format!(
+                    "The slopslide:pasted {class} block holds styles that reach past the slides carrying the class `{class}`, so it can change the deck's own slides. Tie every selector in it to the class, as its other rules are (`.slide.{class} h1`, `.{class} .card`), also in rules nested in a rule, and move what is meant for the whole deck into the deck's own <style>. Besides such rules the block may hold `@keyframes`, `@font-face`, `@property`, `@layer`, `@media`, `@supports`, `@container`, `@starting-style` and an `@import` of a web font ({}) only, and every block, string and comment in it must be closed.",
+                    pasted_styles::FONT_HOSTS.join(", ")
+                ),
+            );
+        }
+    }
+    for (slide, class) in carrying {
+        if blocks.iter().any(|block| block.class == class) {
+            continue;
+        }
+        let suffix = &class[html::PASTED_PREFIX.len()..];
+        let fix = if slide.locked.is_some() {
+            "The slide is locked, so leave it as it is and tell the user that its styles are missing.".to_string()
+        } else {
+            format!(
+                "Restyle the slide on the deck's own design system (its layouts and classes), keeping its content, and remove the class `{class}` and the `-{suffix}` ending of its other class names."
+            )
+        };
+        l.report(
+            "pasted-styles-missing",
+            Severity::Warning,
+            slide.range.start,
+            format!(
+                "The slide carries the class `{class}` of the styles it was pasted with from another deck, but the deck has no slopslide:pasted {class} block (the comment `<!-- slopslide:pasted {class} -->`, one <style> and the comment `<!-- /slopslide:pasted {class} -->`, one right after the other in <head>): those styles are gone. {fix}"
+            ),
+        );
+    }
+    l.pasted = blocks;
 }
 
 /// The template `<meta>`: at most one, in `<head>`, naming a template.

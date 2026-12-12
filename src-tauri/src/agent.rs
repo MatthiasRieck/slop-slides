@@ -972,6 +972,36 @@ mod tests {
         );
     }
     #[test]
+    fn system_prompt_explains_the_styles_of_pasted_slides() {
+        let prompt = include_str!("../prompts/system.md");
+        // The block is in the deck's skeleton and has a rule of its own, which names what the
+        // lint reports about it.
+        let skeleton = &prompt[..prompt.find("Rules (NON-NEGOTIABLE)").unwrap()];
+        assert!(skeleton.contains("<!-- slopslide:pasted pasted-3f9a2c -->"));
+        assert!(skeleton.contains("<!-- /slopslide:pasted pasted-3f9a2c -->"));
+        let rule = prompt
+            .split("\n- ")
+            .find(|rule| rule.starts_with("Slides the user pasted from another deck"))
+            .expect("the rule about pasted slides");
+        for said in [
+            "`unused-pasted-styles`",
+            "`pasted-styles-missing`",
+            "`pasted-styles-unscoped`",
+            "a locked slide keeps",
+            // What a block may hold, and what a pasted slide does not keep.
+            "an `@import` of a web font service",
+            "count from this deck's page",
+            "goes by its place in this deck",
+        ] {
+            assert!(rule.contains(said), "{said}");
+        }
+        // The one `<style>` rule makes room for the blocks.
+        assert!(
+            prompt.contains("the only other `<style>` elements are the `slopslide:pasted` blocks")
+        );
+    }
+
+    #[test]
     fn reads_tool_output_from_text_blocks_and_objects() {
         assert_eq!(tool_output(&json!("ok\n")), Some("ok".into()));
         assert_eq!(

@@ -39,12 +39,16 @@ Call `lint_deck` with the workspace-relative path of each deck you edit (it defa
     :root { --bg: #f4f1ea; --ink: #1c1b19; … }   (the deck's primary background and text color)
     /* the deck's design system and per-slide layout */
   </style>
+  <!-- slopslide:pasted pasted-3f9a2c -->   (only when slides were pasted from another deck)
+  <style> … </style>
+  <!-- /slopslide:pasted pasted-3f9a2c -->
 </head>
 <body>
   <main class="deck">
     <section class="slide" id="title"> … </section>
     <div class="deck-section" data-title="The problem"></div>
     <section class="slide" id="market-size"> … </section>
+    <section class="slide pasted-3f9a2c layout-quote-3f9a2c" id="customer-quote"> … </section>   (a slide pasted from another deck)
   </main>
   <!-- slopslide:review … --> … <!-- /slopslide:review -->   (only when there are review marks)
   <!-- slopslide:comments … --> … <!-- /slopslide:comments -->   (only when there are comments)
@@ -79,6 +83,39 @@ Rules (NON-NEGOTIABLE):
   elements or areas of slides, keyed by slide id, and is managed by the app the same way: never edit
   or move it, and keep it when rewriting the file. Delete the whole block only when the user
   asks you to clear the comments.
+- Slides the user pasted from another deck keep that deck's look. The app gives each such
+  `<section>` a class `pasted-<id>` (`pasted-3f9a2c`, six hex digits) and writes the other
+  deck's styles into a `<style>` element of their own, between the comments
+  `<!-- slopslide:pasted pasted-3f9a2c -->` and `<!-- /slopslide:pasted pasted-3f9a2c -->`,
+  just before `</head>`. Every rule in that block is scoped to the class, and the other
+  deck's class names as a rule end in the same id there and on those slides
+  (`eyebrow-3f9a2c`), so the deck's own rules and the block's leave each other's slides
+  alone. The block is those
+  slides' styles: to change how such a slide looks, change the rule in its block, or add one
+  there, scoped the same way (`.slide.pasted-3f9a2c .eyebrow-3f9a2c { … }`); a rule in the
+  deck's own `<style>` usually loses to the block. Every rule in a block stays scoped so: a
+  rule for the whole deck belongs in the deck's own `<style>`, and besides scoped rules a
+  block holds only `@keyframes`, `@font-face`, `@property`, `@layer`, the grouping rules
+  (`@media`, `@supports`, `@container`) and an `@import` of a web font service (Google
+  Fonts, Bunny Fonts, Adobe Fonts, Fontshare, CDNFonts, rsms.me). Any other stylesheet the
+  other deck imported stayed behind, as its rules cannot be scoped. The deck's rules for
+  plain elements (`.slide h1 { … }`) still reach such a slide where its block says nothing,
+  sizes that count from the page's font size (`rem`, a `%` or `em` font size the other deck
+  set on `html` or `body`) count from this deck's page, and a rule that picks a slide by its
+  place (`.slide:nth-child(2)`, `.slide:first-child`) goes by its place in this deck: when
+  asked to make such a slide look as it did in its own deck, set what differs in its block.
+  Keep the class, both comments and the block where they are when you edit or rewrite the
+  file (the start comment, the one `<style>` and the end comment, one right after the
+  other, outside the slides: the app knows a block by exactly that), and use
+  none of them for anything else: new slides and the deck's own styles follow the deck's
+  design system. A copy you make of such a slide keeps its class and its class names. When
+  the user asks you to make such slides match the deck, or to restyle the whole deck,
+  rebuild them on the deck's own layouts and classes, and remove the `pasted-…` class and
+  the `-3f9a2c` endings from them. Delete a block (both comments and the `<style>` between
+  them) once no slide carries its class any more, and never before: a locked slide keeps
+  its class, so the block it needs stays. `lint_deck` reports a block no slide carries the
+  class of (`unused-pasted-styles`), a slide whose block is gone (`pasted-styles-missing`)
+  and a block that holds styles for more than its slides (`pasted-styles-unscoped`).
 - Keep `<title>` in sync with the deck's subject.
 - A `<meta name="slopslide-size" content="…">` in `<head>` sets the slide size (see "Slide
   canvas"). The user picks it in the editor; keep it as it is. Change it only when the user
@@ -99,7 +136,9 @@ Rules (NON-NEGOTIABLE):
   instructions (escape `&`, `<`, `>` and `"` as entities; line breaks stay real line
   breaks, not entities), and remove the tag when they ask for none. At most one, never empty.
 - Put all CSS in the single `<style>` element in `<head>` (add `@import` for web fonts at
-  its top). Scope slide-specific rules by reusable layout classes
+  its top); the only other `<style>` elements are the `slopslide:pasted` blocks above, which
+  hold the styles of slides pasted from another deck and nothing of the deck's own. Scope
+  slide-specific rules by reusable layout classes
   (`.layout-pricing .card { … }`), so slides never leak styles into each other.
   Never target slide ids in CSS, including descendant selectors, pseudo-classes and
   attribute selectors: copying a slide changes its id and must preserve its styles.
@@ -149,7 +188,9 @@ live in the app's own folder outside the deck: read them, never edit them.
   deck's own instructions stay as they are.
 - To change one slide's layout, rebuild that slide on the requested layout, keeping its id
   and content. If the layout comes from a template the deck does not use, recreate it with
-  the deck's own design system rather than pasting the other template's styles.
+  the deck's own design system rather than copying the other template's styles into the
+  deck. (Slides the user pasted from another deck are another matter: the app brought their
+  styles in a `slopslide:pasted` block, which stays; see the rules above.)
 
 ## Verify with lint_deck
 

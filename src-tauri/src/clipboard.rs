@@ -5,8 +5,11 @@
 //! A copied element goes onto the clipboard as HTML behind [`ELEMENT_MARKER`], copied slides
 //! behind [`SLIDE_MARKER`], each with its text as plain text for other apps. Their headers name
 //! the deck they came from, so pasting them into another deck (in another window, say) brings
-//! the `assets/…` files they show along. Pasted images are saved into the deck's `assets/`.
+//! the `assets/…` files they show along. Copied slides carry their deck's styles too, to look
+//! in another deck as they did in their own (see [`crate::pasted_styles`]). Pasted images are
+//! saved into the deck's `assets/`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -17,15 +20,40 @@ use crate::deck;
 use crate::error::{Error, Result};
 use crate::find;
 use crate::html;
+use crate::pasted_styles;
 
 /// Starts the HTML of an element copied in the slide editor; the editor's own JSON header
 /// follows, with the deck it came from added (see [`with_source`]).
 pub const ELEMENT_MARKER: &str = "<!--slopslides:";
 
-/// Starts the HTML of the slides copied from the slide rail; a JSON header follows naming the
-/// deck they came from (`{"deck": <deck file>, "slides": [<id>, …]}`), then the slides' markup,
-/// one after the other in deck order.
+/// Starts the HTML of the slides copied from the slide rail; a JSON header follows, then the
+/// slides' markup, one after the other in deck order. The header names the deck they came from
+/// and what of it they need to look the same in another deck:
+///
+/// ```json
+/// {
+///   "deck": "<deck file>", "slides": ["<id>", …],
+///   "styles": "<the deck's own CSS>",
+///   "blocks": { "pasted-3f9a2c": "<the CSS of that block of pasted styles>" },
+///   "size": "1920x1080",
+///   "template": "swiss"
+/// }
+/// ```
+///
+/// Only `deck` and `slides` were there at first; a header without the others pastes as it did
+/// then. `styles` is missing for a deck without styles of its own or with more than
+/// [`MAX_STYLES`] of them, `blocks` for slides that carry no class of pasted styles (and a
+/// block of more than [`MAX_BLOCK`] is left out), and `template` for a deck that follows none.
 pub const SLIDE_MARKER: &str = "<!--slopslides-slide:";
+
+/// The most CSS copied slides carry, in bytes: a deck exported as one file has its fonts and
+/// pictures in its styles, megabytes that would go onto the clipboard with every copy. Slides
+/// of such a deck paste as they did before styles came along.
+pub const MAX_STYLES: usize = 1024 * 1024;
+
+/// The most CSS of one block of pasted styles that copied slides carry, in bytes: what
+/// scoping makes of [`MAX_STYLES`] of a deck's styles is longer than they were.
+const MAX_BLOCK: usize = 4 * MAX_STYLES;
 
 /// Image files that can go on a slide.
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"];
@@ -51,12 +79,21 @@ pub enum Pasted {
 }
 
 /// The slides copied from the slide rail.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CopiedSlides {
     /// The deck file they came from, if the header names one.
     pub deck: Option<PathBuf>,
     /// The markup of each slide, in the order they were in the deck.
     pub slides: Vec<String>,
+    /// The CSS of the deck they came from (see [`pasted_styles::own_styles`]), when it has any.
+    pub styles: Option<String>,
+    /// The CSS of each block of pasted styles one of them carries the class of, by that class:
+    /// slides pasted into the deck they came from, copied on with the styles they brought.
+    pub blocks: BTreeMap<String, String>,
+    /// The slide size of the deck they came from, as its meta names it (`1920x1080`).
+    pub size: Option<String>,
+    /// The template the deck they came from follows, when it follows one.
+    pub template: Option<String>,
 }
 
 /// What the clipboard holds, in the forms a paste can use.
@@ -179,7 +216,8 @@ fn localized_element(element: &str, target: &Path) -> Result<String> {
 
 /// The `slides` of the deck `file` (whose source is `source`) as they go on the clipboard:
 /// their HTML behind [`SLIDE_MARKER`], in the order given, and their text, a blank line
-/// between one slide's and the next's.
+/// between one slide's and the next's. The header takes the deck's styles along (see
+/// [`SLIDE_MARKER`]).
 pub fn slides_clip(file: &Path, source: &str, slides: &[String]) -> Result<(String, String)> {
     if slides.is_empty() {
         return Err(Error::msg("There is no slide to copy."));
@@ -188,7 +226,32 @@ pub fn slides_clip(file: &Path, source: &str, slides: &[String]) -> Result<(Stri
         .iter()
         .map(|slide| html::slide_markup(source, slide).map_err(Error::Message))
         .collect::<Result<Vec<_>>>()?;
-    let header = serde_json::json!({ "deck": file.to_string_lossy(), "slides": slides });
+    let mut header = serde_json::json!({
+        "deck": file.to_string_lossy(),
+        "slides": slides,
+        "size": html::slide_size(source).to_string(),
+    });
+    let styles = pasted_styles::own_styles(source);
+    if !styles.trim().is_empty() && styles.len() <= MAX_STYLES {
+        header["styles"] = styles.into();
+    }
+    // The blocks the copied slides are styled by, as they are: copied on to a third deck, the
+    // slides keep the one block they came with.
+    let carried: Vec<String> = markup
+        .iter()
+        .filter_map(|m| html::pasted_class(m))
+        .collect();
+    let blocks: serde_json::Map<String, serde_json::Value> = html::pasted_blocks(source)
+        .into_iter()
+        .filter(|block| carried.contains(&block.class) && block.css.len() <= MAX_BLOCK)
+        .map(|block| (block.class, source[block.css].into()))
+        .collect();
+    if !blocks.is_empty() {
+        header["blocks"] = blocks.into();
+    }
+    if let Some(template) = html::app_meta_content(source, html::TEMPLATE_META) {
+        header["template"] = template.into();
+    }
     let text: Vec<String> = markup.iter().map(|m| find::plain_text(m)).collect();
     Ok((
         format!(
@@ -200,18 +263,42 @@ pub fn slides_clip(file: &Path, source: &str, slides: &[String]) -> Result<(Stri
     ))
 }
 
+/// Whether CSS from the clipboard is taken along: no more than `most` of it, in bytes, and
+/// nested no deeper than it is read (see [`pasted_styles::too_deep`]). The app puts no other
+/// on the clipboard, but whatever copied last wrote what is there.
+fn carried(css: &str, most: usize) -> bool {
+    css.len() <= most && !pasted_styles::too_deep(css)
+}
+
 /// The slides copied from the slide rail in the clipboard's HTML, if it holds any: what is
-/// behind the marker, one entry per slide found in it.
+/// behind the marker, one entry per slide found in it. Styles and blocks of pasted styles
+/// that the app would not have put there (see [`MAX_STYLES`], [`MAX_BLOCK`] and [`carried`])
+/// are left out, and the slides paste without them.
 pub fn copied_slides(html: &str) -> Option<CopiedSlides> {
     let clip = copied(html, SLIDE_MARKER)?;
     let (header, at) = split_header(clip, SLIDE_MARKER)?;
     let markup = &clip[at..];
+    let text = |name: &str| {
+        let text = header[name].as_str().filter(|text| !text.trim().is_empty());
+        text.map(str::to_string)
+    };
     Some(CopiedSlides {
         deck: source_deck(&header),
         slides: html::find_slides(markup)
             .into_iter()
             .map(|slide| markup[slide.range].to_string())
             .collect(),
+        styles: text("styles").filter(|styles| carried(styles, MAX_STYLES)),
+        blocks: header["blocks"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(class, _)| html::is_pasted_class(class))
+            .filter_map(|(class, css)| Some((class.clone(), css.as_str()?.to_string())))
+            .filter(|(_, css)| carried(css, MAX_BLOCK))
+            .collect(),
+        size: text("size"),
+        template: text("template"),
     })
 }
 
@@ -438,9 +525,12 @@ mod tests {
         assert!(html.starts_with(SLIDE_MARKER));
         assert_eq!(text, "Hi > there");
         let markup = "<section class=\"slide\" id=\"a\"><h1>Hi &gt; there</h1></section>";
+        // A deck without styles of its own brings none; its slide size always comes along.
         let expected = CopiedSlides {
             deck: Some(deck.clone()),
             slides: vec![markup.into()],
+            size: Some("1920x1080".into()),
+            ..Default::default()
         };
         assert_eq!(copied_slides(&html), Some(expected.clone()));
         let wrapped = format!("<html><head></head><body>{html}</body></html>");
@@ -498,7 +588,8 @@ mod tests {
             copied_slides(&html),
             Some(CopiedSlides {
                 deck: None,
-                slides: vec!["<section class=\"slide\"></section>".into()]
+                slides: vec!["<section class=\"slide\"></section>".into()],
+                ..Default::default()
             })
         );
         assert_eq!(copied_slides("<p>Hi</p>"), None);
@@ -511,9 +602,248 @@ mod tests {
             copied_slides(&format!("{SLIDE_MARKER}{{}}--><p>x</p>")),
             Some(CopiedSlides {
                 deck: None,
-                slides: Vec::new()
+                slides: Vec::new(),
+                ..Default::default()
             })
         );
+    }
+
+    /// A deck with styles of its own, a slide of its own (`a`) and two pasted from other
+    /// decks (`b` and `c`), each with the block of pasted styles it came with.
+    const STYLED: &str = concat!(
+        "<!DOCTYPE html>\n<html>\n<head>\n  <title>Talk</title>\n",
+        "  <meta name=\"slopslide-size\" content=\"8.5x11in\">\n",
+        "  <meta name=\"slopslide-template\" content=\"swiss\">\n",
+        "  <style>\n    /* The design. */\n    :root { --bg: #fff; }\n  </style>\n",
+        "  <style>.slide > h1 { color: red; }</style>\n",
+        "  <!-- slopslide:pasted pasted-3f9a2c -->\n  <style>\n    .slide.pasted-3f9a2c { color: blue; }\n  </style>\n  <!-- /slopslide:pasted pasted-3f9a2c -->\n",
+        "  <!-- slopslide:pasted pasted-00ff7a -->\n  <style>\n    .slide.pasted-00ff7a { color: green; }\n  </style>\n  <!-- /slopslide:pasted pasted-00ff7a -->\n",
+        "</head>\n<body>\n<main class=\"deck\">\n",
+        "  <section class=\"slide\" id=\"a\"><style>.in-slide { x: y }</style><h1>One</h1></section>\n",
+        "  <section class=\"slide pasted-3f9a2c\" id=\"b\"><h1>Two</h1></section>\n",
+        "  <section class=\"slide pasted-00ff7a\" id=\"c\"><h1>Three</h1></section>\n",
+        "</main>\n</body>\n</html>\n"
+    );
+
+    #[test]
+    fn copied_slides_carry_their_decks_styles_size_and_template() {
+        let dir = workspace();
+        let deck = dir.join("talk/deck.html");
+        let (html, _) = slides_clip(&deck, STYLED, &["a".into(), "b".into()]).unwrap();
+        let (header, _) = split_header(&html, SLIDE_MARKER).unwrap();
+        // The deck's own styles, one element after the other, without comments: not those
+        // in a slide, nor the blocks of pasted styles.
+        let styles = header["styles"].as_str().unwrap();
+        assert_eq!(
+            pasted_styles::normalized(styles),
+            ":root { --bg: #fff; } .slide > h1 { color: red; }"
+        );
+        // The block a copied slide is styled by comes along as it is; the other one stays.
+        assert_eq!(
+            header["blocks"],
+            serde_json::json!({ "pasted-3f9a2c": "\n    .slide.pasted-3f9a2c { color: blue; }\n  " })
+        );
+        assert_eq!(header["size"], "8.5x11in");
+        assert_eq!(header["template"], "swiss");
+
+        let copied = copied_slides(&format!("<html><body>{html}</body></html>")).unwrap();
+        assert_eq!(copied.deck, Some(deck.clone()));
+        assert_eq!(copied.slides.len(), 2);
+        assert_eq!(copied.styles.as_deref(), Some(styles));
+        assert_eq!(
+            copied.blocks,
+            BTreeMap::from([(
+                "pasted-3f9a2c".to_string(),
+                "\n    .slide.pasted-3f9a2c { color: blue; }\n  ".to_string()
+            )])
+        );
+        assert_eq!(copied.size.as_deref(), Some("8.5x11in"));
+        assert_eq!(copied.template.as_deref(), Some("swiss"));
+
+        // Slides of the deck's own style bring no block, and a deck that follows no template
+        // names none.
+        let plain = STYLED.replace(
+            "  <meta name=\"slopslide-template\" content=\"swiss\">\n",
+            "",
+        );
+        let (html, _) = slides_clip(&deck, &plain, &["a".into()]).unwrap();
+        let (header, _) = split_header(&html, SLIDE_MARKER).unwrap();
+        assert!(header.get("blocks").is_none() && header.get("template").is_none());
+        let copied = copied_slides(&html).unwrap();
+        assert!(copied.blocks.is_empty());
+        assert_eq!(copied.template, None);
+    }
+
+    #[test]
+    fn styles_cannot_end_the_header_they_are_carried_in() {
+        let dir = workspace();
+        let deck = dir.join("talk/deck.html");
+        // What ends a comment, a tag or the clipboard's document, in places CSS has it.
+        let css = concat!(
+            ".a > .b { --x: 1; content: \"-->\"; }\n",
+            ".c::after { content: '</body></html>'; background: url(\"a-->b.png\"); }\n",
+            "@media (width >= 600px) { .d--wide { margin: -1px; } }\n",
+            "<!-- .e { color: red; } -->\n",
+            ".f { content: \"\\\\ \\\" \\u003e é ✓\"; }"
+        );
+        let source = format!(
+            "<html><head><style>{css}</style></head><body><main class=\"deck\">\n  <section class=\"slide\" id=\"a\"><h1>Hi</h1></section>\n</main></body></html>"
+        );
+        let (html, _) = slides_clip(&deck, &source, &["a".into()]).unwrap();
+        let (header, at) = split_header(&html, SLIDE_MARKER).unwrap();
+        assert!(
+            !html[..at - 3].contains('>'),
+            "the header cannot end the comment"
+        );
+        assert_eq!(header["styles"], css);
+        assert_eq!(
+            &html[at..],
+            "<section class=\"slide\" id=\"a\"><h1>Hi</h1></section>"
+        );
+        // Also in the document the system wraps the clipboard's HTML in.
+        for clip in [
+            html.clone(),
+            format!("<html><head></head><body>{html}</body></html>"),
+        ] {
+            let copied = copied_slides(&clip).unwrap();
+            assert_eq!(copied.styles.as_deref(), Some(css));
+            assert_eq!(
+                copied.slides,
+                ["<section class=\"slide\" id=\"a\"><h1>Hi</h1></section>"]
+            );
+        }
+    }
+
+    #[test]
+    fn slides_copied_before_styles_came_along_still_paste() {
+        let dir = workspace();
+        let deck = dir.join("talk/deck.html");
+        // The header as it was: the deck and the slides' ids.
+        let header = serde_json::json!({ "deck": deck.to_string_lossy(), "slides": ["a"] });
+        let html = format!(
+            "{SLIDE_MARKER}{}--><section class=\"slide\" id=\"a\"></section>",
+            header_json(&header)
+        );
+        assert_eq!(
+            copied_slides(&html),
+            Some(CopiedSlides {
+                deck: Some(deck),
+                slides: vec!["<section class=\"slide\" id=\"a\"></section>".into()],
+                ..Default::default()
+            })
+        );
+        // What is no text, or names no block of pasted styles, is left out.
+        let odd = serde_json::json!({
+            "styles": 7, "size": ["1920x1080"], "template": "  ",
+            "blocks": { "pasted-3f9a2c": 1, "pasted-note": "x", "eyebrow": "y", "pasted-00ff7a": "z" },
+        });
+        let html = format!(
+            "{SLIDE_MARKER}{}--><section class=\"slide\"></section>",
+            header_json(&odd)
+        );
+        let copied = copied_slides(&html).unwrap();
+        assert_eq!(
+            (copied.styles, copied.size, copied.template),
+            (None, None, None)
+        );
+        assert_eq!(
+            copied.blocks,
+            BTreeMap::from([("pasted-00ff7a".to_string(), "z".to_string())])
+        );
+        assert_eq!(
+            copied_slides(
+                &html
+                    .replace("\"blocks\":{", "\"blocks\":[{")
+                    .replace("},\"size\"", "}],\"size\"")
+            )
+            .unwrap()
+            .blocks,
+            BTreeMap::new()
+        );
+    }
+
+    #[test]
+    fn styles_too_big_for_the_clipboard_stay_behind() {
+        let dir = workspace();
+        let deck = dir.join("talk/deck.html");
+        let source = |css: &str| {
+            format!(
+                "<html><head><style>{css}</style></head><body><main class=\"deck\">\n  <section class=\"slide\" id=\"a\"><h1>Hi</h1></section>\n</main></body></html>"
+            )
+        };
+        let rule = ".a > .b { background: url(\"data:font/woff2;base64,AAAA\"); }\n";
+        // Right at the limit they come along, and the header still reads.
+        let fits = rule.repeat(MAX_STYLES / rule.len() + 1)[..MAX_STYLES].to_string();
+        let (html, _) = slides_clip(&deck, &source(&fits), &["a".into()]).unwrap();
+        assert_eq!(copied_slides(&html).unwrap().styles, Some(fits.clone()));
+        // One byte more and the slides paste as they did before styles came along.
+        let (html, _) = slides_clip(&deck, &source(&format!("{fits} ")), &["a".into()]).unwrap();
+        let copied = copied_slides(&html).unwrap();
+        assert_eq!(copied.styles, None);
+        assert_eq!(copied.slides.len(), 1);
+        assert_eq!(copied.size.as_deref(), Some("1920x1080"));
+        // Nor do styles that are white space or comments alone.
+        let (html, _) = slides_clip(&deck, &source(" /* none yet */\n"), &["a".into()]).unwrap();
+        assert_eq!(copied_slides(&html).unwrap().styles, None);
+    }
+
+    #[test]
+    fn styles_the_app_would_not_have_copied_are_not_read_from_the_clipboard() {
+        let dir = workspace();
+        let deck = dir.join("talk/deck.html");
+        // Whatever copied last wrote the clipboard: a header may hold what `slides_clip`
+        // leaves out.
+        let clip = |styles: &str, block: &str| {
+            let header = serde_json::json!({
+                "deck": deck.to_string_lossy(), "slides": ["a"], "size": "1920x1080",
+                "styles": styles,
+                "blocks": { "pasted-3f9a2c": block, "pasted-00ff7a": ".pasted-00ff7a h1 {}" },
+            });
+            format!(
+                "{SLIDE_MARKER}{}--><section class=\"slide pasted-3f9a2c\" id=\"a\"></section>",
+                header_json(&header)
+            )
+        };
+        let fine = ".slide { color: red; }";
+        let block = ".slide.pasted-3f9a2c { color: blue; }";
+        let copied = copied_slides(&clip(fine, block)).unwrap();
+        assert_eq!(copied.styles.as_deref(), Some(fine));
+        assert_eq!(copied.blocks.len(), 2);
+
+        // More than a copy carries, or nested deeper than anything here reads it.
+        let big = format!("{fine}{}", " ".repeat(MAX_STYLES));
+        let deep = format!(".slide {{ width: calc{}; }}", "(".repeat(100_000));
+        let nested = ".a { ".repeat(pasted_styles::MAX_NESTING + 1);
+        for styles in [&big, &deep, &nested] {
+            let copied = copied_slides(&clip(styles, block)).unwrap();
+            assert_eq!(copied.styles, None, "{}", &styles[..40]);
+            // The slides, and what else the header says, are read as before.
+            assert_eq!(copied.slides.len(), 1);
+            assert_eq!(copied.blocks.len(), 2);
+            assert_eq!(copied.size.as_deref(), Some("1920x1080"));
+        }
+        let big = format!("{block}{}", " ".repeat(MAX_BLOCK));
+        for css in [&big, &deep, &nested] {
+            let copied = copied_slides(&clip(fine, css)).unwrap();
+            assert_eq!(
+                copied.blocks.keys().collect::<Vec<_>>(),
+                ["pasted-00ff7a"],
+                "{}",
+                &css[..40]
+            );
+            assert_eq!(copied.styles.as_deref(), Some(fine));
+        }
+        // Right at the limits they are read.
+        let most = format!("{fine}{}", " ".repeat(MAX_STYLES - fine.len()));
+        let level = format!(
+            "{}{}",
+            "@media print { ".repeat(pasted_styles::MAX_NESTING - 1),
+            ".a { }"
+        );
+        for styles in [&most, &level] {
+            let copied = copied_slides(&clip(styles, block)).unwrap();
+            assert_eq!(copied.styles.as_deref(), Some(styles.as_str()));
+        }
     }
 
     #[test]

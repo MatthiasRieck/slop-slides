@@ -1,11 +1,14 @@
 import { api, type Deck, type RailEdit, type Slide } from "../lib/api";
 import { applyOrder, railItems, stepRows, withoutSlides, withSlidesMarked } from "../lib/sections";
 import { shareDeck } from "../lib/share";
+import { DEFAULT_SIZE, parseSize, toPixels } from "../lib/slideSize";
 import { loadJson, saveJson } from "../lib/storage";
 import { plural } from "../lib/utils";
+import { promptAgent } from "./composer";
 import { queueEdit } from "./editQueue";
-import { showErrorIn, showSuccessIn } from "./errors";
+import { showErrorIn, showInfoIn, showSuccessIn } from "./errors";
 import { refreshHistory, undoNewest } from "./history";
+import { pastedLookPrompt } from "./prompts";
 import type { AppState, AppStore, Slice } from "./types";
 import type { ToastAction } from "./ui";
 
@@ -99,10 +102,28 @@ export interface SlidesSlice {
   cutSlides: () => Promise<void>;
   /**
    * Inserts the slides on the system clipboard (copied here or in another window) after the
-   * selected one, in their order, and picks them. Their images come along; styles from the other
-   * deck's CSS do not. Resolves to whether there were slides to paste.
+   * selected one, in their order, and picks them. Their images come along, and from another deck
+   * its styles for them (see `Slide.pasted`): it then says so, as it does when they were made for
+   * another slide size, and offers to have the agent check them (see `askPastedLook`). They go
+   * into the deck open now: with another one open by the paste's turn, after the edits before
+   * it, nothing is pasted. Resolves to whether slides were pasted.
    */
   pasteSlides: () => Promise<boolean>;
+  /**
+   * Gives those of `slides` that were pasted with another deck's styles this deck's instead, as
+   * one change, leaving locked ones alone. Nothing changes when another deck is open by its turn.
+   */
+  releasePastedSlides: (slides: string[]) => Promise<void>;
+  /**
+   * Puts a message in the chat, for the user to send, asking the agent to make those of `slides`
+   * that were pasted with another deck's styles look as they did there. With `sourceSize`, the
+   * other deck's slide size (see `PastedSlides.sourceSize`), it is about every one of `slides`
+   * and asks to lay them out for this deck's size too: with the deck's own rules when they are
+   * its only slides and brought no styles, as a deck without slides takes the other deck's rules
+   * for its own. Locked slides, and ones that are gone, are left out; nothing is asked when none
+   * is left.
+   */
+  askPastedLook: (slides: string[], sourceSize?: string | null) => void;
   /** Plays the animations of the slide on the stage from their start, turning them on if the stage showed final states. */
   replaySlide: () => void;
 }
@@ -160,6 +181,14 @@ const undoAction = (app: AppStore, label: string, what: string): ToastAction => 
   label: "Undo",
   run: () => void undoNewest(app, label, what),
 });
+
+/** The canvas of a slide size as a deck's meta names it (`8.5x11in`), in pixels: "816×1056"; the name itself when it is none. */
+function canvasOf(size: string): string {
+  const parsed = parseSize(size);
+  if (!parsed) return size;
+  const { width, height } = toPixels(parsed);
+  return `${width}×${height}`;
+}
 
 /** The slides the rail's actions apply to, in deck order. */
 export function railSelection(state: Pick<AppState, "deck" | "selected" | "railSelected">): string[] {
@@ -271,16 +300,20 @@ function editAhead<T>(
 }
 
 /**
- * Queues a rail change after the edits before it and shows its deck. The change is one more in
- * the deck's history even when it leaves the slides as the app has them, so the history is asked.
+ * Queues a rail change after the edits before it and shows its deck; one that answers null did
+ * nothing. The change is one more in the deck's history even when it leaves the slides as the app
+ * has them, so the history is asked. Resolves to its answer, null also when it failed.
  */
-export function editRail(app: AppStore, change: (id: string) => Promise<RailEdit>): Promise<RailEdit | null> {
+export function editRail<T extends RailEdit>(
+  app: AppStore,
+  change: (id: string) => Promise<T | null>,
+): Promise<T | null> {
   return queueEdit(async () => {
     const { deck } = app.getState();
     if (!deck) return null;
     try {
       const edit = await change(deck.id);
-      if (app.getState().deck?.id !== deck.id) return edit;
+      if (!edit || app.getState().deck?.id !== deck.id) return edit;
       showDeck(app, edit.deck);
       void refreshHistory(app);
       return edit;
@@ -289,6 +322,16 @@ export function editRail(app: AppStore, change: (id: string) => Promise<RailEdit
       return null;
     }
   });
+}
+
+/**
+ * `change` as a rail change of the deck open now and of no other. Opening a deck does not wait
+ * for the edits queued, so another one may be open by the change's turn: it does nothing then,
+ * as what it names (slides, the place to put them) is this deck's.
+ */
+function inOpenDeck<T>(app: AppStore, change: (id: string) => Promise<T | null>): (id: string) => Promise<T | null> {
+  const asked = app.getState().deck?.id;
+  return (id) => (id === asked ? change(id) : Promise.resolve(null));
 }
 
 /** How long a slide shown to the user stays highlighted. */
@@ -582,21 +625,62 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
   },
 
   pasteSlides: async () => {
-    const { deck, selected } = get();
-    if (!deck) return false;
-    try {
-      const pasted = await api.pasteSlides(deck.id, selected);
-      if (!pasted) return false;
-      if (get().deck?.id === deck.id) {
-        get().setDeck(pasted.deck);
-        get().select(pasted.created.at(-1) ?? null);
-        if (pasted.created.length > 1) set({ railSelected: pasted.created });
-      }
-      return true;
-    } catch (error) {
-      showErrorIn(app, error);
-      return false;
+    // After the slide selected once the edits before it are done: one of them may have made it.
+    const pasted = await editRail(
+      app,
+      inOpenDeck(app, (id) => api.pasteSlides(id, get().selected)),
+    );
+    if (!pasted) return false;
+    const { created, styles, sourceSize } = pasted;
+    const into = pasted.deck.id;
+    // Another deck was opened meanwhile: the slides went into the one it was asked for.
+    if (get().deck?.id !== into) return true;
+    get().select(created.at(-1) ?? null);
+    if (created.length > 1) set({ railSelected: created });
+    // The toast outlives the deck on show: its button is about these slides, so about this deck only.
+    const check: ToastAction = {
+      label: "Check with the agent",
+      run: () => {
+        if (get().deck?.id === into) get().askPastedLook(created, sourceSize);
+      },
+    };
+    const slides = plural(created.length, "slide");
+    if (styles) {
+      showSuccessIn(app, `Pasted ${slides} with ${created.length === 1 ? "its" : "their"} styles`, check);
+    } else if (sourceSize) {
+      showInfoIn(app, `Pasted ${slides} made for ${canvasOf(sourceSize)}`, check);
     }
+    return true;
+  },
+
+  releasePastedSlides: async (slides) => {
+    const free = (get().deck?.slides ?? []).filter((s) => slides.includes(s.id) && s.pasted && !s.locked);
+    if (free.length === 0) return;
+    const ids = free.map((s) => s.id);
+    await editRail(
+      app,
+      inOpenDeck(app, (id) => api.releasePastedSlides(id, ids)),
+    );
+  },
+
+  askPastedLook: (slides, sourceSize = null) => {
+    const { deck } = get();
+    const scopeOf = (slide: Slide) => slide.pasted || null;
+    // A slide that brought no styles is only asked about for its size.
+    const asked = (deck?.slides ?? []).filter((s) => slides.includes(s.id) && !s.locked && (scopeOf(s) || sourceSize));
+    if (!deck || asked.length === 0) return;
+    // The deck's only slides, none with a block of its own: the deck's rules are for them alone
+    // (it had no slides, so it may have taken the other deck's rules whole), and theirs to change.
+    const whole = asked.length === deck.slides.length && !asked.some(scopeOf);
+    // Slides from several decks have a block of styles each: one request for each of them.
+    const requests = [...new Set(asked.map(scopeOf))].map((scope) =>
+      pastedLookPrompt(
+        asked.filter((s) => scopeOf(s) === scope).map((s) => s.id),
+        scope,
+        { sourceSize, size: deck.size ?? DEFAULT_SIZE, whole },
+      ),
+    );
+    promptAgent(app, requests.join("\n\n"));
   },
 
   replaySlide: () => {

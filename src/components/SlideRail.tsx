@@ -204,7 +204,7 @@ export function SlideRail() {
         deck,
         slide,
         railSelection(state),
-        { searching: !!state.search.matches },
+        { searching: !!state.search.matches, running: state.running },
         {
           addSlide: (after) => void app().addSlide(after),
           duplicate: (slides) => void app().duplicateSlides(slides),
@@ -217,6 +217,8 @@ export function SlideRail() {
           setLocked: (slides, locked) => void app().setSlidesLocked(slides, locked),
           move: (delta) => void app().moveSlides(delta),
           startSection: (at) => void startSection(at),
+          releasePasted: (slides) => void app().releasePastedSlides(slides),
+          fixPasted: (slides) => app().askPastedLook(slides),
         },
       );
       menuAsked.current = true;

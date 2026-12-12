@@ -282,6 +282,16 @@ pub fn delete_slides(id: String, slides: Vec<String>) -> Result<RailEdit> {
     })
 }
 
+/// Gives the `slides` of deck `id` that were pasted with another deck's styles this deck's
+/// own (see [`deck::release_pasted_slides`]), as one change.
+#[tauri::command(async)]
+pub fn release_pasted_slides(id: String, slides: Vec<String>) -> Result<RailEdit> {
+    let change = Change::new(Source::Rail, "Use this deck's style");
+    changing(&id, change, |file| {
+        deck::release_pasted_slides(file, &slides)
+    })
+}
+
 /// Slide `slide` of deck `id` as it is in the file, with its hash: what the SVG editor
 /// changes an element of and saves back with `update_slide`.
 #[tauri::command(async)]

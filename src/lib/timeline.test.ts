@@ -25,6 +25,7 @@ const slide = (id: string, more: Partial<Slide> = {}): Slide => ({
   hidden: false,
   locked: false,
   moved: false,
+  pasted: null,
   ...more,
 });
 const options = (more: Partial<VideoOptions> = {}): VideoOptions => ({

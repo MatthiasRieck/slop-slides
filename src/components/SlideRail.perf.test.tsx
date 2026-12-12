@@ -37,7 +37,7 @@ class MeasuringObserver {
   disconnect() {}
 }
 
-const slide = (id: string, hash = id) => ({ id, hash, hidden: false, locked: false, moved: false });
+const slide = (id: string, hash = id) => ({ id, hash, hidden: false, locked: false, moved: false, pasted: null });
 const deckOf = (count: number, more: Partial<Deck> = {}): Deck => ({
   ...deckFor(DECK_HTML),
   slides: Array.from({ length: count }, (_, i) => slide(`s${i}`)),

@@ -42,6 +42,13 @@ pub fn ensure_runtime(html: &str) -> String {
     }
 }
 
+/// The whole runtime CSS block, from its start comment to the end of its end comment.
+pub(super) fn css_block(html: &str) -> Option<std::ops::Range<usize>> {
+    let start = html.find(CSS_START)?;
+    let end = html[start..].find(CSS_END)? + start + CSS_END.len();
+    Some(start..end)
+}
+
 fn replace_block(html: &str, start: &str, end: &str, block: &str) -> Option<String> {
     let s = html.find(start)?;
     let e = html[s..].find(end)? + s + end.len();
@@ -107,6 +114,16 @@ mod tests {
             ["a"],
             "runtime script is not mistaken for slides"
         );
+        // A slide's `<header>` is no head, nor is one a comment names: the styles go to the
+        // start, not into the slide.
+        for html in [
+            r#"<section class="slide" id="a"><header>Top</header></section>"#,
+            r#"<!-- no <head> here --><section class="slide" id="a"></section>"#,
+        ] {
+            let out = ensure_runtime(html);
+            assert!(out.starts_with(&format!("\n  {CSS_START}")), "{html}");
+            assert!(out.contains(html));
+        }
     }
 
     #[test]
@@ -148,6 +165,41 @@ mod tests {
         assert_eq!(ensure_runtime(&old).matches(PLAYER_FLAG).count(), 1);
     }
 
+    /// The style rules of the runtime's CSS, those in `@media` among them: each rule's
+    /// selectors and its declarations.
+    fn runtime_rules() -> Vec<(Vec<String>, Vec<String>)> {
+        let css = crate::css::without_comments(RUNTIME_CSS);
+        let mut rules = Vec::new();
+        // Where the text since the last block's start or end starts: a rule's selectors.
+        let mut head = 0;
+        for (at, brace) in css.match_indices(['{', '}']) {
+            let inside = &css[at + 1..];
+            let closes_first = inside.find('}') < inside.find('{').or(Some(usize::MAX));
+            if brace == "{" && closes_first && !css[head..at].trim().starts_with('@') {
+                let list = |text: &str, by: char| -> Vec<String> {
+                    text.split(by)
+                        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .filter(|part| !part.is_empty())
+                        .collect()
+                };
+                let body = &inside[..inside.find('}').unwrap()];
+                rules.push((list(&css[head..at], ','), list(body, ';')));
+            }
+            head = at + 1;
+        }
+        rules
+    }
+
+    /// The rules of [`runtime_rules`] that have `selector`.
+    fn rules_with(selector: &str) -> Vec<(Vec<String>, Vec<String>)> {
+        let rules: Vec<_> = runtime_rules()
+            .into_iter()
+            .filter(|(selectors, _)| selectors.iter().any(|s| s == selector))
+            .collect();
+        assert!(!rules.is_empty(), "no rule for `{selector}`");
+        rules
+    }
+
     #[test]
     fn the_runtime_entrance_keeps_transforms_and_its_stagger() {
         let start = RUNTIME_CSS.find("@keyframes slop-reveal").unwrap();
@@ -158,13 +210,92 @@ mod tests {
         );
         for n in 1..=4 {
             // Outranks a deck's `.slide.active .reveal { animation: … }`, which resets the delay.
-            assert!(
-                RUNTIME_CSS.contains(&format!(
-                    ".slide.active .reveal.reveal-delay-{n} {{ animation-delay:"
-                )),
-                "reveal-delay-{n}"
-            );
+            let rules = rules_with(&format!(".slide.active .reveal.reveal-delay-{n}"));
+            let [(_, declarations)] = rules.as_slice() else {
+                panic!("reveal-delay-{n}: {rules:?}");
+            };
+            assert_eq!(declarations.len(), 1, "reveal-delay-{n}");
+            assert!(declarations[0].starts_with("animation-delay: 0."));
         }
+    }
+
+    /// A slide pasted from another deck carries a class `pasted-…`, and the rules it brought
+    /// are scoped to it: one class heavier than they were written (see
+    /// [`crate::pasted_styles::scope`]). What the runtime sets without `!important` to
+    /// outweigh a deck's rules must be one class heavier for those slides too.
+    #[test]
+    fn what_outweighs_a_decks_rules_has_a_twin_for_pasted_slides() {
+        let twin = |selector: &str| selector.replacen(".slide", ".slide[class*=\"pasted-\"]", 1);
+        // Twins in the rule's own list of selectors.
+        let mut listed = vec![
+            ".slide img".to_string(),
+            ".slide video".into(),
+            ".slide canvas".into(),
+            ".slide svg".into(),
+            "html[data-slop-player] .slide .reveal".into(),
+            ".slide > .slop-review".into(),
+            "html[data-slop-review] .slide > .slop-review".into(),
+        ];
+        // The entrance too: a rule a pasted slide brought for a `.reveal` element that lost to
+        // it in its own deck still loses, and this deck's own entrance is not that slide's.
+        listed.push(".slide.active .reveal".into());
+        listed.extend((1..=4).map(|n| format!(".slide.active .reveal.reveal-delay-{n}")));
+        for selector in &listed {
+            for (selectors, _) in rules_with(selector) {
+                assert!(
+                    selectors.contains(&twin(selector)),
+                    "{selector}: {selectors:?}"
+                );
+            }
+        }
+        // Twins in a rule of their own, where the rule itself is mostly `!important`: they
+        // say what it says without `!important`, in the same words.
+        for selector in [
+            ".deck > .slide",
+            "html[data-slop-player] .deck > .slide",
+            "html[data-slop-player] .deck > .slide.active",
+        ] {
+            let plain: Vec<Vec<String>> = rules_with(selector)
+                .into_iter()
+                .map(|(_, declarations)| {
+                    declarations
+                        .into_iter()
+                        .filter(|declaration| !declaration.ends_with("!important"))
+                        .collect()
+                })
+                .collect();
+            let twins: Vec<Vec<String>> = rules_with(&twin(selector))
+                .into_iter()
+                .map(|(_, declarations)| declarations)
+                .collect();
+            assert_eq!(twins, plain, "{selector}");
+            assert!(twins.iter().all(|declarations| !declarations.is_empty()));
+        }
+        // No twin makes an `!important` declaration heavier: the exports and the editor
+        // override those at the weight they have (`html[data-slop-pptx] .slide.active`).
+        for (selectors, declarations) in runtime_rules() {
+            if selectors
+                .iter()
+                .any(|selector| selector.contains("pasted-"))
+            {
+                let important = declarations.iter().any(|d| d.contains("!important"));
+                assert!(!important, "{selectors:?}");
+            }
+        }
+        // The entrance is one rule for both, set once: the entrance a pasted slide's own deck
+        // gave it weighs the same as the twin and comes after it, so it keeps winning, and
+        // the runtime's applies where that deck set none.
+        let entrance = rules_with(".slide.active .reveal");
+        assert_eq!(entrance.len(), 1);
+        assert_eq!(
+            entrance[0].0,
+            [
+                ".slide.active .reveal",
+                ".slide[class*=\"pasted-\"].active .reveal"
+            ]
+        );
+        assert_eq!(entrance[0].1.len(), 1);
+        assert!(entrance[0].1[0].starts_with("animation: slop-reveal "));
     }
 
     /// Example decks open straight in a browser with their embedded runtime, so it must be the

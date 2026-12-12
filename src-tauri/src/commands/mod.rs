@@ -217,7 +217,10 @@ mod command_thread_tests {
             "find_in_deck",
             "replace_in_deck",
             "replace_match_in_deck",
+            "release_pasted_slides",
             "lint_deck",
+            // commands/clipboard.rs
+            "paste_slides",
             // commands/history.rs
             "deck_history",
             "undo_deck",

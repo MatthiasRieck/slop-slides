@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Obsidian</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap");
+
+    /* Obsidian: dark tech keynote. Near-black canvas, 1px hairline grids, mono uppercase
+       labels, tight two-tone headlines, one blue accent. */
+    :root {
+      --bg: #0A0A0B;
+      --ink: #EDEDED;
+      --muted: #A1A1A6;
+      --dim: #62626B;
+      --accent: #3B9EFF;
+      --accent-2: #A78BFA;
+      --panel: #151517;
+      --rule: #2A2A2E;
+      --font-display: "Geist", "Inter", "Helvetica Neue", Arial, sans-serif;
+      --font-body: "Geist", "Inter", "Helvetica Neue", Arial, sans-serif;
+      --font-mono: "Geist Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      --c1: #3B9EFF;
+      --c2: #A78BFA;
+      --c3: #34D399;
+      --c4: #FBBF24;
+      --c5: #8B8B93;
+    }
+
+    /* Base and entrance */
+    .deck { counter-reset: page; }
+    .slide {
+      counter-increment: page;
+      display: flex;
+      flex-direction: column;
+      padding: 80px 120px 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 30px;
+      line-height: 1.45;
+      font-variant-numeric: lining-nums;
+    }
+    .slide h1, .slide h2, .slide h3, .slide p, .slide ul, .slide ol, .slide blockquote, .slide figure { margin: 0; }
+    .slide ul, .slide ol { padding: 0; list-style: none; }
+    .slide h1, .slide h2, .slide h3 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; }
+    .slide h1 { font-size: 140px; line-height: 1; letter-spacing: -0.045em; }
+    .slide h3 { font-size: 38px; line-height: 1.2; letter-spacing: -0.02em; }
+    .slide p, .slide li, .slide blockquote { text-wrap: pretty; }
+    .slide .soft { color: var(--muted); }
+    @keyframes obsidian-reveal { from { opacity: 0; filter: blur(8px); } to { opacity: 1; } }
+    .slide.active .reveal { animation: obsidian-reveal 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+    /* Shared frame: eyebrow + title at a fixed place, body, footer on a hairline */
+    .slide .eyebrow, .slide .label, .slide .foot, .slide .meta {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      line-height: 24px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .slide .eyebrow span, .slide .label.is-key, .slide .meta.is-key { color: var(--accent); }
+    .slide .head { flex: none; height: 224px; }
+    .slide .title { margin-top: 24px; max-width: 1560px; font-size: 64px; line-height: 1.08; letter-spacing: -0.035em; }
+    .slide .body { flex: 1; min-height: 0; padding-bottom: 48px; }
+    .slide .foot { flex: none; display: flex; align-items: center; gap: 48px; height: 88px; border-top: 1px solid var(--rule); }
+    .slide .brand { display: flex; align-items: center; gap: 14px; margin-right: auto; color: var(--ink); }
+    .slide .mark { display: block; width: 14px; height: 14px; background: var(--accent); }
+    .slide .page { color: var(--ink); }
+    .slide .page::after { content: counter(page, decimal-leading-zero); }
+    .slide .sub { font-size: 26px; color: var(--muted); }
+    .slide .source { font-size: 20px; line-height: 28px; color: var(--muted); }
+
+    /* Hairline cells: the signature grid. The gap shows the rule colour between cells. */
+    .slide .cells { display: grid; gap: 1px; height: 100%; background: var(--rule); border: 1px solid var(--rule); }
+    .slide .cell { display: flex; flex-direction: column; padding: 40px 44px; background: var(--bg); }
+    .slide .cell p { font-size: 26px; color: var(--muted); }
+    .slide .cell .meta { margin-top: auto; }
+    .slide .specs { margin-top: auto; }
+    .slide .specs li { display: flex; justify-content: space-between; align-items: baseline; gap: 32px; padding: 17px 0; border-top: 1px solid var(--rule); font-size: 26px; }
+    .slide .specs .label { flex: none; }
+
+    /* Image slots */
+    .slide .placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; width: 100%; height: 100%; background: var(--panel); border: 1px solid var(--rule); font-family: var(--font-mono); font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c5); }
+    .slide .placeholder svg { fill: none; stroke: var(--dim); stroke-width: 1.5; }
+
+    /* Cover frame, shared by title, section and closing */
+    .layout-title, .layout-section, .layout-closing { padding: 0; }
+    .slide .gridlines { position: absolute; left: 0; top: 0; fill: none; }
+    .slide .gridlines line { stroke: var(--rule); }
+    .slide .gridlines path { stroke: var(--dim); }
+    .slide .cover-top { flex: none; display: flex; align-items: center; justify-content: space-between; height: 152px; padding: 0 120px; }
+    .slide .cover-top .brand { gap: 18px; margin: 0; font-family: var(--font-display); font-size: 32px; font-weight: 600; letter-spacing: -0.02em; }
+    .slide .cover-top .mark { width: 24px; height: 24px; }
+    .slide .cover-main { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 120px; }
+    .slide .cover-main h1 { margin-top: 36px; }
+    .slide .lede { margin-top: 44px; max-width: 1100px; font-size: 36px; line-height: 1.4; color: var(--muted); text-wrap: balance; }
+    .slide .cover-strip { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: 200px; padding: 0 60px; }
+    .slide .cover-strip > div { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 0 60px; border-left: 1px solid var(--rule); font-size: 30px; line-height: 44px; }
+    .slide .cover-strip > div:first-child { border-left: 0; }
+    .slide .cover-strip .code { font-family: var(--font-mono); font-size: 26px; }
+
+    /* section: inverted */
+    .layout-section { --bg: #EDEDED; --ink: #0A0A0B; --muted: #5C5C64; --dim: #8B8B93; --rule: #CBCBD0; --accent: #0A63C9; }
+    .layout-section h1 { margin-top: 0; font-size: 168px; }
+    .layout-section .tracker > div { justify-content: center; font-family: var(--font-mono); font-size: 22px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    .layout-section .tracker .is-current { color: var(--ink); }
+    .layout-section .tracker .is-current span { color: var(--accent); }
+
+    /* agenda */
+    .layout-agenda .rows { border-bottom: 1px solid var(--rule); }
+    .layout-agenda .rows li { display: grid; grid-template-columns: 120px 720px 1fr 140px; align-items: center; height: 118px; border-top: 1px solid var(--rule); }
+    .layout-agenda .rows h3 { font-weight: 500; }
+    .layout-agenda .rows p { font-size: 28px; color: var(--muted); }
+    .layout-agenda .rows .meta:last-child { text-align: right; }
+    .layout-agenda .is-done h3 { color: var(--muted); }
+    .layout-agenda .is-current .meta { color: var(--accent); }
+    .layout-agenda .is-current h3 { font-weight: 600; }
+
+    /* summary */
+    .layout-summary .cells { grid-template-columns: 1fr 1fr; }
+    .layout-summary h3 { margin: 56px 0 12px; font-size: 44px; line-height: 1.15; letter-spacing: -0.03em; }
+    .layout-summary .cell p { font-size: 28px; }
+
+    /* content */
+    .layout-content .body { display: grid; grid-template-columns: 1040px 480px; justify-content: space-between; }
+    .layout-content .lead { font-size: 36px; line-height: 1.35; }
+    .layout-content .bullets { margin-top: 48px; padding-left: 30px; list-style: square; color: var(--muted); }
+    .layout-content .bullets li { padding-left: 14px; }
+    .layout-content .bullets li + li { margin-top: 32px; }
+    .layout-content .bullets li::marker { color: var(--accent); }
+    .layout-content .bullets strong { font-weight: 500; color: var(--ink); }
+    .layout-content .callout { display: flex; flex-direction: column; padding: 40px 44px; background: var(--panel); border: 1px solid var(--rule); }
+    .layout-content .callout .value { margin-top: auto; font-size: 168px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; }
+    .layout-content .callout p { margin: 20px 0 28px; font-size: 28px; line-height: 1.35; color: var(--muted); }
+
+    /* two-columns, three-columns */
+    .layout-two-columns .cells { grid-template-columns: 1fr 1fr; }
+    .layout-three-columns .cells { grid-template-columns: repeat(3, 1fr); }
+    .layout-two-columns .cell, .layout-three-columns .cell { padding: 44px 48px 36px; }
+    .layout-two-columns h3, .layout-three-columns h3 { margin: 28px 0 16px; font-size: 44px; letter-spacing: -0.03em; }
+    .layout-two-columns .cell p, .layout-three-columns .cell p { font-size: 28px; }
+    .layout-three-columns .cell .meta { padding-top: 24px; border-top: 1px solid var(--rule); }
+
+    /* image-split */
+    .layout-image-split .body { display: grid; grid-template-columns: 1fr 900px; gap: 80px; }
+    .layout-image-split .text { display: flex; flex-direction: column; }
+    .layout-image-split .lead { font-size: 34px; line-height: 1.4; }
+    .layout-image-split .lead + p { margin-top: 28px; font-size: 28px; color: var(--muted); }
+    .layout-image-split .visual { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
+    .layout-image-split .placeholder { flex: 1; height: auto; }
+
+    /* image-full */
+    .layout-image-full { padding: 0; }
+    .layout-image-full .visual { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+    .layout-image-full .placeholder { justify-content: flex-start; padding-top: 290px; border: 0; }
+    .layout-image-full .band { position: relative; margin-top: auto; display: grid; grid-template-columns: 1fr 480px; column-gap: 120px; align-items: end; padding: 200px 120px 88px; background: linear-gradient(to top, #0A0A0B 62%, rgba(10, 10, 11, 0)); }
+    .layout-image-full h2 { margin-top: 24px; font-size: 80px; line-height: 1.04; letter-spacing: -0.04em; }
+    .layout-image-full .caption { padding-top: 20px; border-top: 1px solid var(--dim); font-size: 26px; color: var(--muted); }
+
+    /* statement */
+    .layout-statement .body { display: flex; flex-direction: column; justify-content: center; padding-bottom: 0; }
+    .layout-statement h2 { margin-top: 40px; max-width: 1600px; font-size: 124px; line-height: 1.02; letter-spacing: -0.045em; text-wrap: wrap; }
+
+    /* big-stats */
+    .layout-big-stats .cells { grid-template-columns: repeat(4, 1fr); }
+    .layout-big-stats .cell { padding: 36px 40px; }
+    .layout-big-stats .value { margin-top: auto; font-size: 144px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; white-space: nowrap; }
+    .layout-big-stats .value small { margin-left: 10px; font-size: 56px; font-weight: 500; letter-spacing: -0.02em; color: var(--muted); }
+    .layout-big-stats .cell p { min-height: 82px; margin: 20px 0 28px; font-size: 28px; }
+    .layout-big-stats .cell .meta { margin-top: 0; padding-top: 22px; border-top: 1px solid var(--rule); }
+
+    /* Charts: shared two-part body (exhibit + rail) */
+    .slide .exhibit { display: flex; flex-direction: column; min-width: 0; }
+    .slide .exhibit .source { margin-top: auto; }
+    .slide .rail { display: flex; flex-direction: column; justify-content: center; padding-left: 48px; border-left: 1px solid var(--rule); }
+    .slide .rail .value { margin-top: 20px; font-size: 136px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; color: var(--accent); }
+    .slide .rail p { margin-top: 24px; font-size: 28px; line-height: 1.4; color: var(--muted); }
+    .slide .rail strong { font-weight: 500; color: var(--ink); }
+
+    /* bar-chart: .fill heights are percentages of the 540px column (380px = the largest value) */
+    .layout-bar-chart .body { display: grid; grid-template-columns: 1150px 1fr; gap: 80px; }
+    .layout-bar-chart .bars { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: 540px; margin-top: 12px; }
+    .layout-bar-chart .bar { display: flex; flex-direction: column; justify-content: flex-end; text-align: center; }
+    .layout-bar-chart .val { margin-bottom: 10px; font-size: 30px; font-weight: 500; line-height: 36px; font-variant-numeric: tabular-nums; }
+    .layout-bar-chart .fill { flex: none; margin: 0 34px; background: var(--dim); }
+    .layout-bar-chart .cat { flex: none; height: 92px; padding-top: 16px; border-top: 2px solid var(--dim); font-size: 26px; line-height: 32px; }
+    .layout-bar-chart .cat span { display: block; font-family: var(--font-mono); font-size: 20px; line-height: 28px; color: var(--muted); }
+    .layout-bar-chart .is-key .fill { background: var(--accent); }
+    .layout-bar-chart .is-key .val { font-weight: 600; color: var(--accent); }
+
+    /* line-chart: the SVG is 1320x440, 1 unit = 1px; all text is HTML placed over it */
+    .layout-line-chart .plot { position: relative; height: 440px; margin-top: 20px; padding-left: 80px; }
+    .layout-line-chart .plot svg { display: block; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .layout-line-chart .grid { stroke: var(--rule); stroke-width: 1; }
+    .layout-line-chart .base { stroke: var(--dim); stroke-width: 2; }
+    .layout-line-chart .s-context { stroke: var(--c5); stroke-width: 3; }
+    .layout-line-chart .s-key { stroke: var(--c1); stroke-width: 6; }
+    .layout-line-chart .dot-key { fill: var(--c1); }
+    .layout-line-chart .dot-context { fill: var(--c5); }
+    .layout-line-chart .leader { stroke: var(--muted); stroke-width: 1; }
+    .layout-line-chart .cross { fill: var(--bg); stroke: var(--ink); stroke-width: 2; }
+    .layout-line-chart .tick { position: absolute; left: 0; width: 60px; font-family: var(--font-mono); font-size: 20px; line-height: 28px; text-align: right; color: var(--muted); }
+    .layout-line-chart .end { position: absolute; left: 1408px; font-size: 24px; line-height: 30px; color: var(--muted); }
+    .layout-line-chart .end strong { display: block; font-size: 44px; font-weight: 600; line-height: 48px; letter-spacing: -0.03em; }
+    .layout-line-chart .end.is-key strong { color: var(--accent); }
+    .layout-line-chart .note { position: absolute; left: 520px; top: 138px; width: 356px; font-size: 26px; line-height: 32px; text-align: right; }
+    .layout-line-chart .xaxis { display: grid; grid-template-columns: repeat(8, 1fr); width: 1463px; margin: 14px 0 0 9px; font-family: var(--font-mono); font-size: 20px; line-height: 28px; text-align: center; color: var(--muted); }
+
+    /* donut-chart */
+    .layout-donut-chart .body { display: grid; grid-template-columns: 480px 1fr 400px; gap: 80px; align-items: center; }
+    .layout-donut-chart .donut { position: relative; width: 480px; height: 480px; }
+    .layout-donut-chart .donut svg { display: block; fill: none; stroke-width: 4; }
+    .layout-donut-chart .total { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 100%; }
+    .layout-donut-chart .total strong { font-size: 112px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; }
+    .layout-donut-chart .legend { border-bottom: 1px solid var(--rule); }
+    .layout-donut-chart .legend li { display: grid; grid-template-columns: 34px 1fr 90px 90px; align-items: center; height: 84px; border-top: 1px solid var(--rule); }
+    .layout-donut-chart .swatch { display: block; width: 14px; height: 14px; }
+    .layout-donut-chart .legend .meta, .layout-donut-chart .pct { text-align: right; text-transform: none; font-variant-numeric: tabular-nums; }
+    .layout-donut-chart .pct { font-weight: 500; }
+    .layout-donut-chart .is-key { font-weight: 600; }
+    .layout-donut-chart .rail { align-self: stretch; }
+    .layout-donut-chart .n1 { stroke: #D4D4D8; background: #D4D4D8; }
+    .layout-donut-chart .n2 { stroke: #8B8B93; background: #8B8B93; }
+    .layout-donut-chart .n3 { stroke: #6A6A73; background: #6A6A73; }
+    .layout-donut-chart .n4 { stroke: #4A4A52; background: #4A4A52; }
+    .slide .k1 { stroke: var(--c1); background: var(--c1); }
+    .slide .k2 { stroke: var(--c2); background: var(--c2); }
+    .slide .k3 { stroke: var(--c3); background: var(--c3); }
+    .slide .k4 { stroke: var(--c4); background: var(--c4); }
+    .slide .k5 { stroke: var(--c5); background: var(--c5); }
+
+    /* table */
+    .layout-table .body { display: flex; flex-direction: column; }
+    .layout-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .layout-table th { padding: 0 28px 16px; border-bottom: 1px solid var(--dim); font-family: var(--font-mono); font-size: 20px; font-weight: 400; line-height: 24px; letter-spacing: 0.08em; text-transform: uppercase; text-align: left; color: var(--muted); }
+    .layout-table td { padding: 0 28px; height: 88px; border-bottom: 1px solid var(--rule); font-size: 30px; color: var(--muted); }
+    .layout-table td:first-child, .layout-table th:first-child { padding-left: 0; color: var(--ink); }
+    .layout-table th:first-child { color: var(--muted); }
+    .layout-table td:last-child, .layout-table th:last-child { padding-right: 0; }
+    .layout-table .num { text-align: right; }
+    .layout-table td.is-key { background: #0F1D2E; font-weight: 600; color: var(--ink); }
+    .layout-table th.is-key { color: var(--accent); }
+    .layout-table .source { margin-top: auto; }
+
+    /* comparison */
+    .layout-comparison .compare { display: grid; grid-template-columns: 330px 1fr 1fr; height: 100%; }
+    .layout-comparison .col { display: grid; grid-template-rows: 136px repeat(5, 1fr); }
+    .layout-comparison .col > div { display: flex; align-items: center; padding: 0 44px; border-top: 1px solid var(--rule); color: var(--muted); }
+    .layout-comparison .col > .col-head { flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; border-top: 3px solid var(--rule); }
+    .layout-comparison .col-head h3 { font-size: 44px; letter-spacing: -0.03em; color: var(--ink); }
+    .layout-comparison .col.keys > div { padding-left: 0; }
+    .layout-comparison .col.is-best { background: var(--panel); }
+    .layout-comparison .col.is-best > div { color: var(--ink); }
+    .layout-comparison .col.is-best > .col-head { border-top-color: var(--accent); }
+
+    /* timeline */
+    .layout-timeline .body { display: flex; flex-direction: column; justify-content: center; }
+    .layout-timeline .track { margin-top: 64px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+    .layout-timeline .stop { position: relative; padding: 48px 40px 0 0; border-top: 2px solid var(--rule); }
+    .layout-timeline .node { position: absolute; left: 0; top: -9px; width: 16px; height: 16px; background: var(--bg); border: 2px solid var(--muted); }
+    .layout-timeline .date { position: absolute; left: 0; top: -64px; font-size: 22px; }
+    .layout-timeline h3 { min-height: 88px; font-size: 36px; text-wrap: wrap; }
+    .layout-timeline .stop p { min-height: 74px; margin-top: 14px; font-size: 26px; line-height: 1.4; color: var(--muted); }
+    .layout-timeline .stop .state { min-height: 0; margin-top: 32px; font-size: 20px; line-height: 24px; }
+    .layout-timeline .is-done .node { background: var(--accent); border-color: var(--accent); }
+    .layout-timeline .is-done .date, .layout-timeline .is-done .state { color: var(--accent); }
+
+    /* process */
+    .layout-process .steps { display: grid; grid-template-columns: 1fr 64px 1fr 64px 1fr 64px 1fr; height: 100%; }
+    .layout-process .step { display: flex; flex-direction: column; padding: 36px 36px 32px; border: 1px solid var(--rule); }
+    .layout-process .step h3 { margin: 28px 0 16px; font-size: 44px; letter-spacing: -0.03em; }
+    .layout-process .step p { font-size: 26px; color: var(--muted); }
+    .layout-process .step .meta { margin-top: auto; padding-top: 22px; border-top: 1px solid var(--rule); }
+    .layout-process .step.is-key { background: var(--panel); border-color: var(--accent); }
+    .layout-process .arrow { align-self: center; justify-self: center; fill: none; stroke: var(--muted); stroke-width: 2; }
+
+    /* matrix */
+    .layout-matrix .body { display: grid; grid-template-columns: 1120px 1fr; gap: 80px; }
+    .layout-matrix .matrix { display: grid; grid-template-columns: 180px 1fr; grid-template-rows: 1fr 60px; }
+    .layout-matrix .axis-y { display: grid; grid-template-rows: 1fr 1fr; padding-right: 28px; }
+    .layout-matrix .axis-y .label { align-self: center; text-align: right; }
+    .layout-matrix .axis-x { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; align-items: end; text-align: center; }
+    .layout-matrix .cells { grid-template-columns: 1fr 1fr; height: auto; }
+    .layout-matrix .cell { justify-content: flex-end; padding: 32px 36px; }
+    .layout-matrix .cell h3 { margin-bottom: 10px; font-size: 36px; }
+    .layout-matrix .cell .label { margin-bottom: auto; }
+    .layout-matrix .cell.is-best { background: #0F1D2E; }
+    .layout-matrix .cell.is-best p { color: var(--ink); }
+    .layout-matrix .rail { padding-bottom: 60px; }
+    .layout-matrix .rail p:first-of-type { margin-top: 20px; font-size: 34px; line-height: 1.3; color: var(--ink); }
+
+    /* quote */
+    .layout-quote .body { display: flex; flex-direction: column; justify-content: space-between; padding: 0 0 72px; }
+    .layout-quote blockquote { max-width: 1560px; margin-top: 56px; font-family: var(--font-display); font-size: 84px; font-weight: 500; line-height: 1.1; letter-spacing: -0.04em; text-wrap: balance; }
+    .layout-quote .cite { display: flex; align-items: center; gap: 28px; }
+    .layout-quote .portrait { flex: none; display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; border-radius: 50%; background: var(--panel); border: 1px solid var(--rule); font-family: var(--font-mono); font-size: 26px; color: var(--muted); }
+    .layout-quote .name { font-size: 32px; font-weight: 600; line-height: 1.3; }
+
+    /* team */
+    .layout-team .cells { grid-template-columns: repeat(4, 1fr); }
+    .layout-team .cell { padding: 0; }
+    .layout-team .portrait { flex: none; height: 400px; display: flex; align-items: center; justify-content: center; margin: 0; background: var(--panel); font-family: var(--font-mono); font-size: 56px; letter-spacing: 0.04em; color: var(--c5); }
+    .layout-team .who { flex: 1; padding: 30px 36px 0; border-top: 1px solid var(--rule); }
+    .layout-team h3 { font-size: 36px; }
+    .layout-team .label { display: block; margin: 10px 0 18px; }
+  </style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide layout-title" id="title">
+  <svg class="gridlines" aria-hidden="true" viewBox="0 0 1920 1080" width="1920" height="1080">
+    <line x1="60.5" y1="0" x2="60.5" y2="1080"/><line x1="1859.5" y1="0" x2="1859.5" y2="1080"/>
+    <line x1="0" y1="152.5" x2="1920" y2="152.5"/><line x1="0" y1="880.5" x2="1920" y2="880.5"/>
+    <path d="M50 152.5h21M60.5 142v21M1849 152.5h21M1859.5 142v21M50 880.5h21M60.5 870v21M1849 880.5h21M1859.5 870v21"/>
+  </svg>
+  <div class="cover-top reveal">
+    <span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span>
+    <span class="label">Summit 2027 · Opening keynote</span>
+  </div>
+  <div class="cover-main">
+    <p class="eyebrow reveal"><span>v3.0</span> — Generally available today</p>
+    <h1 class="reveal reveal-delay-1">Quillon Engine&nbsp;3<br><span class="soft">Every read is local.</span></h1>
+    <p class="lede reveal reveal-delay-2">A distributed SQL engine that answers reads in 9&nbsp;ms at p99, from any of 41&nbsp;regions.</p>
+  </div>
+  <div class="cover-strip reveal reveal-delay-3">
+    <div><span class="label">Presenter</span>Mara Lindqvist, CTO</div>
+    <div><span class="label">Date</span>14 January 2027</div>
+    <div><span class="label">Venue</span>Quillon Summit, Lisbon</div>
+  </div>
+</section>
+
+<section class="slide layout-section" id="section">
+  <svg class="gridlines" aria-hidden="true" viewBox="0 0 1920 1080" width="1920" height="1080">
+    <line x1="60.5" y1="0" x2="60.5" y2="1080"/><line x1="1859.5" y1="0" x2="1859.5" y2="1080"/>
+    <line x1="0" y1="152.5" x2="1920" y2="152.5"/><line x1="0" y1="880.5" x2="1920" y2="880.5"/>
+    <path d="M50 152.5h21M60.5 142v21M1849 152.5h21M1859.5 142v21M50 880.5h21M60.5 870v21M1849 880.5h21M1859.5 870v21"/>
+  </svg>
+  <div class="cover-top reveal">
+    <span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span>
+    <span class="label">Section 02 of 05</span>
+  </div>
+  <div class="cover-main">
+    <h1 class="reveal"><span class="soft">02</span><br>Architecture</h1>
+    <p class="lede reveal reveal-delay-1">How Engine 3 keeps writes consistent and reads close to the user.</p>
+  </div>
+  <div class="cover-strip tracker reveal reveal-delay-2">
+    <div><p><span>01</span> Why now</p></div>
+    <div class="is-current"><p><span>02</span> Architecture</p></div>
+    <div><p><span>03</span> Performance</p></div>
+    <div><p><span>04</span> Roadmap</p></div>
+    <div><p><span>05</span> Live demo</p></div>
+  </div>
+</section>
+
+<section class="slide layout-agenda" id="agenda">
+  <header class="head reveal">
+    <p class="eyebrow"><span>00</span> / Agenda</p>
+    <h2 class="title">Fifty minutes, five parts, one new engine</h2>
+  </header>
+  <div class="body">
+    <ol class="rows reveal reveal-delay-1">
+      <li class="is-done"><span class="meta">01</span><h3>Why now</h3><p>Users moved; databases did not</p><span class="meta">10:00</span></li>
+      <li class="is-current"><span class="meta">02</span><h3>Architecture</h3><p>Quorum writes, local reads</p><span class="meta">10:08</span></li>
+      <li><span class="meta">03</span><h3>Performance</h3><p>Benchmarks and fleet data</p><span class="meta">10:20</span></li>
+      <li><span class="meta">04</span><h3>Migration and roadmap</h3><p>Four steps, no downtime</p><span class="meta">10:30</span></li>
+      <li><span class="meta">05</span><h3>Live demo and questions</h3><p>One schema in 41 regions</p><span class="meta">10:38</span></li>
+    </ol>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Overview</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-summary" id="summary">
+  <header class="head reveal">
+    <p class="eyebrow"><span>00</span> / Executive summary</p>
+    <h2 class="title">Engine&nbsp;3 makes every read local without giving up consistency</h2>
+  </header>
+  <div class="body">
+    <div class="cells reveal reveal-delay-1">
+      <div class="cell"><span class="label is-key">01</span><div><h3>Reads are four times faster</h3><p>p99 point reads fall from 38&nbsp;ms to 9&nbsp;ms, measured at the client.</p></div></div>
+      <div class="cell"><span class="label is-key">02</span><div><h3>Consistency is not traded away</h3><p>Writes commit by quorum and every read names its snapshot.</p></div></div>
+      <div class="cell"><span class="label is-key">03</span><div><h3>The fleet is already there</h3><p>71% of 2.4&nbsp;billion daily reads are served from the edge.</p></div></div>
+      <div class="cell"><span class="label is-key">04</span><div><h3>Migration is safe and online</h3><p>Four steps, shadow traffic first, and no downtime at cutover.</p></div></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Overview</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-content" id="content">
+  <header class="head reveal">
+    <p class="eyebrow"><span>01</span> / Why now</p>
+    <h2 class="title">Users spread across the map while databases stayed in one region</h2>
+  </header>
+  <div class="body">
+    <div class="text reveal reveal-delay-1">
+      <p class="lead">Most applications still send every query to a single home region, however far away the user is.</p>
+      <ul class="bullets">
+        <li><strong>Distance is the latency.</strong> São Paulo to Virginia costs 120&nbsp;ms before the query even runs.</li>
+        <li><strong>Caches hide the problem, then leak it.</strong> Stale reads now cost teams more than slow ones.</li>
+        <li><strong>AI agents multiply reads.</strong> One user action can fan out into 40&nbsp;queries, each paying the round trip.</li>
+      </ul>
+    </div>
+    <aside class="callout reveal reveal-delay-2">
+      <span class="label">Key fact</span>
+      <span class="value">68%</span>
+      <p>of end users sit more than 2,000&nbsp;km from their app’s primary database.</p>
+      <span class="meta">Fleet data, Nov 2026</span>
+    </aside>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Why now</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-two-columns" id="two-columns">
+  <header class="head reveal">
+    <p class="eyebrow"><span>02</span> / Architecture</p>
+    <h2 class="title">Engine&nbsp;3 splits the work:<br>writes stay consistent, reads stay close</h2>
+  </header>
+  <div class="body">
+    <div class="cells reveal reveal-delay-1">
+      <div class="cell">
+        <span class="label">Write path</span>
+        <h3>Committed by quorum</h3>
+        <p>Every write is acknowledged by three of five replicas in its home group before it returns to the client.</p>
+        <ul class="specs">
+          <li><span class="label">Commit quorum</span>3 of 5 replicas</li>
+          <li><span class="label">Median commit</span>14 ms</li>
+          <li><span class="label">Isolation</span>Serializable</li>
+        </ul>
+      </div>
+      <div class="cell">
+        <span class="label is-key">Read path</span>
+        <h3>Served from the nearest region</h3>
+        <p>Each region holds a full, verified copy and answers reads locally at a consistent snapshot.</p>
+        <ul class="specs">
+          <li><span class="label">Regions</span>41 full copies</li>
+          <li><span class="label">p99 read</span>9 ms</li>
+          <li><span class="label">Guarantee</span>Read-your-writes</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Architecture</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-three-columns" id="three-columns">
+  <header class="head reveal">
+    <p class="eyebrow"><span>02</span> / Design rules</p>
+    <h2 class="title">Three rules shaped every decision in Engine&nbsp;3</h2>
+  </header>
+  <div class="body">
+    <div class="cells reveal reveal-delay-1">
+      <div class="cell">
+        <span class="label is-key">01</span>
+        <h3>Local by default</h3>
+        <p>A query is answered in the region where it arrives. Routing elsewhere is the exception, and it shows in the plan.</p>
+        <span class="meta">41 regions</span>
+      </div>
+      <div class="cell">
+        <span class="label is-key">02</span>
+        <h3>Consistent by contract</h3>
+        <p>Every read states the snapshot it used. No silent staleness, and no cache to invalidate under load.</p>
+        <span class="meta">Serializable writes</span>
+      </div>
+      <div class="cell">
+        <span class="label is-key">03</span>
+        <h3>Boring to operate</h3>
+        <p>Schema changes, failover and region moves all run online. There is no maintenance window to schedule.</p>
+        <span class="meta">0 planned downtime</span>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Architecture</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-split" id="image-split">
+  <header class="head reveal">
+    <p class="eyebrow"><span>02</span> / Query Map</p>
+    <h2 class="title">The new console shows where every query ran, and why</h2>
+  </header>
+  <div class="body">
+    <div class="text reveal reveal-delay-1">
+      <p class="lead">Query Map traces each statement from the user’s city to the replica that answered&nbsp;it.</p>
+      <p>A slow statement shows the hop that cost the time: network, queue, plan or&nbsp;disk.</p>
+      <ul class="specs">
+        <li><span class="label">Trace depth</span>Per statement</li>
+        <li><span class="label">Retention</span>30 days</li>
+        <li><span class="label">Export</span>OpenTelemetry</li>
+      </ul>
+    </div>
+    <figure class="visual reveal reveal-delay-2">
+      <div class="placeholder">
+        <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><path d="M8 9h32a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z"/><circle cx="16" cy="19" r="3.5"/><path d="M6 35l12-10 8 6 6-5 10 8"/></svg>
+        <span>Image</span>
+      </div>
+      <figcaption class="meta">Fig. 1 — Query Map, live view of a production workload</figcaption>
+    </figure>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Architecture</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-full" id="image-full">
+  <figure class="visual">
+    <div class="placeholder">
+      <svg viewBox="0 0 48 48" width="72" height="72" aria-hidden="true"><path d="M8 9h32a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z"/><circle cx="16" cy="19" r="3.5"/><path d="M6 35l12-10 8 6 6-5 10 8"/></svg>
+      <span>Full-bleed image</span>
+    </div>
+  </figure>
+  <div class="band">
+    <div class="reveal">
+      <p class="eyebrow"><span>05</span> / Live demo</p>
+      <h2>One schema, 41 regions, a&nbsp;single connection string</h2>
+    </div>
+    <p class="caption reveal reveal-delay-1">Demo environment: a 1.2&nbsp;TB dataset replicated across six continents.</p>
+  </div>
+</section>
+
+<section class="slide layout-statement" id="statement">
+  <div class="body">
+    <p class="eyebrow reveal"><span>02</span> / The idea</p>
+    <h2 class="reveal reveal-delay-1">The fastest query is the one that <span class="soft">never leaves the&nbsp;city.</span></h2>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Architecture</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-big-stats" id="big-stats">
+  <header class="head reveal">
+    <p class="eyebrow"><span>03</span> / Performance</p>
+    <h2 class="title">After twelve weeks in beta, Engine&nbsp;3 already runs at production scale</h2>
+  </header>
+  <div class="body">
+    <div class="cells reveal reveal-delay-1">
+      <div class="cell"><span class="label">p99 read latency</span><span class="value">9<small>ms</small></span><p>Global, measured at the client</p><span class="meta is-key">−76% vs Engine 2.4</span></div>
+      <div class="cell"><span class="label">Regions</span><span class="value">41</span><p>Full copies on six continents</p><span class="meta is-key">+17 since Jan 2026</span></div>
+      <div class="cell"><span class="label">Reads per day</span><span class="value">2.4<small>B</small></span><p>Fleet average, Q4 2026</p><span class="meta is-key">71% served at the edge</span></div>
+      <div class="cell"><span class="label">Active databases</span><span class="value">412<small>k</small></span><p>Across free and paid plans</p><span class="meta is-key">+38% year on year</span></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Performance</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-bar-chart" id="bar-chart">
+  <header class="head reveal">
+    <p class="eyebrow"><span>03</span> / Latency by release</p>
+    <h2 class="title">Engine&nbsp;3 answers a point read in 9&nbsp;ms at&nbsp;p99, four times faster than Engine&nbsp;2.4</h2>
+  </header>
+  <div class="body">
+    <div class="exhibit reveal reveal-delay-1">
+      <p class="sub">p99 point-read latency by release, milliseconds, measured at the client</p>
+      <div class="bars">
+        <div class="bar"><span class="val">112</span><div class="fill" style="height: 70.37%"></div><div class="cat">v1.0<span>2022</span></div></div>
+        <div class="bar"><span class="val">86</span><div class="fill" style="height: 54.04%"></div><div class="cat">v1.4<span>2023</span></div></div>
+        <div class="bar"><span class="val">61</span><div class="fill" style="height: 38.33%"></div><div class="cat">v2.0<span>2024</span></div></div>
+        <div class="bar"><span class="val">47</span><div class="fill" style="height: 29.53%"></div><div class="cat">v2.2<span>2025</span></div></div>
+        <div class="bar"><span class="val">38</span><div class="fill" style="height: 23.88%"></div><div class="cat">v2.4<span>2026</span></div></div>
+        <div class="bar is-key"><span class="val">9</span><div class="fill" style="height: 5.65%"></div><div class="cat">v3.0<span>2027</span></div></div>
+      </div>
+      <p class="source">Source: Quillon benchmark suite QB-7, 1&nbsp;KB rows, all regions, December 2026</p>
+    </div>
+    <aside class="rail reveal reveal-delay-2">
+      <span class="label">Takeaway</span>
+      <span class="value">4.2×</span>
+      <p><strong>lower p99 than Engine&nbsp;2.4.</strong> Earlier releases shaved the query itself; Engine&nbsp;3 removes the round trip.</p>
+    </aside>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Performance</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-line-chart" id="line-chart">
+  <header class="head reveal">
+    <p class="eyebrow"><span>03</span> / Where reads are served</p>
+    <h2 class="title">Edge reads overtook origin reads in Q2&nbsp;2026 and now carry 71% of traffic</h2>
+  </header>
+  <div class="body exhibit reveal reveal-delay-1">
+    <p class="sub">Reads per day by serving location, billions, quarterly average, Q1 2025 – Q4 2026</p>
+    <div class="plot">
+      <svg viewBox="0 0 1320 440" width="1320" height="440" aria-hidden="true">
+        <line class="grid" x1="0" y1="20" x2="1320" y2="20"/><line class="grid" x1="0" y1="120" x2="1320" y2="120"/>
+        <line class="grid" x1="0" y1="220" x2="1320" y2="220"/><line class="grid" x1="0" y1="320" x2="1320" y2="320"/>
+        <line class="base" x1="0" y1="420" x2="1320" y2="420"/>
+        <line class="leader" x1="812" y1="146" x2="812" y2="250"/>
+        <polyline class="s-context" points="20,320 202.9,300 385.7,280 568.6,280 751.4,260 934.3,260 1117.1,280 1300,280"/>
+        <polyline class="s-key" points="20,400 202.9,380 385.7,360 568.6,320 751.4,280 934.3,220 1117.1,140 1300,80"/>
+        <circle class="cross" cx="812" cy="260" r="7"/>
+        <circle class="dot-context" cx="1300" cy="280" r="7"/><circle class="dot-key" cx="1300" cy="80" r="9"/>
+      </svg>
+      <span class="tick" style="top: 6px">2.0</span><span class="tick" style="top: 106px">1.5</span><span class="tick" style="top: 206px">1.0</span><span class="tick" style="top: 306px">0.5</span><span class="tick" style="top: 406px">0</span>
+      <p class="note"><span class="label">Q2 2026</span><br>Edge overtakes origin</p>
+      <p class="end is-key" style="top: 44px"><strong>1.7 B</strong>Edge reads</p>
+      <p class="end" style="top: 244px"><strong>0.7 B</strong>Origin reads</p>
+    </div>
+    <div class="xaxis"><span>Q1 25</span><span>Q2 25</span><span>Q3 25</span><span>Q4 25</span><span>Q1 26</span><span>Q2 26</span><span>Q3 26</span><span>Q4 26</span></div>
+    <p class="source">Source: Quillon fleet telemetry; Engine 3 beta regions included from Q3 2026</p>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Performance</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-donut-chart" id="donut-chart">
+  <header class="head reveal">
+    <p class="eyebrow"><span>03</span> / Workload mix</p>
+    <h2 class="title">AI and agent workloads already make up more than a quarter of the fleet</h2>
+  </header>
+  <div class="body">
+    <div class="donut reveal reveal-delay-1">
+      <svg viewBox="3 3 36 36" width="480" height="480" aria-hidden="true">
+        <g transform="rotate(-90 21 21)">
+          <circle class="n1" cx="21" cy="21" r="15.9155" stroke-dasharray="37.5 62.5" stroke-dashoffset="0"/>
+          <circle class="k1" cx="21" cy="21" r="15.9155" stroke-dasharray="26.5 73.5" stroke-dashoffset="-38"/>
+          <circle class="n2" cx="21" cy="21" r="15.9155" stroke-dasharray="16.5 83.5" stroke-dashoffset="-65"/>
+          <circle class="n3" cx="21" cy="21" r="15.9155" stroke-dasharray="10.5 89.5" stroke-dashoffset="-82"/>
+          <circle class="n4" cx="21" cy="21" r="15.9155" stroke-dasharray="6.5 93.5" stroke-dashoffset="-93"/>
+        </g>
+      </svg>
+      <div class="total"><strong>412k</strong><span class="label">Active databases</span></div>
+    </div>
+    <ul class="legend reveal reveal-delay-2">
+      <li><span class="swatch n1" aria-hidden="true"></span><span>Web applications</span><span class="meta">157k</span><span class="pct">38%</span></li>
+      <li class="is-key"><span class="swatch k1" aria-hidden="true"></span><span>AI and agents</span><span class="meta">111k</span><span class="pct">27%</span></li>
+      <li><span class="swatch n2" aria-hidden="true"></span><span>Mobile backends</span><span class="meta">70k</span><span class="pct">17%</span></li>
+      <li><span class="swatch n3" aria-hidden="true"></span><span>Analytics</span><span class="meta">45k</span><span class="pct">11%</span></li>
+      <li><span class="swatch n4" aria-hidden="true"></span><span>Other</span><span class="meta">29k</span><span class="pct">7%</span></li>
+    </ul>
+    <aside class="rail reveal reveal-delay-3">
+      <span class="label">Takeaway</span>
+      <span class="value">3×</span>
+      <p><strong>AI share in twelve months,</strong> up from 9% in December 2025. No other workload has moved this fast.</p>
+    </aside>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Performance</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-table" id="table">
+  <header class="head reveal">
+    <p class="eyebrow"><span>03</span> / Benchmarks</p>
+    <h2 class="title">Engine&nbsp;3 is faster on every workload we benchmark, most of all on point reads</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <table>
+      <thead>
+        <tr><th>Workload</th><th class="num">Engine 2.4 p99, ms</th><th class="num is-key">Engine 3 p99, ms</th><th class="num">Change</th><th class="num">Throughput, k ops/s</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Point read</td><td class="num">38</td><td class="num is-key">9</td><td class="num">−76%</td><td class="num">182</td></tr>
+        <tr><td>Vector search, top 10</td><td class="num">210</td><td class="num is-key">64</td><td class="num">−70%</td><td class="num">19</td></tr>
+        <tr><td>Range scan, 1,000 rows</td><td class="num">120</td><td class="num is-key">41</td><td class="num">−66%</td><td class="num">46</td></tr>
+        <tr><td>Full-text search</td><td class="num">95</td><td class="num is-key">37</td><td class="num">−61%</td><td class="num">33</td></tr>
+        <tr><td>Single-row write</td><td class="num">54</td><td class="num is-key">22</td><td class="num">−59%</td><td class="num">71</td></tr>
+        <tr><td>Transaction, 5 statements</td><td class="num">140</td><td class="num is-key">58</td><td class="num">−59%</td><td class="num">28</td></tr>
+      </tbody>
+    </table>
+    <p class="source">Source: Quillon benchmark suite QB-7, clients in 12 cities, December 2026. Sorted by change.</p>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Performance</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-comparison" id="comparison">
+  <header class="head reveal">
+    <p class="eyebrow"><span>04</span> / Before and after</p>
+    <h2 class="title">Engine&nbsp;3 removes the trade-offs teams accepted with Engine&nbsp;2.4</h2>
+  </header>
+  <div class="body">
+    <div class="compare reveal reveal-delay-1">
+      <div class="col keys">
+        <div class="col-head"></div>
+        <div class="label">Read path</div><div class="label">Replication</div><div class="label">Schema changes</div><div class="label">Branching</div><div class="label">Failover</div>
+      </div>
+      <div class="col">
+        <div class="col-head"><span class="label">Today</span><h3>Engine 2.4</h3></div>
+        <div>Routed to the home region</div><div>Asynchronous, seconds of lag</div><div>Table locks in a maintenance window</div><div>Full copy, takes minutes</div><div>Manual, about 4 minutes</div>
+      </div>
+      <div class="col is-best">
+        <div class="col-head"><span class="label is-key">Recommended</span><h3>Engine 3</h3></div>
+        <div>Served from the nearest of 41 regions</div><div>Quorum commit, lag under 50 ms</div><div>Online, with zero downtime</div><div>Copy-on-write, under a second</div><div>Automatic, under 10 seconds</div>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Roadmap</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-timeline" id="timeline">
+  <header class="head reveal">
+    <p class="eyebrow"><span>04</span> / Roadmap 2027</p>
+    <h2 class="title">Engine&nbsp;3 is generally available&nbsp;today; Engine&nbsp;2 retires in December</h2>
+  </header>
+  <div class="body">
+    <div class="track reveal reveal-delay-1">
+      <div class="stop is-done"><span class="node" aria-hidden="true"></span><span class="date label">Jan 2027</span><h3>General availability</h3><p>All plans, all 41&nbsp;regions.</p><p class="state label">Shipped today</p></div>
+      <div class="stop"><span class="node" aria-hidden="true"></span><span class="date label">Mar 2027</span><h3>Branching on every plan</h3><p>Copy-on-write branches for Free and Pro.</p><p class="state label">In beta</p></div>
+      <div class="stop"><span class="node" aria-hidden="true"></span><span class="date label">Jun 2027</span><h3>Vector indexes</h3><p>Generally available and replicated everywhere.</p><p class="state label">In development</p></div>
+      <div class="stop"><span class="node" aria-hidden="true"></span><span class="date label">Sep 2027</span><h3>60 regions</h3><p>19 new locations, Africa and South Asia first.</p><p class="state label">Planned</p></div>
+      <div class="stop"><span class="node" aria-hidden="true"></span><span class="date label">Dec 2027</span><h3>Engine 2 end&nbsp;of&nbsp;life</h3><p>Remaining databases migrate automatically.</p><p class="state label">Planned</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Roadmap</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-process" id="process">
+  <header class="head reveal">
+    <p class="eyebrow"><span>04</span> / Migration</p>
+    <h2 class="title">Moving a production database to Engine&nbsp;3 takes four steps and no downtime</h2>
+  </header>
+  <div class="body">
+    <div class="steps reveal reveal-delay-1">
+      <div class="step"><span class="label is-key">01</span><h3>Snapshot</h3><p>Engine 3 copies a consistent snapshot while Engine 2 keeps serving.</p><span class="meta">5 min per 100 GB</span></div>
+      <svg class="arrow" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 4l8 8-8 8"/></svg>
+      <div class="step"><span class="label is-key">02</span><h3>Shadow</h3><p>Live traffic is mirrored to the new engine and results are compared.</p><span class="meta">24 h recommended</span></div>
+      <svg class="arrow" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 4l8 8-8 8"/></svg>
+      <div class="step"><span class="label is-key">03</span><h3>Verify</h3><p>A report lists every mismatch and slow plan before you commit.</p><span class="meta">0 mismatches to pass</span></div>
+      <svg class="arrow" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M8 4l8 8-8 8"/></svg>
+      <div class="step is-key"><span class="label is-key">04</span><h3>Cut over</h3><p>Connections switch atomically. The old copy stays read-only for seven days.</p><span class="meta is-key">Under 1 second</span></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Roadmap</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-matrix" id="matrix">
+  <header class="head reveal">
+    <p class="eyebrow"><span>04</span> / Positioning</p>
+    <h2 class="title">Engine&nbsp;3 is the first option that is both strongly consistent and fast everywhere</h2>
+  </header>
+  <div class="body">
+    <div class="matrix reveal reveal-delay-1">
+      <div class="axis-y"><span class="label">Strong<br>consistency</span><span class="label">Eventual<br>consistency</span></div>
+      <div class="cells">
+        <div class="cell"><span class="label">Correct, far away</span><h3>Single-region SQL</h3><p>Right answers, 120&nbsp;ms from distant users.</p></div>
+        <div class="cell is-best"><span class="label is-key">Correct and close</span><h3>Quillon Engine 3</h3><p>Quorum writes, local reads at 9&nbsp;ms p99.</p></div>
+        <div class="cell"><span class="label">Neither</span><h3>Legacy NoSQL stores</h3><p>Weak guarantees, still one home region.</p></div>
+        <div class="cell"><span class="label">Close, sometimes wrong</span><h3>Replicas and caches</h3><p>Fast everywhere, stale by seconds.</p></div>
+      </div>
+      <div class="axis-x"><span class="label">Slow far from home</span><span class="label">Fast everywhere</span></div>
+    </div>
+    <aside class="rail reveal reveal-delay-2">
+      <span class="label">Reading the map</span>
+      <p>Teams used to pick a row or a column. Engine&nbsp;3 removes the choice.</p>
+      <p>Most customers arrive from the bottom-right cell, after a cache has leaked stale data into production.</p>
+    </aside>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Roadmap</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-quote" id="quote">
+  <div class="body">
+    <div class="reveal">
+      <p class="eyebrow"><span>Customer</span> / Pallet Logistics</p>
+      <blockquote>“We deleted our caching layer the week we moved to Engine&nbsp;3. <span class="soft">The database is now closer to our users than the cache ever was.”</span></blockquote>
+    </div>
+    <div class="cite reveal reveal-delay-1">
+      <span class="portrait" aria-hidden="true">DR</span>
+      <div><p class="name">Dalia Reyes</p><p class="label">CTO, Pallet Logistics · 14 M deliveries a month</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Customers</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-team" id="team">
+  <header class="head reveal">
+    <p class="eyebrow"><span>05</span> / The engine team</p>
+    <h2 class="title">The people who built Engine&nbsp;3 are at the booth all week</h2>
+  </header>
+  <div class="body">
+    <div class="cells reveal reveal-delay-1">
+      <div class="cell"><figure class="portrait" aria-hidden="true">ML</figure><div class="who"><h3>Mara Lindqvist</h3><span class="label is-key">CTO, co-founder</span><p>Leads engine architecture.</p></div></div>
+      <div class="cell"><figure class="portrait" aria-hidden="true">TO</figure><div class="who"><h3>Tomasz Okafor</h3><span class="label is-key">Head of Storage</span><p>Built the replicated log.</p></div></div>
+      <div class="cell"><figure class="portrait" aria-hidden="true">PV</figure><div class="who"><h3>Priya Venkat</h3><span class="label is-key">Head of Query</span><p>Owns the planner and Query Map.</p></div></div>
+      <div class="cell"><figure class="portrait" aria-hidden="true">JA</figure><div class="who"><h3>Jonas Albrecht</h3><span class="label is-key">Developer Experience</span><p>Runs migration tooling and docs.</p></div></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span><span>Engine 3 keynote · Team</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-closing" id="closing">
+  <svg class="gridlines" aria-hidden="true" viewBox="0 0 1920 1080" width="1920" height="1080">
+    <line x1="60.5" y1="0" x2="60.5" y2="1080"/><line x1="1859.5" y1="0" x2="1859.5" y2="1080"/>
+    <line x1="0" y1="152.5" x2="1920" y2="152.5"/><line x1="0" y1="880.5" x2="1920" y2="880.5"/>
+    <path d="M50 152.5h21M60.5 142v21M1849 152.5h21M1859.5 142v21M50 880.5h21M60.5 870v21M1849 880.5h21M1859.5 870v21"/>
+  </svg>
+  <div class="cover-top reveal">
+    <span class="brand"><span class="mark" aria-hidden="true"></span>Quillon</span>
+    <span class="label">Summit 2027 · Opening keynote</span>
+  </div>
+  <div class="cover-main">
+    <p class="eyebrow reveal"><span>Thank you</span> — Questions welcome</p>
+    <h1 class="reveal reveal-delay-1">Start building.<br><span class="soft">Engine 3 is live today.</span></h1>
+    <p class="lede reveal reveal-delay-2">New databases run on Engine 3 from this morning. Existing ones migrate in four steps.</p>
+  </div>
+  <div class="cover-strip reveal reveal-delay-3">
+    <div><span class="label">Read the docs</span>quillon.dev/engine-3</div>
+    <div><span class="label">Migrate</span><span class="code">quillon migrate --engine 3</span></div>
+    <div><span class="label">Talk to the team</span>engine@quillon.dev</div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

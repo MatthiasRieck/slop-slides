@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Graphite</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Manrope:wght@200;400;500;700;800&display=swap");
+
+    /* Graphite: minimal monochrome. No colour; hierarchy comes from weight and scale only.
+       Grid: 120px margins, a 320px rail (slide number, section, notes, sources) and a 1360px
+       main column. Ordinals are set light (200), data and headings bold (700), 1px rules only. */
+    :root {
+      --bg: #ffffff;
+      --ink: #111111;
+      --muted: #6b6b6b;
+      --accent: #111111;
+      --accent-2: #767676;
+      --panel: #f4f4f4;
+      --rule: #dadada;
+      --c1: #111111;
+      --c2: #4d4d4d;
+      --c3: #767676;
+      --c4: #8f8f8f;
+      --c5: #b8b8b8;
+      --font-display: "Manrope", "Helvetica Neue", Arial, sans-serif;
+      --font-body: "Manrope", "Helvetica Neue", Arial, sans-serif;
+    }
+    .deck { counter-reset: page; }
+    .slide { counter-increment: page; }
+
+    /* Base */
+    .slide { display: flex; flex-direction: column; padding: 64px 120px 32px; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 28px; font-weight: 400; line-height: 1.4; }
+    .slide * { box-sizing: border-box; }
+    .slide h1, .slide h2, .slide h3, .slide p, .slide ul, .slide ol, .slide figure, .slide blockquote { margin: 0; padding: 0; }
+    .slide ul, .slide ol { list-style: none; }
+    .slide h1, .slide h2, .slide h3 { font-family: var(--font-display); font-weight: 700; }
+    .slide h3 { font-size: 36px; line-height: 1.15; letter-spacing: -0.02em; }
+    .slide strong { font-weight: 700; color: var(--ink); }
+
+    /* Frame: slide number top-left, title on the main column, rail + main body, footer */
+    .slide .page { display: block; font-size: 28px; font-weight: 700; line-height: 1; }
+    .slide .page::after { content: counter(page, decimal-leading-zero); }
+    .slide .eyebrow { font-size: 20px; font-weight: 500; line-height: 1.3; color: var(--muted); }
+    .slide .head { flex: none; display: grid; grid-template-columns: 320px 1fr; height: 184px; }
+    .slide .head .mark { padding-top: 12px; }
+    .slide .head .eyebrow { margin-top: 14px; }
+    .slide .title { max-width: 1360px; font-size: 60px; line-height: 1.1; letter-spacing: -0.03em; }
+    .slide .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 320px 1fr; padding: 40px 0; border-top: 1px solid var(--ink); }
+    .slide .rail { display: flex; flex-direction: column; justify-content: space-between; padding-right: 56px; color: var(--muted); }
+    .slide .note { font-size: 24px; line-height: 1.4; }
+    .slide .note strong { display: block; margin-bottom: 8px; }
+    .slide .source { font-size: 20px; line-height: 1.4; }
+    .slide .main { min-width: 0; }
+    .slide .foot { flex: none; display: grid; grid-template-columns: 320px 1fr auto; align-items: center; height: 56px; border-top: 1px solid var(--rule); font-size: 20px; color: var(--muted); }
+    .slide .foot .brand { font-weight: 700; color: var(--ink); }
+    .slide .top { flex: none; display: grid; grid-template-columns: 320px 1fr auto; align-items: start; padding-top: 12px; }
+    .slide .top .eyebrow { margin-top: 3px; }
+    .slide .top .logo { margin-top: 2px; }
+    .slide .logo { display: flex; align-items: center; gap: 14px; font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: -0.01em; }
+    .slide .logo .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); }
+    .slide .placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; width: 100%; height: 100%; background: var(--panel); color: var(--muted); font-size: 20px; font-weight: 500; letter-spacing: 0.04em; }
+    .slide .placeholder svg { fill: none; stroke: var(--c4); stroke-width: 1.5; }
+
+    /* 1 Title and 22 Closing share one geometry */
+    .layout-title, .layout-closing { padding-bottom: 64px; }
+    .layout-title h1, .layout-closing h1 { margin-top: auto; font-size: 208px; font-weight: 800; line-height: 0.95; letter-spacing: -0.055em; word-spacing: 0.08em; }
+    .layout-title h1 span, .layout-closing h1 span { display: block; font-weight: 200; letter-spacing: -0.05em; }
+    .layout-title .base, .layout-closing .base { display: grid; grid-template-columns: 320px 1fr 360px; min-height: 156px; margin-top: 72px; padding-top: 32px; border-top: 1px solid var(--ink); }
+    .layout-title .base p, .layout-closing .base p { font-size: 24px; line-height: 1.4; color: var(--muted); }
+    .layout-title .base .lede { max-width: 820px; font-size: 34px; font-weight: 500; line-height: 1.3; letter-spacing: -0.01em; color: var(--ink); }
+    .layout-closing .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; padding-right: 80px; }
+    .layout-closing .steps p { font-size: 26px; line-height: 1.35; color: var(--ink); }
+    .layout-closing .steps .n { margin-bottom: 6px; font-size: 22px; line-height: 34px; font-weight: 700; color: var(--muted); }
+
+    /* 2 Section (inverted) */
+    .layout-section { --bg: #111111; --ink: #ffffff; --muted: #a6a6a6; --rule: #3d3d3d; padding-bottom: 96px; }
+    .layout-section .block { display: grid; grid-template-columns: 320px 1fr; align-items: start; margin-top: auto; }
+    .layout-section .num { font-size: 144px; font-weight: 200; line-height: 1; letter-spacing: -0.05em; }
+    .layout-section h2 { max-width: 1300px; font-size: 144px; line-height: 1; letter-spacing: -0.045em; }
+    .layout-section .lede { max-width: 900px; margin-top: 40px; font-size: 34px; line-height: 1.35; color: var(--muted); }
+
+    /* 3 Agenda */
+    .layout-agenda .list { display: flex; flex-direction: column; height: 100%; margin-top: -40px; }
+    .layout-agenda .list li { flex: 1; display: grid; grid-template-columns: 112px 520px 1fr auto; align-items: center; border-bottom: 1px solid var(--rule); color: var(--muted); font-size: 26px; }
+    .layout-agenda .list li:last-child { border-bottom: 0; }
+    .layout-agenda .n { font-weight: 200; font-size: 44px; line-height: 1; color: var(--ink); }
+    .layout-agenda .list h3 { font-weight: 500; color: var(--ink); }
+    .layout-agenda .is-current h3 { font-weight: 800; }
+    .layout-agenda .is-current .n { font-weight: 700; }
+    .layout-agenda .is-current .time { font-weight: 700; color: var(--ink); }
+
+    /* 4 Summary */
+    .layout-summary .points { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; column-gap: 80px; height: 100%; }
+    .layout-summary .points li { display: grid; grid-template-columns: 120px 1fr; align-content: start; }
+    .layout-summary .points li:nth-child(n+3) { padding-top: 40px; border-top: 1px solid var(--rule); }
+    .layout-summary .n { margin-top: -10px; font-size: 88px; font-weight: 200; line-height: 1; letter-spacing: -0.04em; }
+    .layout-summary .points h3 { font-size: 38px; }
+    .layout-summary .points p { margin-top: 16px; font-size: 26px; color: var(--muted); }
+
+    /* 5 Content */
+    .layout-content .main { display: grid; grid-template-columns: 900px 1fr; column-gap: 120px; }
+    .layout-content .lead { font-size: 34px; font-weight: 500; line-height: 1.35; letter-spacing: -0.01em; }
+    .layout-content .bullets { margin-top: 44px; }
+    .layout-content .bullets li { padding: 20px 0; border-top: 1px solid var(--rule); color: var(--muted); }
+    .layout-content .fact { align-self: end; padding-top: 28px; border-top: 1px solid var(--ink); }
+    .layout-content .fact .value { font-size: 152px; font-weight: 700; line-height: 1; letter-spacing: -0.05em; }
+    .layout-content .fact .value span { margin-left: 10px; font-size: 56px; font-weight: 500; letter-spacing: 0; }
+    .layout-content .fact p + p { margin-top: 20px; font-size: 24px; color: var(--muted); }
+
+    /* 6 Two columns, 7 Three columns */
+    .layout-two-columns .main { display: grid; grid-template-columns: 1fr 1fr; column-gap: 80px; }
+    .layout-three-columns .main { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 56px; }
+    .slide .col { display: flex; flex-direction: column; }
+    .slide .col .label { margin-top: 0; font-size: 22px; line-height: 34px; font-weight: 700; color: var(--muted); }
+    .slide .col h3 { margin-top: 20px; font-size: 40px; }
+    .slide .col > p { margin-top: 20px; color: var(--muted); }
+    .slide .col > .n { margin-top: -10px; color: var(--ink); }
+    .slide .col ul { margin-top: auto; }
+    .slide .col li { padding: 20px 0; border-top: 1px solid var(--rule); font-size: 26px; }
+    .layout-three-columns .col .n { font-size: 88px; font-weight: 200; line-height: 1; letter-spacing: -0.04em; }
+    .layout-three-columns .col h3 { margin-top: 56px; font-size: 38px; }
+    .layout-three-columns .col .proof { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 22px; font-weight: 700; color: var(--ink); }
+
+    /* 8 Image split, 9 Image full */
+    .layout-image-split .main { display: grid; grid-template-columns: 480px 1fr; column-gap: 80px; }
+    .layout-image-split .text { display: flex; flex-direction: column; }
+    .layout-image-split .lead { font-size: 32px; font-weight: 500; line-height: 1.35; letter-spacing: -0.01em; }
+    .layout-image-split .text > p + p { margin-top: 28px; font-size: 26px; color: var(--muted); }
+    .layout-image-split .text .spec { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 22px; color: var(--muted); }
+    .layout-image-split .visual, .layout-image-full .visual { display: flex; flex-direction: column; min-height: 0; }
+    .layout-image-split .placeholder { flex: 1; height: auto; }
+    .layout-image-split figcaption { margin-top: 16px; font-size: 20px; color: var(--muted); }
+    .layout-image-full { padding: 0; }
+    .layout-image-full .visual { flex: 1; position: relative; }
+    .layout-image-full .placeholder { background: #ebebeb; color: #595959; }
+    .layout-image-full .mark { position: absolute; left: 120px; top: 76px; }
+    .layout-image-full .band { flex: none; display: grid; grid-template-columns: 320px 1fr; align-items: start; padding: 52px 120px 64px; background: var(--bg); }
+    .layout-image-full .band .caption { padding: 14px 56px 0 0; font-size: 22px; color: var(--muted); }
+    .layout-image-full .band h2 { max-width: 1280px; font-size: 76px; line-height: 1.05; letter-spacing: -0.035em; }
+
+    /* 10 Statement, 20 Quote */
+    .layout-statement, .layout-quote { padding-bottom: 64px; }
+    .layout-statement .block, .layout-quote .block { flex: 1; display: grid; grid-template-columns: 320px 1fr; align-content: center; }
+    .layout-statement .kicker { grid-column: 2; margin-bottom: 40px; font-size: 26px; font-weight: 700; }
+    .layout-statement h2 { grid-column: 2; max-width: 1340px; font-size: 112px; line-height: 1.04; letter-spacing: -0.045em; }
+    .layout-statement h2 span { color: var(--c4); }
+    .layout-quote .portrait { display: flex; align-items: center; justify-content: center; width: 176px; height: 176px; border-radius: 50%; background: var(--panel); font-size: 52px; font-weight: 200; color: var(--muted); }
+    .layout-quote blockquote { max-width: 1320px; font-size: 72px; font-weight: 500; line-height: 1.16; letter-spacing: -0.035em; }
+    .layout-quote .cite { margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--ink); max-width: 1320px; font-size: 24px; color: var(--muted); }
+    .layout-quote .cite strong { display: block; font-size: 28px; }
+
+    /* 11 Big stats */
+    .layout-big-stats .main { display: flex; flex-direction: column; }
+    .layout-big-stats .stats { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 40px; }
+    .layout-big-stats .value { font-size: 140px; font-weight: 700; line-height: 1; letter-spacing: -0.05em; white-space: nowrap; }
+    .layout-big-stats .value span { margin-left: 12px; font-size: 48px; font-weight: 500; letter-spacing: -0.01em; }
+    .layout-big-stats .label { margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--ink); font-size: 26px; font-weight: 700; line-height: 1.3; }
+    .layout-big-stats .delta { margin-top: 10px; font-size: 22px; color: var(--muted); }
+    .layout-big-stats .reading { margin-top: auto; padding: 28px 360px 0 0; border-top: 1px solid var(--rule); font-size: 34px; font-weight: 500; line-height: 1.35; letter-spacing: -0.01em; }
+
+    /* 12 Bar chart: each bar is an element with an inline height in % of the 110-second scale */
+    .layout-bar-chart .main { position: relative; display: flex; flex-direction: column; }
+    .layout-bar-chart .plot { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); column-gap: 72px; border-bottom: 1px solid var(--ink); }
+    .layout-bar-chart .plot .series { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+    .layout-bar-chart .val { margin-bottom: 10px; font-size: 30px; font-weight: 700; line-height: 1; }
+    .layout-bar-chart .bar { background: var(--c5); }
+    .layout-bar-chart .is-key .bar { background: var(--c1); }
+    .layout-bar-chart .cats { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); column-gap: 72px; padding-top: 16px; font-size: 24px; color: var(--muted); }
+    .layout-bar-chart .cats .is-key { font-weight: 700; color: var(--ink); }
+    .layout-bar-chart .callout { position: absolute; right: 0; top: 0; width: 520px; padding-top: 24px; border-top: 1px solid var(--ink); }
+    .layout-bar-chart .callout .value { font-size: 104px; font-weight: 700; line-height: 1; letter-spacing: -0.05em; }
+    .layout-bar-chart .callout p + p { margin-top: 14px; font-size: 26px; color: var(--muted); }
+
+    /* 13 Line chart: SVG geometry only, every label is HTML placed over the plot */
+    .layout-line-chart .plot { position: relative; height: 620px; }
+    .layout-line-chart .plot svg { position: absolute; left: 76px; top: 0; }
+    .layout-line-chart .grid { stroke: var(--rule); stroke-width: 1; }
+    .layout-line-chart .line { fill: none; stroke: var(--c4); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+    .layout-line-chart .line.is-key { stroke: var(--c1); stroke-width: 6; }
+    .layout-line-chart .end { fill: var(--c4); }
+    .layout-line-chart .end.is-key { fill: var(--c1); }
+    .layout-line-chart .y, .layout-line-chart .x, .layout-line-chart .tag { position: absolute; font-size: 24px; line-height: 28px; color: var(--muted); white-space: nowrap; }
+    .layout-line-chart .y { left: 0; width: 60px; text-align: right; }
+    .layout-line-chart .x { top: 576px; width: 160px; text-align: center; }
+    .layout-line-chart .tag { left: 1096px; line-height: 36px; }
+    .layout-line-chart .tag strong { display: inline-block; width: 70px; font-size: 28px; color: inherit; }
+    .layout-line-chart .tag.is-key, .layout-line-chart .x.is-key { font-weight: 700; color: var(--ink); }
+
+    /* 14 Donut chart: r = 15.9155 gives a circumference of 100, so a dash is a percentage */
+    .layout-donut-chart .main { display: grid; grid-template-columns: 500px 1fr; column-gap: 120px; align-items: center; }
+    .layout-donut-chart .donut { position: relative; width: 500px; height: 500px; }
+    .layout-donut-chart .donut circle { fill: none; stroke-width: 4.6; }
+    .layout-donut-chart .s1 { stroke: var(--c1); }
+    .layout-donut-chart .s2 { stroke: var(--c2); }
+    .layout-donut-chart .s3 { stroke: var(--c3); }
+    .layout-donut-chart .s4 { stroke: var(--c4); }
+    .layout-donut-chart .s5 { stroke: var(--c5); }
+    .layout-donut-chart .total { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; }
+    .layout-donut-chart .total .value { font-size: 124px; font-weight: 700; line-height: 1; letter-spacing: -0.05em; }
+    .layout-donut-chart .total p + p { margin-top: 10px; font-size: 22px; color: var(--muted); }
+    .layout-donut-chart .legend li { display: grid; grid-template-columns: 44px 1fr 120px 100px; align-items: center; height: 76px; border-bottom: 1px solid var(--rule); font-size: 28px; font-variant-numeric: tabular-nums; }
+    .layout-donut-chart .legend li:first-child { font-weight: 700; }
+    .layout-donut-chart .legend .key { width: 20px; height: 20px; }
+    .layout-donut-chart .k1 { background: var(--c1); }
+    .layout-donut-chart .k2 { background: var(--c2); }
+    .layout-donut-chart .k3 { background: var(--c3); }
+    .layout-donut-chart .k4 { background: var(--c4); }
+    .layout-donut-chart .k5 { background: var(--c5); }
+    .layout-donut-chart .legend .count { text-align: right; font-size: 24px; font-weight: 400; color: var(--muted); }
+    .layout-donut-chart .legend .share { text-align: right; font-weight: 700; }
+    .layout-donut-chart .takeaway { margin-top: 36px; font-size: 26px; color: var(--muted); }
+
+    /* 15 Table */
+    .layout-table table { width: 100%; margin-top: -16px; border-collapse: collapse; font-variant-numeric: tabular-nums lining-nums; }
+    .layout-table th { height: 56px; padding: 0 28px; border-bottom: 1px solid var(--ink); font-size: 20px; font-weight: 700; text-align: left; color: var(--muted); }
+    .layout-table td { height: 88px; padding: 0 28px; border-bottom: 1px solid var(--rule); font-size: 28px; }
+    .layout-table th:first-child, .layout-table td:first-child { padding-left: 0; }
+    .layout-table th:last-child, .layout-table td:last-child { padding-right: 0; }
+    .layout-table .num { text-align: right; }
+    .layout-table .is-key td { font-weight: 800; }
+    .layout-table tbody tr:last-child td { border-bottom-color: var(--ink); }
+
+    /* 16 Comparison: the recommended side is the inked header over a panel column */
+    .layout-comparison .versus { display: grid; grid-template-columns: 280px 1fr 1fr; margin-top: -8px; }
+    .layout-comparison .versus > p { display: flex; align-items: center; min-height: 102px; padding: 0 36px; border-bottom: 1px solid var(--rule); color: var(--muted); }
+    .layout-comparison .versus .row { padding-left: 0; font-size: 22px; font-weight: 700; }
+    .layout-comparison .versus .opt { justify-content: space-between; min-height: 108px; border-bottom: 1px solid var(--ink); font-size: 34px; font-weight: 500; letter-spacing: -0.02em; color: var(--ink); }
+    .layout-comparison .versus .opt span { font-size: 20px; font-weight: 500; letter-spacing: 0; }
+    .layout-comparison .versus .opt.is-key { background: var(--ink); color: var(--bg); font-weight: 700; }
+    .layout-comparison .versus .is-key { background: var(--panel); font-weight: 700; color: var(--ink); }
+    .layout-comparison .versus .row:first-child { border-bottom-color: var(--ink); }
+    .layout-comparison .versus > p:nth-last-child(-n+3) { border-bottom: 0; }
+
+    /* 17 Timeline */
+    .layout-timeline .main { display: flex; flex-direction: column; justify-content: space-between; padding-top: 64px; }
+    .layout-timeline .track { display: grid; grid-template-columns: repeat(5, 1fr); }
+    .layout-timeline .stop { color: var(--muted); }
+    .layout-timeline .date { font-size: 26px; font-weight: 500; }
+    .layout-timeline .node { position: relative; height: 0; margin: 44px 0 56px; border-top: 1px solid var(--ink); }
+    .layout-timeline .node span { position: absolute; left: 0; top: -9px; width: 17px; height: 17px; border: 1px solid var(--ink); border-radius: 50%; background: var(--bg); }
+    .layout-timeline .is-done .node span, .layout-timeline .is-now .node span { background: var(--ink); }
+    .layout-timeline .is-now .node span { top: -15px; width: 29px; height: 29px; }
+    .layout-timeline .stop:last-child .node { border-top-color: transparent; }
+    .layout-timeline .stop h3 { font-size: 36px; font-weight: 500; color: var(--ink); }
+    .layout-timeline .stop .what { margin-top: 16px; padding-right: 40px; font-size: 26px; }
+    .layout-timeline .is-now h3, .layout-timeline .is-now .date { font-weight: 800; color: var(--ink); }
+    .layout-timeline .caveat { padding: 24px 400px 0 0; border-top: 1px solid var(--rule); font-size: 24px; color: var(--muted); }
+
+    /* 18 Process */
+    .layout-process .main { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .layout-process .step { display: flex; flex-direction: column; padding-right: 48px; }
+    .layout-process .lead { display: flex; align-items: center; margin-top: -10px; }
+    .layout-process .n { font-size: 88px; font-weight: 200; line-height: 1; letter-spacing: -0.04em; }
+    .layout-process .conn { flex: 1; display: flex; align-items: center; margin: 0 -24px 0 28px; }
+    .layout-process .conn i { flex: 1; height: 0; border-top: 1px solid var(--ink); }
+    .layout-process .conn svg { flex: none; margin-left: -13px; fill: none; stroke: var(--ink); stroke-width: 1; }
+    .layout-process .step h3 { margin-top: 56px; font-size: 38px; }
+    .layout-process .step > p { margin-top: 20px; color: var(--muted); }
+    .layout-process .step .out { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 22px; }
+
+    /* 19 Matrix */
+    .layout-matrix .main { display: grid; grid-template-columns: 1fr 400px; column-gap: 80px; }
+    .layout-matrix .quad { display: grid; grid-template-columns: 110px 1fr 1fr; grid-template-rows: 1fr 1fr 52px; }
+    .layout-matrix .axis { padding: 28px 16px 0 0; font-size: 22px; line-height: 1.3; color: var(--muted); }
+    .layout-matrix .axis.is-x { padding: 20px 0 0 32px; }
+    .layout-matrix .cell { padding: 28px 32px; border-left: 1px solid var(--ink); border-bottom: 1px solid var(--rule); color: var(--muted); }
+    .layout-matrix .cell + .cell { border-left-color: var(--rule); }
+    .layout-matrix .cell.is-low { border-bottom-color: var(--ink); }
+    .layout-matrix .cell h3 { font-size: 30px; font-weight: 500; color: var(--ink); }
+    .layout-matrix .cell p { margin-top: 14px; font-size: 24px; }
+    .layout-matrix .cell.is-key { background: var(--panel); color: var(--ink); }
+    .layout-matrix .cell.is-key h3 { font-weight: 800; }
+    .layout-matrix .comment { display: flex; flex-direction: column; padding-bottom: 52px; }
+    .layout-matrix .comment p { margin-top: 20px; font-size: 26px; color: var(--muted); }
+    .layout-matrix .comment .proof { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 22px; font-weight: 700; color: var(--ink); }
+
+    /* 21 Team */
+    .layout-team .main { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 40px; }
+    .layout-team .person { display: flex; flex-direction: column; }
+    .layout-team .portrait { display: flex; align-items: flex-end; height: 372px; padding: 24px 28px; background: var(--panel); font-size: 88px; font-weight: 200; line-height: 1; letter-spacing: -0.04em; color: var(--c4); }
+    .layout-team .person h3 { margin-top: 28px; font-size: 32px; }
+    .layout-team .role { margin-top: 6px; font-size: 22px; font-weight: 700; color: var(--muted); }
+    .layout-team .line { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--rule); font-size: 24px; color: var(--muted); }
+
+    /* Entrance: opacity only */
+    @keyframes graphite-reveal {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .slide.active .reveal { animation: graphite-reveal 0.25s ease-out both; }
+  </style>
+</head>
+<body>
+  <main class="deck">
+    <section class="slide layout-title" id="title">
+      <div class="top">
+        <div class="mark"><span class="page"></span></div>
+        <p class="eyebrow reveal">Design review 02 · Ticketing app</p>
+        <div class="logo reveal"><span class="dot" aria-hidden="true"></span>Studio Ostend</div>
+      </div>
+      <h1 class="reveal reveal-delay-1">Calder Line, <span>redrawn.</span></h1>
+      <div class="base reveal reveal-delay-2">
+        <p>14 October 2026</p>
+        <p class="lede">What five rounds of rider testing changed in the ticketing app, and what we propose to build&nbsp;next.</p>
+        <p><strong>Ines Albrecht</strong><br>Design lead, Studio Ostend</p>
+      </div>
+    </section>
+
+    <section class="slide layout-section" id="section">
+      <div class="top">
+        <div class="mark"><span class="page"></span></div>
+        <p class="eyebrow reveal">Section</p>
+      </div>
+      <div class="block">
+        <p class="num reveal">03</p>
+        <div class="reveal reveal-delay-1">
+          <h2>What we learned</h2>
+          <p class="lede">Five rounds of moderated testing with 64 riders in three cities, June to September&nbsp;2026.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide layout-agenda" id="agenda">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Overview</p></div>
+        <h2 class="title reveal">Sixty minutes: forty on evidence, twenty on the decision we need from&nbsp;you</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Today</strong>Product board, Calder Line. Room 4, Harbour office.</p>
+        </aside>
+        <div class="main reveal reveal-delay-1">
+          <ol class="list">
+            <li><span class="n">01</span><h3>Where we left off</h3><span>Decisions from review 01</span><span class="time">5 min</span></li>
+            <li><span class="n">02</span><h3>What we tested</h3><span>Method, riders and prototypes</span><span class="time">10 min</span></li>
+            <li class="is-current"><span class="n">03</span><h3>What we learned</h3><span>Results from five rounds</span><span class="time">25 min</span></li>
+            <li><span class="n">04</span><h3>What we propose</h3><span>Journey first, and the alternative</span><span class="time">10 min</span></li>
+            <li><span class="n">05</span><h3>Next steps</h3><span>Plan to launch and open questions</span><span class="time">10 min</span></li>
+          </ol>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-summary" id="summary">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Summary</p></div>
+        <h2 class="title reveal">The redesign works: riders buy a ticket in 38&nbsp;seconds, and one screen still holds them&nbsp;back</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>In short</strong>Four conclusions from five rounds of testing.</p>
+        </aside>
+        <div class="main reveal reveal-delay-1">
+          <ol class="points">
+            <li><span class="n">1</span><div><h3>Buying a ticket is 60% faster</h3><p>Median time fell from 94 to 38 seconds without any change to the fare rules.</p></div></li>
+            <li><span class="n">2</span><div><h3>First-time riders nearly match regulars</h3><p>Task success rose from 58% to 91%, five points behind returning riders.</p></div></li>
+            <li><span class="n">3</span><div><h3>Fare zones are the last real obstacle</h3><p>38% of all remaining errors happen on the zone selection screen.</p></div></li>
+            <li><span class="n">4</span><div><h3>We recommend the journey-first home</h3><p>It removes zone selection for nine in ten trips and ships by March&nbsp;2027.</p></div></li>
+          </ol>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-content" id="content">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Findings</p></div>
+        <h2 class="title reveal">Riders do not want a ticket app; they want to be through the&nbsp;gate</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Observation</strong>What riders did in 64 moderated sessions</p>
+        </aside>
+        <div class="main">
+          <div class="reveal reveal-delay-1">
+            <p class="lead">Almost every rider we observed opened the app with a destination in mind, never a product. The old menu asked them to translate that into zones, passes and&nbsp;tariffs.</p>
+            <ul class="bullets">
+              <li><strong>Destination first.</strong> 57 of 64 riders typed a place&nbsp;first.</li>
+              <li><strong>Zones are invisible.</strong> Only 9 riders could name the zone they live&nbsp;in.</li>
+              <li><strong>Speed is trust.</strong> Sessions under a minute were rated 4.6&nbsp;of&nbsp;5.</li>
+              <li><strong>The platform is the test.</strong> One hand, poor signal, a train&nbsp;due.</li>
+            </ul>
+          </div>
+          <div class="fact reveal reveal-delay-2">
+            <p class="value">38<span>s</span></p>
+            <p>Median time to buy a single ticket, down from 94&nbsp;s.</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-two-columns" id="two-columns">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Findings</p></div>
+        <h2 class="title reveal">Most of the current app survives; three things have to&nbsp;change</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Audit</strong>The current app, screen by screen</p>
+        </aside>
+        <div class="main">
+          <div class="col reveal reveal-delay-1">
+            <p class="label">Keep</p>
+            <h3>What already works for riders</h3>
+            <p>These parts tested well in every round and stay as they are.</p>
+            <ul>
+              <li>Live departures on the first screen</li>
+              <li>The barcode ticket and its offline mode</li>
+              <li>Payment with a saved card in one&nbsp;tap</li>
+            </ul>
+          </div>
+          <div class="col reveal reveal-delay-2">
+            <p class="label">Change</p>
+            <h3>What stood in the riders’ way</h3>
+            <p>These caused four in five of the errors we recorded at baseline.</p>
+            <ul>
+              <li>The product menu as the way in</li>
+              <li>Choosing fare zones by number</li>
+              <li>Sign-in before the first purchase</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-three-columns" id="three-columns">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Proposal</p></div>
+        <h2 class="title reveal">Three principles decide every screen in the new&nbsp;app</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Design principles</strong>Agreed with the product team after round&nbsp;1</p>
+        </aside>
+        <div class="main">
+          <div class="col reveal reveal-delay-1">
+            <p class="n">1</p>
+            <h3>Start with the journey</h3>
+            <p>Ask where the rider is going. The app works out the zones and offers the cheapest valid&nbsp;ticket.</p>
+            <p class="proof">Tested in rounds 2–5</p>
+          </div>
+          <div class="col reveal reveal-delay-2">
+            <p class="n">2</p>
+            <h3>One decision per screen</h3>
+            <p>Each step asks a single question with a clear default, so a ticket takes four taps at&nbsp;most.</p>
+            <p class="proof">Tested in rounds 3–5</p>
+          </div>
+          <div class="col reveal reveal-delay-3">
+            <p class="n">3</p>
+            <h3>Readable at arm’s length</h3>
+            <p>Type at 20 points or larger, one weight of emphasis, and no meaning carried by colour&nbsp;alone.</p>
+            <p class="proof">Tested in rounds 4–5</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-image-split" id="image-split">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Proposal</p></div>
+        <h2 class="title reveal">The home screen now opens on the journey, not the&nbsp;menu</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Home screen</strong>Prototype 5.2 for iOS and Android</p>
+        </aside>
+        <div class="main">
+          <div class="text reveal reveal-delay-1">
+            <p class="lead">One field, “Where to?”, replaces six product tiles. Recent places sit below it, one tap&nbsp;away.</p>
+            <p>The ticket is priced before the rider sees a zone number, and the departure board stays on the same&nbsp;screen.</p>
+            <p class="spec">Tested with 13 riders in round&nbsp;5</p>
+          </div>
+          <figure class="visual reveal reveal-delay-2">
+            <div class="placeholder">
+              <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><rect x="6" y="12" width="52" height="40"/><circle cx="22" cy="26" r="5"/><polyline points="6,46 24,34 36,42 46,32 58,42"/></svg>
+              <p>Image</p>
+            </div>
+            <figcaption>Home screen, round 5 prototype, shown on a platform at Harbour&nbsp;station.</figcaption>
+          </figure>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-image-full" id="image-full">
+      <figure class="visual">
+        <div class="placeholder">
+          <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><rect x="6" y="12" width="52" height="40"/><circle cx="22" cy="26" r="5"/><polyline points="6,46 24,34 36,42 46,32 58,42"/></svg>
+          <p>Image</p>
+        </div>
+        <div class="mark"><span class="page"></span></div>
+      </figure>
+      <div class="band">
+        <p class="caption reveal reveal-delay-1">Round 4, Harbour station, platform 2. Photograph by the research&nbsp;team.</p>
+        <h2 class="reveal">We tested on platforms, with a train due, not in a&nbsp;lab</h2>
+      </div>
+    </section>
+
+    <section class="slide layout-statement" id="statement">
+      <div class="top">
+        <div class="mark"><span class="page"></span></div>
+      </div>
+      <div class="block">
+        <p class="kicker reveal">The principle behind the proposal</p>
+        <h2 class="reveal reveal-delay-1"><span>A rider should never have to understand the fare system</span> to pay the right&nbsp;fare.</h2>
+      </div>
+    </section>
+
+    <section class="slide layout-big-stats" id="big-stats">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Findings</p></div>
+        <h2 class="title reveal">By round five the prototype beat the current app on every measure we&nbsp;track</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Round 5</strong>Compared with the baseline test of the current app.</p>
+          <p class="source">Source: Studio Ostend moderated tests, Jun–Sep 2026; n&nbsp;=&nbsp;64</p>
+        </aside>
+        <div class="main">
+          <div class="stats reveal reveal-delay-1">
+            <div class="stat"><p class="value">38<span>s</span></p><p class="label">Median time to buy a single ticket</p><p class="delta">Down from 94 s at baseline</p></div>
+            <div class="stat"><p class="value">91<span>%</span></p><p class="label">Task success across all six tasks</p><p class="delta">Up from 63% at baseline</p></div>
+            <div class="stat"><p class="value">4.6<span>/ 5</span></p><p class="label">Rider rating after the session</p><p class="delta">Up from 3.1 at baseline</p></div>
+            <div class="stat"><p class="value">4<span>taps</span></p><p class="label">From opening the app to a valid ticket</p><p class="delta">Down from 11 taps today</p></div>
+          </div>
+          <p class="reading reveal reveal-delay-2">The gains held for every rider group, including riders over&nbsp;65 and people using the app for the first&nbsp;time.</p>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-bar-chart" id="bar-chart">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Findings</p></div>
+        <h2 class="title reveal">The time to buy a ticket fell in every round, to 38&nbsp;seconds</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Time to buy a single ticket</strong>Median, in seconds, by test round</p>
+          <p class="source">Source: Studio Ostend moderated tests, Jun–Sep 2026; n&nbsp;=&nbsp;64</p>
+        </aside>
+        <div class="main reveal reveal-delay-1">
+          <div class="plot">
+            <div class="series"><p class="val">94</p><div class="bar" style="height: 85.5%"></div></div>
+            <div class="series"><p class="val">81</p><div class="bar" style="height: 73.6%"></div></div>
+            <div class="series"><p class="val">66</p><div class="bar" style="height: 60%"></div></div>
+            <div class="series"><p class="val">52</p><div class="bar" style="height: 47.3%"></div></div>
+            <div class="series"><p class="val">44</p><div class="bar" style="height: 40%"></div></div>
+            <div class="series is-key"><p class="val">38</p><div class="bar" style="height: 34.5%"></div></div>
+          </div>
+          <div class="cats">
+            <p>Baseline</p><p>Round 1</p><p>Round 2</p><p>Round 3</p><p>Round 4</p><p class="is-key">Round 5</p>
+          </div>
+          <div class="callout">
+            <p class="value">−60%</p>
+            <p>from the current app to the round 5 prototype, with no change to the fare&nbsp;rules.</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-line-chart" id="line-chart">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Findings</p></div>
+        <h2 class="title reveal">First-time riders closed most of the gap to&nbsp;regulars</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Task success by rider group</strong>Share of six tasks completed without help, in %. The axis starts at&nbsp;40%.</p>
+          <p class="source">Source: Studio Ostend moderated tests, Jun–Sep 2026; n&nbsp;=&nbsp;64</p>
+        </aside>
+        <div class="main reveal reveal-delay-1">
+          <div class="plot">
+            <svg viewBox="0 0 1000 560" width="1000" height="560" aria-hidden="true">
+              <line class="grid" x1="0" y1="10" x2="1000" y2="10"/>
+              <line class="grid" x1="0" y1="190" x2="1000" y2="190"/>
+              <line class="grid" x1="0" y1="370" x2="1000" y2="370"/>
+              <line class="grid" x1="0" y1="550" x2="1000" y2="550"/>
+              <polyline class="line" points="12,172 207,145 402,109 597,73 792,55 987,46"/>
+              <polyline class="line" points="12,541 207,469 402,370 597,262 792,190 987,136"/>
+              <polyline class="line is-key" points="12,388 207,334 402,253 597,181 792,118 987,91"/>
+              <circle class="end" cx="987" cy="46" r="6"/>
+              <circle class="end" cx="987" cy="136" r="6"/>
+              <circle class="end is-key" cx="987" cy="91" r="9"/>
+            </svg>
+            <p class="y" style="top: -4px">100</p>
+            <p class="y" style="top: 176px">80</p>
+            <p class="y" style="top: 356px">60</p>
+            <p class="y" style="top: 536px">40</p>
+            <p class="x" style="left: 8px">Baseline</p>
+            <p class="x" style="left: 203px">Round 1</p>
+            <p class="x" style="left: 398px">Round 2</p>
+            <p class="x" style="left: 593px">Round 3</p>
+            <p class="x" style="left: 788px">Round 4</p>
+            <p class="x is-key" style="left: 983px">Round 5</p>
+            <p class="tag" style="top: 28px"><strong>96%</strong>Returning riders</p>
+            <p class="tag is-key" style="top: 73px"><strong>91%</strong>First-time riders</p>
+            <p class="tag" style="top: 118px"><strong>86%</strong>Riders over 65</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-donut-chart" id="donut-chart">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Findings</p></div>
+        <h2 class="title reveal">Zone selection causes more errors than payment and sign-in&nbsp;together</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Errors by screen</strong>Share of all errors observed in round&nbsp;5</p>
+          <p class="source">Source: Studio Ostend session coding, Sep&nbsp;2026</p>
+        </aside>
+        <div class="main">
+          <div class="donut reveal reveal-delay-1">
+            <svg viewBox="0 0 42 42" width="500" height="500" aria-hidden="true">
+              <g transform="rotate(-90 21 21)">
+                <circle class="s1" cx="21" cy="21" r="15.9155" stroke-dasharray="37.6 62.4" stroke-dashoffset="0"/>
+                <circle class="s2" cx="21" cy="21" r="15.9155" stroke-dasharray="23.6 76.4" stroke-dashoffset="-38"/>
+                <circle class="s3" cx="21" cy="21" r="15.9155" stroke-dasharray="17.6 82.4" stroke-dashoffset="-62"/>
+                <circle class="s4" cx="21" cy="21" r="15.9155" stroke-dasharray="11.6 88.4" stroke-dashoffset="-80"/>
+                <circle class="s5" cx="21" cy="21" r="15.9155" stroke-dasharray="7.6 92.4" stroke-dashoffset="-92"/>
+              </g>
+            </svg>
+            <div class="total"><p class="value">212</p><p>errors observed</p></div>
+          </div>
+          <div class="reveal reveal-delay-2">
+            <ul class="legend">
+              <li><span class="key k1" aria-hidden="true"></span><span>Fare zone selection</span><span class="count">81</span><span class="share">38%</span></li>
+              <li><span class="key k2" aria-hidden="true"></span><span>Payment</span><span class="count">51</span><span class="share">24%</span></li>
+              <li><span class="key k3" aria-hidden="true"></span><span>Ticket activation</span><span class="count">38</span><span class="share">18%</span></li>
+              <li><span class="key k4" aria-hidden="true"></span><span>Account sign-in</span><span class="count">25</span><span class="share">12%</span></li>
+              <li><span class="key k5" aria-hidden="true"></span><span>Other screens</span><span class="count">17</span><span class="share">8%</span></li>
+            </ul>
+            <p class="takeaway">Removing the zone step for journeys the app can price itself would take out the largest single source of&nbsp;error.</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-table" id="table">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Findings</p></div>
+        <h2 class="title reveal">Every task got faster, but choosing a fare zone still fails one rider in&nbsp;five</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Results by task</strong>Median time in seconds; success is the share of riders who finished without&nbsp;help.</p>
+          <p class="source">Source: Studio Ostend moderated tests, Jun–Sep 2026; n&nbsp;=&nbsp;64</p>
+        </aside>
+        <div class="main reveal reveal-delay-1">
+          <table>
+            <thead>
+              <tr><th>Task</th><th class="num">Baseline, s</th><th class="num">Round 5, s</th><th class="num">Change</th><th class="num">Success</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Find the next departure</td><td class="num">46</td><td class="num">21</td><td class="num">−54%</td><td class="num">98%</td></tr>
+              <tr><td>Buy a single ticket</td><td class="num">94</td><td class="num">38</td><td class="num">−60%</td><td class="num">96%</td></tr>
+              <tr><td>Top up the balance</td><td class="num">71</td><td class="num">33</td><td class="num">−54%</td><td class="num">95%</td></tr>
+              <tr><td>Buy a day pass</td><td class="num">88</td><td class="num">41</td><td class="num">−53%</td><td class="num">94%</td></tr>
+              <tr><td>Request a refund</td><td class="num">163</td><td class="num">97</td><td class="num">−40%</td><td class="num">84%</td></tr>
+              <tr class="is-key"><td>Choose a fare zone</td><td class="num">112</td><td class="num">74</td><td class="num">−34%</td><td class="num">78%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-comparison" id="comparison">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Proposal</p></div>
+        <h2 class="title reveal">Journey first beats ticket first on everything except build&nbsp;effort</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Two directions</strong>Both were prototyped and tested in rounds 4 and&nbsp;5.</p>
+        </aside>
+        <div class="main reveal reveal-delay-1">
+          <div class="versus">
+            <p class="row"></p><p class="opt is-key">A · Journey first<span>Recommended</span></p><p class="opt">B · Ticket first</p>
+            <p class="row">Way in</p><p class="is-key">A destination field</p><p>A simplified product menu</p>
+            <p class="row">Taps to a ticket</p><p class="is-key">4</p><p>7</p>
+            <p class="row">First-time success</p><p class="is-key">91%</p><p>76%</p>
+            <p class="row">Zone errors</p><p class="is-key">Removed for 9 in 10 trips</p><p>Reduced by a clearer zone map</p>
+            <p class="row">Build effort</p><p class="is-key">14 weeks, needs the routing API</p><p>8 weeks, front end only</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-timeline" id="timeline">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Plan</p></div>
+        <h2 class="title reveal">With a decision today, every rider has the new app by March&nbsp;2027</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Road to launch</strong>Five milestones, October 2026 to March&nbsp;2027</p>
+        </aside>
+        <div class="main">
+          <div class="track reveal reveal-delay-1">
+            <div class="stop is-done"><p class="date">22 Sep</p><div class="node" aria-hidden="true"><span></span></div><h3>Round 5 done</h3><p class="what">Testing complete with 64&nbsp;riders</p></div>
+            <div class="stop is-now"><p class="date">14 Oct · Today</p><div class="node" aria-hidden="true"><span></span></div><h3>Direction</h3><p class="what">Board chooses between A and&nbsp;B</p></div>
+            <div class="stop"><p class="date">6 Nov</p><div class="node" aria-hidden="true"><span></span></div><h3>Build spec</h3><p class="what">Screens and routing API handed&nbsp;over</p></div>
+            <div class="stop"><p class="date">19 Jan</p><div class="node" aria-hidden="true"><span></span></div><h3>Beta</h3><p class="what">2,000 riders on the Harbour&nbsp;line</p></div>
+            <div class="stop"><p class="date">2 Mar</p><div class="node" aria-hidden="true"><span></span></div><h3>Launch</h3><p class="what">All riders in all three&nbsp;cities</p></div>
+          </div>
+          <p class="caveat reveal reveal-delay-2">The dates assume option A and a signed-off build spec by 6&nbsp;November. Option B would bring the beta forward by six&nbsp;weeks.</p>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-process" id="process">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Method</p></div>
+        <h2 class="title reveal">Each two-week round ran the same four steps, so results compare across&nbsp;rounds</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>One round</strong>Two weeks, 12 to 14 riders, one&nbsp;city</p>
+        </aside>
+        <div class="main">
+          <div class="step reveal reveal-delay-1">
+            <div class="lead"><p class="n">1</p><div class="conn" aria-hidden="true"><i></i><svg viewBox="0 0 14 14" width="14" height="14"><polyline points="1,1 13,7 1,13"/></svg></div></div>
+            <h3>Observe</h3>
+            <p>Watch riders buy tickets on real platforms and note where they&nbsp;stall.</p>
+            <p class="out">Field notes, day 1–3</p>
+          </div>
+          <div class="step reveal reveal-delay-2">
+            <div class="lead"><p class="n">2</p><div class="conn" aria-hidden="true"><i></i><svg viewBox="0 0 14 14" width="14" height="14"><polyline points="1,1 13,7 1,13"/></svg></div></div>
+            <h3>Prototype</h3>
+            <p>Redraw only the screens that caused the stalls; leave the rest&nbsp;alone.</p>
+            <p class="out">Clickable build, day 4–7</p>
+          </div>
+          <div class="step reveal reveal-delay-3">
+            <div class="lead"><p class="n">3</p><div class="conn" aria-hidden="true"><i></i><svg viewBox="0 0 14 14" width="14" height="14"><polyline points="1,1 13,7 1,13"/></svg></div></div>
+            <h3>Test</h3>
+            <p>Run the same six tasks with new riders and time every&nbsp;one.</p>
+            <p class="out">Sessions, day 8–11</p>
+          </div>
+          <div class="step reveal reveal-delay-4">
+            <div class="lead"><p class="n">4</p></div>
+            <h3>Refine</h3>
+            <p>Code the errors, agree the changes and brief the next&nbsp;round.</p>
+            <p class="out">Round report, day 12–14</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-matrix" id="matrix">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Plan</p></div>
+        <h2 class="title reveal">Two changes carry most of the gain and can be built before the&nbsp;beta</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Backlog by impact and effort</strong>Impact is the share of errors a change removes; effort is weeks of&nbsp;build.</p>
+        </aside>
+        <div class="main">
+          <div class="quad reveal reveal-delay-1">
+            <p class="axis">High<br>impact</p>
+            <div class="cell is-key"><h3>Do first</h3><p>Journey-first home<br>One-tap repeat ticket</p></div>
+            <div class="cell"><h3>Plan</h3><p>Map-based zone picker<br>Refund without an account</p></div>
+            <p class="axis">Low<br>impact</p>
+            <div class="cell is-low"><h3>Fill in</h3><p>Receipt by email<br>Larger barcode</p></div>
+            <div class="cell is-low"><h3>Leave</h3><p>Seat reservations<br>Loyalty points</p></div>
+            <p class="axis"></p>
+            <p class="axis is-x">Low effort</p>
+            <p class="axis is-x">High effort</p>
+          </div>
+          <div class="comment reveal reveal-delay-2">
+            <h3>Start in the top left</h3>
+            <p>Together, the journey-first home and the repeat ticket remove 44% of observed&nbsp;errors.</p>
+            <p class="proof">8 backlog items scored</p>
+          </div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-quote" id="quote">
+      <div class="top">
+        <div class="mark"><span class="page"></span></div>
+      </div>
+      <div class="block">
+        <div class="portrait reveal" aria-hidden="true">EV</div>
+        <div class="reveal reveal-delay-1">
+          <blockquote>“I stopped thinking about zones. I said where I was going and it sold me the right&nbsp;ticket.”</blockquote>
+          <p class="cite"><strong>Edda Vasko</strong>Rider, 71, Harbour line · Round 4 session</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide layout-team" id="team">
+      <header class="head">
+        <div class="mark"><span class="page"></span><p class="eyebrow">Team</p></div>
+        <h2 class="title reveal">Four people stay on the project from the review through to&nbsp;launch</h2>
+      </header>
+      <div class="body">
+        <aside class="rail">
+          <p class="note reveal reveal-delay-1"><strong>Studio Ostend</strong>Core team for the build and beta phases</p>
+        </aside>
+        <div class="main">
+          <div class="person reveal reveal-delay-1"><div class="portrait" aria-hidden="true">IA</div><h3>Ines Albrecht</h3><p class="role">Design lead</p><p class="line">Owns the direction and the board&nbsp;reviews.</p></div>
+          <div class="person reveal reveal-delay-2"><div class="portrait" aria-hidden="true">TR</div><h3>Tomas Reuter</h3><p class="role">Research</p><p class="line">Ran all 64 sessions; plans round&nbsp;6.</p></div>
+          <div class="person reveal reveal-delay-3"><div class="portrait" aria-hidden="true">PN</div><h3>Priya Naidoo</h3><p class="role">Interaction design</p><p class="line">Journey flow, zone logic and&nbsp;errors.</p></div>
+          <div class="person reveal reveal-delay-4"><div class="portrait" aria-hidden="true">LO</div><h3>Leon Okafor</h3><p class="role">Prototyping</p><p class="line">Builds the beta with the Calder&nbsp;team.</p></div>
+        </div>
+      </div>
+      <footer class="foot"><p class="brand">Studio Ostend</p><p>Calder Line · Design review 02</p><p>14 October 2026</p></footer>
+    </section>
+
+    <section class="slide layout-closing" id="closing">
+      <div class="top">
+        <div class="mark"><span class="page"></span></div>
+        <p class="eyebrow reveal">Design review 02 · Next steps</p>
+        <div class="logo reveal"><span class="dot" aria-hidden="true"></span>Studio Ostend</div>
+      </div>
+      <h1 class="reveal reveal-delay-1">Thank you. <span>Questions?</span></h1>
+      <div class="base reveal reveal-delay-2">
+        <p>Next steps</p>
+        <div class="steps">
+          <div><p class="n">Today</p><p>Decide between option A and option&nbsp;B</p></div>
+          <div><p class="n">By 6 Nov</p><p>Sign off the build spec and routing&nbsp;API</p></div>
+          <div><p class="n">19 Jan</p><p>Open the beta on the Harbour&nbsp;line</p></div>
+        </div>
+        <p><strong>Ines Albrecht</strong><br>ines@studio-ostend.example</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

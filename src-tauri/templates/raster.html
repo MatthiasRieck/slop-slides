@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Raster</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;800&display=swap");
+
+    /* Raster: Swiss grid. 12 columns of 122px with 24px gutters inside 96px margins (column
+       pitch 146px). Black structural rules, flush-left heavy type, no radii, red at most once
+       per slide. */
+    :root {
+      --bg: #F4F4F1;
+      --ink: #000000;
+      --muted: #5E5E5E;
+      --accent: #CC0A14;
+      --accent-2: #1D4E89;
+      --panel: #E6E6E3;
+      --rule: #000000;
+      --hair: #C2C2BC;
+      --font-display: "Schibsted Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --font-body: "Schibsted Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --c1: #CC0A14;
+      --c2: #111111;
+      --c3: #1D4E89;
+      --c4: #6F6F6F;
+      --c5: #A3A39E;
+    }
+
+    /* Frame: column ticks under the top rule, title, 12-column body, footer */
+    .deck { counter-reset: page; }
+    .slide {
+      counter-increment: page;
+      display: flex;
+      flex-direction: column;
+      padding: 64px 96px 40px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 28px;
+      line-height: 1.35;
+    }
+    .slide h1, .slide h2, .slide h3, .slide p, .slide ul, .slide ol, .slide figure, .slide blockquote { margin: 0; }
+    .slide h1, .slide h2, .slide h3 { font-family: var(--font-display); font-weight: 800; }
+    .slide ul, .slide ol { padding: 0; list-style: none; }
+    .slide strong { font-weight: 800; }
+    .raster, .body, .foot, .meta, .hero { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; }
+    .raster { flex: none; border-top: 4px solid var(--ink); }
+    .raster i { height: 14px; border-left: 1px solid var(--ink); border-right: 1px solid var(--ink); }
+    .head { flex: none; min-height: 126px; margin-top: 28px; }
+    .title { max-width: 1290px; font-size: 60px; line-height: 1.05; letter-spacing: -0.025em; }
+    .body { flex: 1; align-content: start; min-height: 0; margin: 44px 0 28px; }
+    .body > * { grid-column: 1 / -1; }
+    .foot { flex: none; padding-top: 14px; border-top: 1px solid var(--ink); font-size: 20px; line-height: 26px; color: var(--muted); }
+    .foot span:nth-child(1) { grid-column: span 3; font-weight: 800; color: var(--ink); }
+    .foot span:nth-child(2) { grid-column: span 5; }
+    .foot span:nth-child(3) { grid-column: span 3; }
+    .foot .page { text-align: right; font-weight: 800; color: var(--ink); }
+    .page::after { content: counter(page, decimal-leading-zero); }
+
+    /* Shared pieces */
+    .hot { color: var(--accent); font-style: normal; }
+    .k { display: block; font-size: 20px; line-height: 1.3; color: var(--muted); }
+    .k.hot { color: var(--accent); }
+    .subtitle { font-size: 26px; color: var(--muted); }
+    .slide .source { flex: none; margin-bottom: 20px; font-size: 20px; color: var(--muted); }
+    .block { padding-top: 18px; border-top: 4px solid var(--ink); }
+    .block h3 { font-size: 36px; line-height: 1.12; letter-spacing: -0.015em; }
+    .block p { margin-top: 16px; font-size: 26px; color: var(--muted); }
+    .pairs li { display: grid; grid-template-columns: 5fr 7fr; column-gap: 24px; padding: 17px 0; border-top: 1px solid var(--hair); }
+    .layout-two-columns .pairs li { padding: 28px 0; }
+    .pairs span { color: var(--muted); }
+    .visual .placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 100%; background: var(--panel); color: var(--muted); font-size: 22px; }
+    .s1 { stroke: var(--c1); } .s2 { stroke: var(--c2); } .s3 { stroke: var(--c3); } .s4 { stroke: var(--c4); } .s5 { stroke: var(--c5); }
+    .f1 { background: var(--c1); } .f2 { background: var(--c2); } .f3 { background: var(--c3); } .f4 { background: var(--c4); } .f5 { background: var(--c5); }
+
+    /* Entrance: a short hard slide along the reading direction */
+    @keyframes raster-reveal { from { opacity: 0; translate: -32px 0; } to { opacity: 1; } }
+    .slide.active .reveal { animation: raster-reveal 200ms linear both; }
+
+    /* title, section, closing: display type anchored bottom-left, meta along the top rule */
+    .layout-section { --bg: #CC0A14; --ink: #FFFFFF; --muted: #FFFFFF; }
+    .layout-closing { --bg: #000000; --ink: #F4F4F1; --muted: #A9A9A4; }
+    .meta { flex: none; margin-top: 28px; font-size: 24px; line-height: 1.3; font-weight: 500; }
+    .meta p { grid-column: span 3; }
+    .meta .logo { grid-column: span 3; }
+    .logo span { display: flex; align-items: flex-end; width: 122px; height: 122px; padding: 0 0 10px 12px; box-sizing: border-box; background: var(--accent); color: #FFFFFF; font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -0.03em; }
+    .hero { flex: none; align-items: end; margin: auto 0 56px; }
+    .display { grid-column: span 8; margin-left: -0.05em; font-size: 208px; line-height: 0.88; letter-spacing: -0.05em; }
+    .hero .sub { grid-column: 9 / -1; padding-bottom: 14px; font-size: 36px; line-height: 1.2; font-weight: 500; }
+    .layout-section .num { flex: none; margin-top: 20px; font-size: 168px; font-weight: 800; line-height: 0.9; letter-spacing: -0.05em; }
+    .layout-section .display { font-size: 168px; line-height: 0.92; }
+    .layout-closing .hero .sub { font-size: 28px; line-height: 1.4; font-weight: 400; }
+
+    /* agenda */
+    .layout-agenda ol { border-bottom: 1px solid var(--ink); }
+    .layout-agenda li { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; align-items: baseline; padding: 33px 0 37px; border-top: 1px solid var(--ink); }
+    .layout-agenda .n { font-size: 28px; font-weight: 500; }
+    .layout-agenda .t { grid-column: span 5; font-size: 50px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+    .layout-agenda .d { grid-column: span 5; font-size: 28px; color: var(--muted); }
+    .layout-agenda .m { font-size: 28px; text-align: right; }
+    .layout-agenda .current .n, .layout-agenda .current .t { color: var(--accent); }
+
+    /* summary */
+    .layout-summary ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px 24px; }
+    .layout-summary li { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 24px; align-content: start; min-height: 312px; padding-top: 22px; border-top: 4px solid var(--ink); box-sizing: border-box; }
+    .layout-summary .n { font-size: 28px; font-weight: 500; line-height: 58px; }
+    .layout-summary li div { grid-column: span 5; }
+    .layout-summary h3 { font-size: 52px; line-height: 1.12; letter-spacing: -0.02em; }
+    .layout-summary p { max-width: 640px; margin-top: 20px; font-size: 30px; color: var(--muted); }
+
+    /* content */
+    .layout-content .text { grid-column: span 7; }
+    .layout-content .lead { font-size: 44px; line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; }
+    .layout-content .text ul { margin-top: 44px; padding-left: 32px; font-size: 32px; list-style: square; }
+    .layout-content .text li { padding: 18px 0 18px 8px; }
+    .layout-content .fact { grid-column: 9 / -1; }
+    .layout-content .fig { margin: 28px 0 0; font-size: 224px; font-weight: 800; line-height: 0.9; letter-spacing: -0.05em; color: var(--accent); }
+    .layout-content .fact p + p { margin-top: 28px; font-size: 34px; font-weight: 500; line-height: 1.25; color: var(--ink); }
+    .layout-content .fact .k { margin-top: 20px; }
+
+    /* two-columns */
+    .layout-two-columns .col { grid-column: span 6; }
+    .layout-two-columns .col h3 { margin-top: 8px; font-size: 56px; letter-spacing: -0.025em; }
+    .layout-two-columns .pairs { margin-top: 40px; font-size: 30px; border-bottom: 1px solid var(--hair); }
+
+    /* three-columns */
+    .layout-process .body { align-content: stretch; }
+    .layout-three-columns .pillar { grid-column: span 4; display: flex; flex-direction: column; min-height: 624px; box-sizing: border-box; }
+    .layout-three-columns .pillar .n { max-width: none; margin-top: 14px; color: var(--ink); font-size: 168px; font-weight: 800; line-height: 1; letter-spacing: -0.05em; }
+    .layout-three-columns .pillar h3 { margin-top: 48px; font-size: 52px; letter-spacing: -0.02em; }
+    .layout-three-columns .pillar p { max-width: 520px; font-size: 30px; }
+    .layout-three-columns .pillar .proof { max-width: none; margin-top: auto; padding-top: 18px; border-top: 1px solid var(--ink); font-size: 26px; color: var(--ink); }
+
+    /* image-split */
+    .layout-image-split .body { align-content: stretch; }
+    .layout-image-split .text { grid-column: span 5; display: flex; flex-direction: column; justify-content: space-between; }
+    .layout-image-split .lead { font-size: 38px; line-height: 1.25; font-weight: 500; letter-spacing: -0.01em; }
+    .layout-image-split .pairs { border-bottom: 1px solid var(--hair); }
+    .layout-image-split .pairs li { grid-template-columns: 2fr 3fr; padding: 19px 0; }
+    .layout-image-split .visual { grid-column: 7 / -1; display: flex; flex-direction: column; }
+    .layout-image-split .placeholder { flex: 1; height: auto; }
+    .layout-image-split figcaption { margin-top: 14px; font-size: 22px; color: var(--muted); }
+    .layout-image-split figcaption strong { margin-right: 12px; color: var(--ink); }
+
+    /* image-full: the picture fills the slide, a solid band carries the words */
+    .layout-image-full { display: grid; padding: 0; }
+    .layout-image-full .visual { grid-area: 1 / 1; }
+    .layout-image-full .placeholder { padding-bottom: 330px; box-sizing: border-box; background: #D6D6D1; }
+    .layout-image-full .band { grid-area: 1 / 1; align-self: end; padding: 0 96px 52px; background: #000000; color: #F4F4F1; }
+    .layout-image-full .band .raster { border-color: #F4F4F1; }
+    .layout-image-full .band .raster i { border-color: #F4F4F1; }
+    .layout-image-full .hero { margin: 36px 0 0; }
+    .layout-image-full h2 { grid-column: span 8; font-size: 76px; line-height: 1.02; letter-spacing: -0.03em; }
+    .layout-image-full .hero p { grid-column: 10 / -1; padding-bottom: 8px; font-size: 24px; }
+
+    /* statement, quote */
+    .layout-statement .big { max-width: 1582px; margin: auto 0 64px; font-size: 124px; font-weight: 800; line-height: 0.98; letter-spacing: -0.04em; }
+    .layout-statement .kicker, .layout-quote .kicker { flex: none; margin-top: 28px; font-size: 24px; font-weight: 500; }
+    .layout-quote blockquote { max-width: 1582px; margin-top: 40px; font-size: 104px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; text-indent: -0.48em; }
+    .layout-quote .cite { display: flex; align-items: center; gap: 24px; margin: auto 0 48px; }
+    .layout-quote .portrait { display: flex; align-items: flex-end; width: 122px; height: 122px; padding: 0 0 8px 10px; box-sizing: border-box; background: var(--panel); font-size: 36px; font-weight: 800; line-height: 1; }
+    .layout-quote .cite strong { display: block; font-size: 32px; }
+    .layout-quote .cite p { font-size: 24px; color: var(--muted); }
+
+    /* big-stats */
+    .layout-big-stats .body { align-content: space-between; }
+    .layout-big-stats .stat { grid-column: span 3; padding-top: 16px; border-top: 4px solid var(--ink); }
+    .layout-big-stats .k { font-size: 22px; font-weight: 500; color: var(--ink); }
+    .layout-big-stats .v { margin: 76px 0 32px; font-size: 156px; font-weight: 800; line-height: 0.9; letter-spacing: -0.05em; white-space: nowrap; }
+    .layout-big-stats .v small { margin-left: 10px; font-size: 56px; letter-spacing: -0.02em; }
+    .layout-big-stats .l { font-size: 30px; font-weight: 500; line-height: 1.25; }
+    .layout-big-stats .c { margin-top: 8px; font-size: 24px; color: var(--muted); }
+    .layout-big-stats .note { grid-column: span 9; padding-top: 20px; border-top: 1px solid var(--ink); font-size: 34px; line-height: 1.25; font-weight: 500; letter-spacing: -0.01em; }
+
+    /* bar-chart: bar heights are a share of the 400 kg axis */
+    .layout-bar-chart .chart, .layout-bar-chart .cats { grid-column: span 8; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 44px; padding: 0 22px; }
+    .layout-bar-chart .chart { height: 500px; margin-top: 20px; border-bottom: 2px solid var(--ink); }
+    .layout-bar-chart .bar { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+    .layout-bar-chart .val { margin-bottom: 8px; font-size: 32px; font-weight: 800; line-height: 1.1; }
+    .layout-bar-chart .bar i { flex: none; background: var(--c5); }
+    .layout-bar-chart .key i { background: var(--c1); }
+    .layout-bar-chart .cats { margin-top: 14px; font-size: 24px; font-weight: 500; line-height: 1.25; }
+    .layout-bar-chart .cats .k { font-weight: 400; }
+    .layout-bar-chart .takeaway { grid-column: 10 / -1; grid-row: 2 / 4; align-self: end; }
+
+    /* line-chart: 1 px = 1 SVG unit; labels are HTML over the drawing */
+    .layout-line-chart .plot { position: relative; height: 574px; margin-top: 16px; }
+    .layout-line-chart svg { display: block; }
+    .layout-line-chart .grid { stroke: var(--hair); stroke-width: 1; }
+    .layout-line-chart .base { stroke: var(--ink); stroke-width: 2; }
+    .layout-line-chart polyline { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+    .layout-line-chart .focus { stroke-width: 6; }
+    .layout-line-chart .dot { fill: var(--c1); }
+    .layout-line-chart .plot span, .layout-line-chart .plot p { position: absolute; font-size: 22px; line-height: 28px; color: var(--muted); }
+    .layout-line-chart .plot .x { top: 542px; width: 80px; text-align: center; }
+    .layout-line-chart .plot .end { left: 1314px; font-size: 26px; line-height: 30px; font-weight: 500; }
+    .layout-line-chart .plot .end.hot { color: var(--accent); font-weight: 800; }
+    .layout-line-chart .plot p { left: 640px; top: 400px; width: 600px; font-size: 26px; line-height: 34px; color: var(--ink); }
+
+    /* donut-chart */
+    .layout-donut-chart .body { align-items: start; align-content: center; }
+    .layout-donut-chart .donut { grid-column: span 5; position: relative; width: 560px; height: 560px; }
+    .layout-donut-chart svg { display: block; }
+    .layout-donut-chart .total { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; }
+    .layout-donut-chart .total strong { font-size: 80px; line-height: 1; letter-spacing: -0.04em; }
+    .layout-donut-chart .total span { margin-top: 8px; font-size: 24px; color: var(--muted); }
+    .layout-donut-chart .side { grid-column: 7 / -1; }
+    .layout-donut-chart .legend { border-top: 4px solid var(--ink); border-bottom: 1px solid var(--ink); }
+    .layout-donut-chart .legend li { display: grid; grid-template-columns: 44px 1fr 200px 120px; align-items: center; padding: 22px 0; font-size: 32px; }
+    .layout-donut-chart .legend li + li { border-top: 1px solid var(--hair); }
+    .layout-donut-chart .legend i { width: 22px; height: 22px; }
+    .layout-donut-chart .legend .a { font-size: 26px; color: var(--muted); text-align: right; }
+    .layout-donut-chart .legend strong { font-size: 36px; text-align: right; letter-spacing: -0.02em; }
+    .layout-donut-chart .side p { max-width: 706px; margin-top: 32px; font-size: 30px; }
+
+    /* table */
+    .layout-table table { width: 100%; border-collapse: collapse; border-top: 4px solid var(--ink); }
+    .layout-table th, .layout-table td { padding: 19px 20px; text-align: left; font-size: 30px; }
+    .layout-table th { padding-top: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--ink); font-size: 22px; font-weight: 500; }
+    .layout-table td { border-bottom: 1px solid var(--hair); }
+    .layout-table .num { text-align: right; }
+    .layout-table td:nth-child(2) { color: var(--muted); }
+    .layout-table .key td { background: var(--panel); font-weight: 800; color: var(--ink); }
+    .layout-table .total td { border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); font-weight: 800; color: var(--ink); }
+
+    /* comparison: three grid-aligned columns; the recommended option sits on the panel */
+    .layout-comparison table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .layout-comparison th, .layout-comparison td { padding: 22px 24px 24px 0; border-top: 1px solid var(--hair); text-align: left; vertical-align: baseline; font-weight: 400; }
+    .layout-comparison th:first-child { width: 438px; font-size: 26px; color: var(--muted); }
+    .layout-comparison th:nth-child(2) { width: 584px; }
+    .layout-comparison td { font-size: 42px; line-height: 1.15; letter-spacing: -0.015em; }
+    .layout-comparison thead th { padding-top: 16px; padding-bottom: 30px; border-top: 4px solid var(--ink); font-size: 44px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; color: var(--ink); }
+    .layout-comparison thead .k { margin-bottom: 8px; font-size: 22px; font-weight: 500; letter-spacing: 0; }
+    .layout-comparison .rec { padding-left: 24px; background: var(--panel); font-weight: 800; }
+
+    /* timeline: one column pair per year */
+    .layout-timeline .phase { grid-column: span 6; padding: 16px 20px 18px; background: var(--panel); font-size: 26px; }
+    .layout-timeline .phase strong { margin-right: 14px; }
+    .layout-timeline .phase:first-child { background: var(--ink); color: var(--bg); }
+    .layout-timeline ol { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 24px; margin-top: 56px; border-top: 2px solid var(--ink); }
+    .layout-timeline li { min-height: 516px; padding-left: 20px; border-left: 1px solid var(--ink); box-sizing: border-box; }
+    .layout-timeline .node { display: block; width: 18px; height: 18px; margin: -10px 0 0 -21px; background: var(--ink); }
+    .layout-timeline .next .node { background: var(--accent); }
+    .layout-timeline .y { display: block; margin-top: 30px; font-size: 76px; font-weight: 800; line-height: 1; letter-spacing: -0.045em; }
+    .layout-timeline li strong { display: block; margin-top: 24px; font-size: 32px; line-height: 1.15; letter-spacing: -0.01em; }
+    .layout-timeline li p { margin-top: 14px; font-size: 26px; line-height: 1.3; color: var(--muted); }
+
+    /* process */
+    .layout-process .step { grid-column: span 3; display: flex; flex-direction: column; }
+    .layout-process .flow { display: flex; align-items: center; height: 36px; font-size: 26px; font-weight: 800; }
+    .layout-process .flow i { flex: 1; height: 2px; margin-left: 16px; background: var(--ink); }
+    .layout-process .flow svg { flex: none; margin: 0 12px 0 -2px; }
+    .layout-process .step h3 { margin-top: 44px; font-size: 76px; line-height: 1; letter-spacing: -0.035em; }
+    .layout-process .step p { max-width: 390px; margin-top: 32px; font-size: 32px; color: var(--muted); }
+    .layout-process .step .out { max-width: none; margin: auto 0 0; padding-top: 16px; border-top: 1px solid var(--ink); font-size: 28px; font-weight: 500; color: var(--ink); }
+    .layout-process .out .k { margin-bottom: 2px; }
+
+    /* matrix */
+    .layout-matrix .mx { grid-column: span 8; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 290px 290px auto; }
+    .layout-matrix .axis { grid-column: 1 / -1; padding: 0 0 12px; font-size: 22px; color: var(--muted); }
+    .layout-matrix .axis + .cell ~ .axis { padding: 12px 0 0; text-align: right; }
+    .layout-matrix .cell { padding: 24px 28px; border-top: 1px solid var(--ink); }
+    .layout-matrix .cell:nth-child(even) { padding-left: 0; border-right: 1px solid var(--ink); }
+    .layout-matrix .cell:nth-child(n+4) { border-bottom: 1px solid var(--ink); }
+    .layout-matrix .cell h3 { margin-top: 12px; font-size: 46px; line-height: 1.1; letter-spacing: -0.02em; }
+    .layout-matrix .cell p { margin-top: 14px; font-size: 28px; }
+    .layout-matrix .block { grid-column: 10 / -1; margin-top: 42px; }
+
+    /* team */
+    .layout-team .person { grid-column: span 3; }
+    .layout-team .portrait { display: flex; align-items: flex-end; height: 390px; padding: 0 0 18px 20px; box-sizing: border-box; background: var(--panel); font-size: 80px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
+    .layout-team h3 { margin-top: 24px; font-size: 40px; letter-spacing: -0.015em; }
+    .layout-team .role { margin-top: 4px; font-size: 26px; font-weight: 500; }
+    .layout-team .person p + p { margin-top: 16px; font-size: 26px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide layout-title" id="title">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="meta reveal">
+    <div class="logo"><span>HR</span></div>
+    <p><span class="k">Document</span>Masterplan review<br>Stage 2 report</p>
+    <p><span class="k">Client</span>Nordhaven Harbour<br>Development Board</p>
+    <p><span class="k">Date</span>14 March 2027</p>
+  </div>
+  <div class="hero reveal reveal-delay-1">
+    <h1 class="display">Kornhaus<br>Quarter</h1>
+    <p class="sub">A reuse-first masterplan for Nordhaven’s grain harbour, 2028–2033</p>
+  </div>
+  <footer class="foot"><span>Halden Roth Architects</span><span>Presented by Jonas Halden and Mira Roth</span><span>Board meeting, Nordhaven</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-section" id="section">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <p class="num reveal">02</p>
+  <div class="hero reveal reveal-delay-1">
+    <h2 class="display">Strategy:<br>reuse first</h2>
+    <p class="sub">Why the buildings already on the quay are its biggest&nbsp;asset.</p>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>02 Strategy</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-agenda" id="agenda">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Five parts in sixty minutes, ending with three decisions for the board</h2></header>
+  <div class="body reveal reveal-delay-1">
+    <ol>
+      <li><span class="n">01</span><span class="t">Site and brief</span><span class="d">The quay as it stands and the board’s brief</span><span class="m">10 min</span></li>
+      <li class="current"><span class="n">02</span><span class="t">Strategy: reuse first</span><span class="d">Why four of the six harbour buildings should stay</span><span class="m">15 min</span></li>
+      <li><span class="n">03</span><span class="t">Evidence</span><span class="d">Floor area, carbon and cost against a full rebuild</span><span class="m">15 min</span></li>
+      <li><span class="n">04</span><span class="t">Delivery</span><span class="d">Phasing from 2028 to 2033, method and team</span><span class="m">10 min</span></li>
+      <li><span class="n">05</span><span class="t">Decisions</span><span class="d">Three approvals needed to start Stage 3</span><span class="m">10 min</span></li>
+    </ol>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>Overview</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-summary" id="summary">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Reuse first is the cheaper, faster and greener way to build the quarter</h2></header>
+  <div class="body reveal reveal-delay-1">
+    <ol>
+      <li><span class="n">01</span><div><h3>Keep four of the six harbour buildings.</h3><p>Their concrete frames are sound and carry more than the new uses need.</p></div></li>
+      <li><span class="n">02</span><div><h3>Upfront carbon falls by <em class="hot">31%</em>.</h3><p>43 kt CO₂e instead of 62 kt, and the gap is still 13 kt in 2060.</p></div></li>
+      <li><span class="n">03</span><div><h3>It costs €44 m less and opens two years earlier.</h3><p>€368 m against €412 m; the first conversions open in 2029.</p></div></li>
+      <li><span class="n">04</span><div><h3>The price is 80 homes.</h3><p>1,180 homes instead of 1,260, with 38% of them affordable either way.</p></div></li>
+    </ol>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>Overview</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-content" id="content">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Four of the six harbour buildings are worth more standing than cleared</h2></header>
+  <div class="body">
+    <div class="text reveal reveal-delay-1">
+      <p class="lead">The 2026 survey found sound concrete frames in every building put up after 1930. Keeping them is the quickest route to a working quarter.</p>
+      <ul>
+        <li><strong>Structure.</strong> The frames carry two to three times the load that homes and studios require.</li>
+        <li><strong>Carbon.</strong> Keeping them saves 19 kt CO₂e in construction.</li>
+        <li><strong>Time.</strong> Conversions open two years before any new block.</li>
+        <li><strong>Identity.</strong> The silo skyline is Nordhaven’s one existing landmark.</li>
+      </ul>
+    </div>
+    <div class="fact block reveal reveal-delay-2">
+      <p class="fig">71%</p>
+      <p>of the existing structure, by mass, stays in&nbsp;place</p>
+      <span class="k">Condition survey, October 2026</span>
+    </div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>02 Strategy</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-two-columns" id="two-columns">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">The plan keeps what works and adds only what the quarter lacks</h2></header>
+  <div class="body">
+    <div class="col block reveal reveal-delay-1">
+      <span class="k">Keep</span>
+      <h3>Four buildings, <em class="hot">77,000 m²</em></h3>
+      <ul class="pairs">
+        <li><strong>Silo A</strong><span>Culture hall and studios</span></li>
+        <li><strong>Malthouse</strong><span>Workspace for 900 people</span></li>
+        <li><strong>Quay Sheds 1–3</strong><span>Market hall, food and retail</span></li>
+        <li><strong>Mill Tower</strong><span>200 homes above workshops</span></li>
+      </ul>
+    </div>
+    <div class="col block reveal reveal-delay-2">
+      <span class="k">Add</span>
+      <h3>Two new blocks, 80,200 m²</h3>
+      <ul class="pairs">
+        <li><strong>Courtyard North</strong><span>512 homes around a garden</span></li>
+        <li><strong>Courtyard South</strong><span>468 homes above a school</span></li>
+        <li><strong>Quay promenade</strong><span>640 m of public waterfront</span></li>
+        <li><strong>Silo Park</strong><span>1.8 ha on the former rail yard</span></li>
+      </ul>
+    </div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>02 Strategy</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-three-columns" id="three-columns">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Three principles decide every plot, from the silo to the last courtyard</h2></header>
+  <div class="body">
+    <div class="pillar block reveal reveal-delay-1">
+      <p class="n">1</p>
+      <h3>Keep the grain</h3>
+      <p>Retain the frames, silos and sheds that give the quay its scale. New blocks follow the same 7.2 m bay.</p>
+      <p class="proof"><strong>4 of 6</strong> harbour buildings retained</p>
+    </div>
+    <div class="pillar block reveal reveal-delay-2">
+      <p class="n">2</p>
+      <h3>Open the quay</h3>
+      <p>Turn a fenced wharf into a public promenade, with every ground floor along it open to the street.</p>
+      <p class="proof"><strong>640 m</strong> of new public waterfront</p>
+    </div>
+    <div class="pillar block reveal reveal-delay-3">
+      <p class="n">3</p>
+      <h3>Mix every block</h3>
+      <p>No single-use plots. Homes sit above workshops, studios and shops, so the quarter is busy all day.</p>
+      <p class="proof"><strong>48%</strong> of floor area is not housing</p>
+    </div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>02 Strategy</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-split" id="image-split">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Silo A, the building everyone wanted gone, becomes the public heart</h2></header>
+  <div class="body">
+    <div class="text reveal reveal-delay-1">
+      <p class="lead">Twelve of the 36 grain cells are cut open to form a 38 m atrium. The rest stay closed and carry the new studio floors.</p>
+      <ul class="pairs">
+        <li><strong>Built</strong><span>1936, extended 1958</span></li>
+        <li><strong>Height</strong><span>42 m, 11 storeys</span></li>
+        <li><strong>New use</strong><span>Culture hall, studios</span></li>
+        <li><strong>Opens</strong><span>Autumn 2029</span></li>
+      </ul>
+    </div>
+    <figure class="visual reveal reveal-delay-2">
+      <div class="placeholder">
+        <svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><rect x="4" y="8" width="40" height="32" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="19" r="4" fill="currentColor"/><path d="M4 36 L18 25 L27 32 L34 26 L44 34" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Image
+      </div>
+      <figcaption><strong>Fig. 3</strong>Silo A, section through the new atrium, looking north</figcaption>
+    </figure>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>02 Strategy</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-full" id="image-full">
+  <figure class="visual">
+    <div class="placeholder">
+      <svg viewBox="0 0 48 48" width="72" height="72" aria-hidden="true"><rect x="4" y="8" width="40" height="32" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="19" r="4" fill="currentColor"/><path d="M4 36 L18 25 L27 32 L34 26 L44 34" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      Full-bleed image
+    </div>
+  </figure>
+  <div class="band reveal">
+    <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="hero">
+      <h2>The quay as found: six buildings on 640 m of water’s&nbsp;edge</h2>
+      <p>Kornhaus quay seen from the east mole, September 2026</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide layout-statement" id="statement">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <p class="kicker reveal">Our position</p>
+  <p class="big reveal reveal-delay-1">The lowest-carbon building on this quay is the one <em class="hot">already standing</em> on&nbsp;it.</p>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>02 Strategy</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-big-stats" id="big-stats">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Four numbers describe a dense quarter built mostly from what exists</h2></header>
+  <div class="body">
+    <div class="stat reveal reveal-delay-1"><span class="k">Site</span><p class="v">14.2<small>ha</small></p><p class="l">Former grain harbour</p><p class="c">640 m of quay, 900 m to the station</p></div>
+    <div class="stat reveal reveal-delay-1"><span class="k">Homes</span><p class="v">1,180</p><p class="l">For about 2,600 residents</p><p class="c">38% affordable, in every block</p></div>
+    <div class="stat reveal reveal-delay-2"><span class="k">Structure</span><p class="v">71%</p><p class="l">Retained, by mass</p><p class="c">Four of six harbour buildings kept</p></div>
+    <div class="stat reveal reveal-delay-2"><span class="k">Upfront carbon</span><p class="v hot">−31%</p><p class="l">Against demolish and rebuild</p><p class="c">43 kt CO₂e instead of 62 kt</p></div>
+    <p class="note reveal reveal-delay-3">Together they make a quarter as dense as the old town next door, with almost a third less carbon than starting again.</p>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>03 Evidence</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-bar-chart" id="bar-chart">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Converting Silo A takes under 40% of the carbon of a new courtyard block</h2></header>
+  <div class="body reveal reveal-delay-1">
+    <p class="subtitle">Upfront embodied carbon (stages A1–A5), kg CO₂e per m² of floor area, by plot</p>
+    <div class="chart">
+      <div class="bar key"><span class="val hot">125</span><i style="height: 31.25%"></i></div>
+      <div class="bar"><span class="val">140</span><i style="height: 35%"></i></div>
+      <div class="bar"><span class="val">165</span><i style="height: 41.25%"></i></div>
+      <div class="bar"><span class="val">230</span><i style="height: 57.5%"></i></div>
+      <div class="bar"><span class="val">320</span><i style="height: 80%"></i></div>
+      <div class="bar"><span class="val">330</span><i style="height: 82.5%"></i></div>
+    </div>
+    <div class="takeaway block">
+      <h3>Reuse averages 171, new build 325</h3>
+      <p>Keeping a frame avoids the two heaviest packages in any building: substructure and superstructure.</p>
+    </div>
+    <div class="cats">
+      <p>Silo A<span class="k">Conversion</span></p>
+      <p>Malthouse<span class="k">Conversion</span></p>
+      <p>Quay Sheds<span class="k">Conversion</span></p>
+      <p>Mill Tower<span class="k">Part retained</span></p>
+      <p>Courtyard N<span class="k">New build</span></p>
+      <p>Courtyard S<span class="k">New build</span></p>
+    </div>
+  </div>
+  <p class="source">Source: Halden Roth Stage 2 carbon model, March 2027. Averages are floor-area weighted.</p>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>03 Evidence</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-line-chart" id="line-chart">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Reuse first stays 13 kt CO₂e below demolition all the way to 2060</h2></header>
+  <div class="body reveal reveal-delay-1">
+    <p class="subtitle">Cumulative whole-life carbon by option, kt CO₂e, 2027–2060</p>
+    <div class="plot">
+      <svg viewBox="0 0 1290 550" width="1290" height="550">
+        <line class="grid" x1="0" y1="35" x2="1290" y2="35"/>
+        <line class="grid" x1="0" y1="200" x2="1290" y2="200"/>
+        <line class="grid" x1="0" y1="365" x2="1290" y2="365"/>
+        <line class="base" x1="0" y1="530" x2="1290" y2="530"/>
+        <polyline class="s4" points="0,530 116,389.75 310,257.75 503,228.9 697,200 890,171.1 1084,142.25 1277,113.4"/>
+        <polyline class="s5" points="0,530 116,418.6 310,294.9 503,264.35 697,233.8 890,203.3 1084,172.8 1277,142.25"/>
+        <polyline class="s1 focus" points="0,530 116,447.5 310,332 503,299 697,266 890,233 1084,200 1277,167"/>
+        <circle class="dot" cx="1277" cy="167" r="9"/>
+      </svg>
+      <span style="left: 0; top: 5px">120 kt</span>
+      <span style="left: 0; top: 170px">80</span>
+      <span style="left: 0; top: 335px">40</span>
+      <span class="x" style="left: 0; text-align: left">2027</span>
+      <span class="x" style="left: 76px">2030</span>
+      <span class="x" style="left: 463px">2040</span>
+      <span class="x" style="left: 850px">2050</span>
+      <span class="x" style="left: 1210px; text-align: right">2060</span>
+      <span class="end" style="top: 92px">Demolish and rebuild 101</span>
+      <span class="end" style="top: 127px">Partial retention 94</span>
+      <span class="end hot" style="top: 162px">Reuse first 88</span>
+      <p><strong>The gap opens during construction.</strong> Efficient new blocks then claw back only 0.2 kt a year: break-even would not come before 2120.</p>
+    </div>
+  </div>
+  <p class="source">Source: Halden Roth Stage 2 carbon model, March 2027. Includes construction, operation and replacement.</p>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>03 Evidence</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-donut-chart" id="donut-chart">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Homes take just over half the floor area, work and culture a third</h2></header>
+  <div class="body">
+    <div class="donut reveal reveal-delay-1">
+      <svg viewBox="2.5 2.5 37 37" width="560" height="560">
+        <g transform="rotate(-90 21 21)" fill="none" stroke-width="5">
+          <circle class="s1" cx="21" cy="21" r="15.9155" stroke-dasharray="51.6 48.4" stroke-dashoffset="0"/>
+          <circle class="s2" cx="21" cy="21" r="15.9155" stroke-dasharray="23.6 76.4" stroke-dashoffset="-52"/>
+          <circle class="s3" cx="21" cy="21" r="15.9155" stroke-dasharray="10.6 89.4" stroke-dashoffset="-76"/>
+          <circle class="s4" cx="21" cy="21" r="15.9155" stroke-dasharray="7.6 92.4" stroke-dashoffset="-87"/>
+          <circle class="s5" cx="21" cy="21" r="15.9155" stroke-dasharray="4.6 95.4" stroke-dashoffset="-95"/>
+        </g>
+      </svg>
+      <div class="total"><strong>186,000</strong><span>m² gross floor area</span></div>
+    </div>
+    <div class="side reveal reveal-delay-2">
+      <ul class="legend">
+        <li><i class="f1" aria-hidden="true"></i><span>Housing</span><span class="a">96,700 m²</span><strong>52%</strong></li>
+        <li><i class="f2" aria-hidden="true"></i><span>Workspace</span><span class="a">44,600 m²</span><strong>24%</strong></li>
+        <li><i class="f3" aria-hidden="true"></i><span>Culture and education</span><span class="a">20,500 m²</span><strong>11%</strong></li>
+        <li><i class="f4" aria-hidden="true"></i><span>Retail and food</span><span class="a">14,900 m²</span><strong>8%</strong></li>
+        <li><i class="f5" aria-hidden="true"></i><span>Energy, parking, other</span><span class="a">9,300 m²</span><strong>5%</strong></li>
+      </ul>
+      <p>Nearly half the floor area is not housing, which is what keeps the quay busy on a weekday morning.</p>
+    </div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>03 Evidence</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-table" id="table">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Six plots carry 85% of the floor area, and four of them are conversions</h2></header>
+  <div class="body reveal reveal-delay-1">
+    <table>
+      <thead>
+        <tr><th>Plot</th><th>New use</th><th class="num">Homes</th><th class="num">Floor area, m²</th><th class="num">Structure kept</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Courtyard North</td><td>Housing, shared garden</td><td class="num">512</td><td class="num">41,300</td><td class="num">New build</td></tr>
+        <tr><td>Courtyard South</td><td>Housing, primary school</td><td class="num">468</td><td class="num">38,900</td><td class="num">New build</td></tr>
+        <tr><td>Mill Tower</td><td>Housing above workshops</td><td class="num">200</td><td class="num">27,600</td><td class="num">64%</td></tr>
+        <tr class="key"><td>Silo A</td><td>Culture hall and studios</td><td class="num">–</td><td class="num">21,400</td><td class="num"><em class="hot">92%</em></td></tr>
+        <tr><td>Malthouse</td><td>Workspace</td><td class="num">–</td><td class="num">18,200</td><td class="num">85%</td></tr>
+        <tr><td>Quay Sheds 1–3</td><td>Market hall, food and retail</td><td class="num">–</td><td class="num">9,800</td><td class="num">78%</td></tr>
+        <tr class="total"><td>Six largest plots</td><td>85% of 186,000 m²</td><td class="num">1,180</td><td class="num">157,200</td><td class="num">71% site-wide</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source">Source: Halden Roth area schedule, revision D, March 2027. Structure kept is the share of each existing frame, by mass.</p>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>03 Evidence</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-comparison" id="comparison">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Reuse first wins on carbon, cost and time, and gives up 80 homes</h2></header>
+  <div class="body reveal reveal-delay-1">
+    <table>
+      <thead>
+        <tr><th></th><th><span class="k">Option A</span>Demolish and rebuild</th><th class="rec"><span class="k hot">Option B, recommended</span>Reuse first</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>Upfront carbon</th><td>62 kt CO₂e</td><td class="rec">43 kt CO₂e</td></tr>
+        <tr><th>Construction cost</th><td>€412 m</td><td class="rec">€368 m</td></tr>
+        <tr><th>First buildings open</th><td>2031</td><td class="rec">2029</td></tr>
+        <tr><th>Homes</th><td>1,260</td><td class="rec">1,180</td></tr>
+        <tr><th>Harbour buildings</th><td>All six cleared</td><td class="rec">Four of six kept</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source">Source: Halden Roth options appraisal, March 2027; cost plan by the board’s quantity surveyor, 2027 prices.</p>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>03 Evidence</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-timeline" id="timeline">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">The first converted buildings open in 2029, the last new homes in 2033</h2></header>
+  <div class="body reveal reveal-delay-1">
+    <p class="phase"><strong>Phase 1</strong>Convert: 49,400 m² in three retained buildings</p>
+    <p class="phase"><strong>Phase 2</strong>Build: 1,180 homes on three plots</p>
+    <ol>
+      <li class="next"><i class="node" aria-hidden="true"></i><span class="y">2028</span><strong>Consent and enabling works</strong><p>Outline consent granted; quay wall repaired</p></li>
+      <li><i class="node" aria-hidden="true"></i><span class="y">2029</span><strong>Silo A and Malthouse</strong><p>Culture hall, studios and the first 900 workplaces</p></li>
+      <li><i class="node" aria-hidden="true"></i><span class="y">2030</span><strong>Quay sheds, promenade</strong><p>Market hall opens; the waterfront becomes public</p></li>
+      <li><i class="node" aria-hidden="true"></i><span class="y">2031</span><strong>Courtyard North</strong><p>512 homes and the shared garden</p></li>
+      <li><i class="node" aria-hidden="true"></i><span class="y">2032</span><strong>Courtyard South</strong><p>468 homes and the primary school</p></li>
+      <li><i class="node" aria-hidden="true"></i><span class="y">2033</span><strong>Mill Tower, Silo&nbsp;Park</strong><p>Last 200 homes; the park completes the quarter</p></li>
+    </ol>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>04 Delivery</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-process" id="process">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Every building goes through the same four steps before a line is drawn</h2></header>
+  <div class="body">
+    <div class="step reveal reveal-delay-1">
+      <div class="flow">01<i aria-hidden="true"></i><svg viewBox="0 0 14 18" width="14" height="18" aria-hidden="true"><path d="M0 0 L14 9 L0 18 Z" fill="currentColor"/></svg></div>
+      <h3>Survey</h3>
+      <p>Core samples, load tests and a laser scan size up every&nbsp;frame.</p>
+      <p class="out"><span class="k">Output</span>Condition atlas</p>
+    </div>
+    <div class="step reveal reveal-delay-2">
+      <div class="flow">02<i aria-hidden="true"></i><svg viewBox="0 0 14 18" width="14" height="18" aria-hidden="true"><path d="M0 0 L14 9 L0 18 Z" fill="currentColor"/></svg></div>
+      <h3>Retain</h3>
+      <p>Fix what stays first. Every retained element is drawn before any new one.</p>
+      <p class="out"><span class="k">Output</span>Retention plan</p>
+    </div>
+    <div class="step reveal reveal-delay-3">
+      <div class="flow">03<i aria-hidden="true"></i><svg viewBox="0 0 14 18" width="14" height="18" aria-hidden="true"><path d="M0 0 L14 9 L0 18 Z" fill="currentColor"/></svg></div>
+      <h3>Insert</h3>
+      <p>New floors, cores and façades go in only where the old frame cannot serve the use.</p>
+      <p class="out"><span class="k">Output</span>Stage 3 design</p>
+    </div>
+    <div class="step reveal reveal-delay-4">
+      <div class="flow">04<i aria-hidden="true"></i></div>
+      <h3>Connect</h3>
+      <p>Streets, quay and park stitch the plots to each other and to the city.</p>
+      <p class="out"><span class="k">Output</span>Public realm plan</p>
+    </div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>04 Delivery</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-matrix" id="matrix">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">Each building gets the treatment its condition and value allow</h2></header>
+  <div class="body">
+    <div class="mx reveal reveal-delay-1">
+      <p class="axis">↑ Carbon and heritage value</p>
+      <div class="cell"><span class="k">High value, poor condition</span><h3>Stabilise, then convert</h3><p>Mill Tower: frame repairs first, 64% kept</p></div>
+      <div class="cell"><span class="k">High value, good condition</span><h3 class="hot">Convert</h3><p>Silo A, Malthouse, Quay Sheds 1–3</p></div>
+      <div class="cell"><span class="k">Low value, poor condition</span><h3>Replace</h3><p>Sheds 4–6 make way for the courtyards</p></div>
+      <div class="cell"><span class="k">Low value, good condition</span><h3>Harvest</h3><p>Depot steel and timber go into the park pavilions</p></div>
+      <p class="axis">Structural condition →</p>
+    </div>
+    <div class="block reveal reveal-delay-2">
+      <h3>Value sets the ambition, condition sets the cost</h3>
+      <p>Three buildings convert as they stand. Only Mill Tower needs repair before it can be reused.</p>
+    </div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>04 Delivery</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-quote" id="quote">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <blockquote class="reveal"><span class="hot">“</span>The silo was the one thing everyone wanted gone. Now it is the reason people will&nbsp;come.”</blockquote>
+  <div class="cite reveal reveal-delay-1">
+    <div class="portrait" aria-hidden="true">MO</div>
+    <div><strong>Marta Oyelaran</strong><p>Chair, Nordhaven Harbour Development Board</p></div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>04 Delivery</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-team" id="team">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <header class="head reveal"><h2 class="title">The team that surveyed the quay will&nbsp;also&nbsp;deliver&nbsp;it</h2></header>
+  <div class="body">
+    <div class="person reveal reveal-delay-1"><div class="portrait" aria-hidden="true">JH</div><h3>Jonas Halden</h3><p class="role">Partner in charge</p><p>Led the Gasworks East conversion, 2019–2024.</p></div>
+    <div class="person reveal reveal-delay-1"><div class="portrait" aria-hidden="true">MR</div><h3>Mira Roth</h3><p class="role">Partner, urban design</p><p>Wrote the quay framework and the plot rules.</p></div>
+    <div class="person reveal reveal-delay-2"><div class="portrait" aria-hidden="true">TE</div><h3>Tomás Egli</h3><p class="role">Structural engineer</p><p>Ran the load tests on all six harbour frames in 2026.</p></div>
+    <div class="person reveal reveal-delay-2"><div class="portrait" aria-hidden="true">AS</div><h3>Aylin Sørbø</h3><p class="role">Landscape architect</p><p>Designs the promenade and the 1.8 ha Silo Park.</p></div>
+  </div>
+  <footer class="foot"><span>Halden Roth</span><span>Kornhaus Quarter: masterplan review</span><span>04 Delivery</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-closing" id="closing">
+  <div class="raster" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="meta reveal">
+    <div class="logo"><span>HR</span></div>
+    <p><span class="k">Decision 1</span>Approve reuse first as the basis for Stage&nbsp;3</p>
+    <p><span class="k">Decision 2</span>Commission the Mill Tower frame survey in April 2027</p>
+    <p><span class="k">Decision 3</span>Submit the outline planning application in November 2027</p>
+  </div>
+  <div class="hero reveal reveal-delay-1">
+    <h2 class="display">Thank<br>you.</h2>
+    <p class="sub">Jonas Halden<br>halden@haldenroth.example<br>+41 44 555 01 42</p>
+  </div>
+  <footer class="foot"><span>Halden Roth Architects</span><span>Kornhaus Quarter: masterplan review</span><span>05 Decisions</span><span class="page"></span></footer>
+</section>
+
+</main>
+</body>
+</html>

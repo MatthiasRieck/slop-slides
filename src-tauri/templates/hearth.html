@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hearth</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght,SOFT@0,9..144,400..600,100;1,9..144,400..600,100&family=Figtree:wght@400;500;600&display=swap");
+
+    /* Hearth: warm cream canvas, soft Fraunces serif over Figtree, 24px rounded cards and photo frames. */
+    :root {
+      --bg: #FFF8F0;
+      --ink: #2B1D16;
+      --muted: #6F5B50;
+      --accent: #AD4126;
+      --accent-2: #4F6F52;
+      --panel: #F7E7D6;
+      --photo: #EFDCC8;
+      --rule: #E6D3BF;
+      --font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --font-body: "Figtree", "Avenir Next", "Segoe UI", Helvetica, Arial, sans-serif;
+      --c1: #AD4126;
+      --c2: #4F6F52;
+      --c3: #A8740F;
+      --c4: #3F5E7A;
+      --c5: #8C6F5E;
+    }
+
+    /* Frame: 120px side margins; eyebrow + two-line title at the top, footer at the bottom. */
+    .deck { counter-reset: page; }
+    .slide { counter-increment: page; display: flex; flex-direction: column; padding: 72px 120px 48px; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 30px; line-height: 1.4; }
+    .slide * { box-sizing: border-box; }
+    .slide h1, .slide h2, .slide h3, .slide p, .slide ul, .slide ol, .slide figure, .slide blockquote { margin: 0; }
+    .slide h1, .slide h2, .slide h3, .slide .num { font-family: var(--font-display); font-variation-settings: "SOFT" 100; font-weight: 600; letter-spacing: -0.015em; }
+    .slide h3 { font-size: 36px; line-height: 1.2; }
+    .slide em { font-style: italic; color: var(--accent); }
+    .head { flex: none; display: flex; flex-direction: column; gap: 14px; height: 184px; max-width: 1440px; }
+    .eyebrow { font-size: 22px; line-height: 26px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+    .title { font-size: 56px; line-height: 64px; }
+    .body { flex: 1; min-height: 0; margin-top: 44px; display: flex; }
+    .foot { flex: none; display: flex; align-items: center; gap: 20px; height: 36px; margin-top: 32px; font-size: 20px; color: var(--muted); }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 600; color: var(--ink); }
+    .mark { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); }
+    .foot .sec { margin-left: auto; }
+    .page { min-width: 36px; text-align: right; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .page::after { content: counter(page, decimal-leading-zero); }
+
+    /* Shared pieces: cards, notes, lists, image slots. */
+    .card { border-radius: 24px; padding: 40px; background: var(--panel); }
+    .note { font-size: 26px; color: var(--muted); }
+    .source { font-size: 20px; color: var(--muted); }
+    .label { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .points { display: flex; flex-direction: column; gap: 18px; padding-left: 30px; font-size: 28px; }
+    .points li { padding-left: 8px; }
+    .points li::marker { color: var(--accent); }
+    .visual { display: flex; flex-direction: column; gap: 18px; }
+    .visual > figcaption { font-size: 22px; color: var(--muted); }
+    .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border-radius: 24px; background: var(--photo); color: var(--muted); font-size: 20px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+
+    /* Entrance */
+    @keyframes hearth-reveal { from { opacity: 0; scale: 0.98; } to { opacity: 1; } }
+    .slide.active .reveal { animation: hearth-reveal 450ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+
+    /* title + closing: text column left, 700px rounded frame right */
+    .layout-title, .layout-closing { flex-direction: row; gap: 96px; padding: 96px 120px; }
+    .cover { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+    .cover .brand { font-size: 26px; }
+    .cover .mark { width: 28px; height: 28px; }
+    .cover-main { display: flex; flex-direction: column; gap: 28px; }
+    .cover h1, .cover h2 { font-size: 144px; line-height: 0.98; letter-spacing: -0.03em; }
+    .lede { max-width: 800px; font-size: 38px; line-height: 1.32; color: var(--muted); }
+    .byline { font-size: 24px; color: var(--muted); }
+    .byline strong { font-weight: 600; color: var(--ink); }
+    .layout-title .visual { position: relative; flex: none; width: 700px; }
+    .layout-title .tag { position: absolute; left: -72px; bottom: 72px; width: 392px; display: flex; flex-direction: column; gap: 6px; padding: 32px 36px; border-radius: 24px; background: var(--accent); color: var(--bg); }
+    .tag .num { font-size: 84px; line-height: 1; }
+    .tag p { font-size: 24px; line-height: 1.3; color: var(--bg); }
+    .layout-closing .steps { flex: none; width: 700px; display: flex; flex-direction: column; gap: 36px; padding: 64px 56px; background: var(--accent); color: var(--bg); }
+    .steps .label { color: var(--bg); }
+    .steps ol { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 0; list-style: none; }
+    .steps li { display: grid; grid-template-columns: 88px 1fr; padding-top: 28px; border-top: 1px solid rgba(255, 248, 240, 0.35); }
+    .steps .num { font-size: 44px; line-height: 1.1; font-weight: 400; }
+    .steps h3 { margin-bottom: 8px; }
+    .steps p { font-size: 26px; }
+    .contact { display: flex; gap: 64px; font-size: 24px; color: var(--muted); }
+    .contact strong { display: block; font-weight: 600; color: var(--ink); }
+
+    /* section: terracotta divider */
+    .layout-section { --bg: #AD4126; --ink: #FFF8F0; justify-content: space-between; padding: 96px 120px; }
+    .layout-section .top { display: flex; justify-content: space-between; align-items: center; font-size: 26px; }
+    .layout-section .brand { font-size: 26px; }
+    .layout-section .mark { width: 28px; height: 28px; background: var(--ink); }
+    .layout-section .num { font-size: 200px; line-height: 1; font-weight: 400; letter-spacing: -0.03em; }
+    .layout-section h2 { margin-top: 8px; font-size: 136px; line-height: 1; letter-spacing: -0.03em; }
+    .layout-section .lede { margin-top: 40px; padding-top: 32px; max-width: 1000px; border-top: 1px solid rgba(255, 248, 240, 0.45); color: var(--ink); }
+
+    /* agenda */
+    .agenda { width: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: 0; list-style: none; }
+    .agenda li { display: grid; grid-template-columns: 120px 600px 1fr 150px; align-items: center; height: 116px; padding: 0 40px; border-radius: 24px; }
+    .agenda .num { font-size: 48px; font-weight: 400; color: var(--accent); }
+    .agenda h3 { font-size: 38px; }
+    .agenda .time { text-align: right; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .agenda .is-current { background: var(--accent); color: var(--bg); }
+    .agenda .is-current .num, .agenda .is-current .note { color: var(--bg); }
+
+    /* summary: 2 x 2 takeaway cards */
+    .takeaways { width: 100%; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 32px; }
+    .takeaways .card { display: grid; grid-template-columns: 104px 1fr; align-content: center; padding: 40px 48px; }
+    .takeaways .num { font-size: 60px; line-height: 1; font-weight: 400; color: var(--accent); }
+    .takeaways h3 { margin-bottom: 14px; font-size: 38px; }
+
+    /* content */
+    .layout-content .body { gap: 120px; }
+    .layout-content .text { flex: none; width: 1040px; display: flex; flex-direction: column; gap: 44px; }
+    .layout-content .lead { font-size: 36px; line-height: 1.36; }
+    .layout-content .points { gap: 34px; font-size: 30px; }
+    .keyfact { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 48px; background: var(--accent-2); color: var(--bg); }
+    .keyfact .label { color: var(--bg); }
+    .keyfact .num { font-size: 132px; line-height: 1.05; letter-spacing: -0.03em; }
+    .keyfact .big { font-size: 34px; line-height: 1.3; font-weight: 600; }
+    .keyfact .small { margin-top: auto; padding-top: 28px; border-top: 1px solid rgba(255, 248, 240, 0.4); font-size: 24px; }
+
+    /* two-columns */
+    .layout-two-columns .body { gap: 80px; }
+    .col { flex: 1; display: flex; flex-direction: column; gap: 28px; }
+    .col .note { font-size: 28px; }
+    .col .points { gap: 22px; font-size: 30px; }
+    .col + .col { padding-left: 80px; border-left: 1px solid var(--rule); }
+    .col h3 { font-size: 44px; }
+    .col .voice { margin-top: auto; padding-top: 28px; border-top: 1px solid var(--rule); font-family: var(--font-display); font-variation-settings: "SOFT" 100; font-style: italic; font-size: 40px; line-height: 1.25; }
+    .col .voice span { display: block; margin-top: 12px; font-family: var(--font-body); font-style: normal; font-size: 22px; color: var(--muted); }
+
+    /* three-columns + process: cards with a round number badge */
+    .layout-three-columns .body { gap: 32px; }
+    .pillar { flex: 1; display: flex; flex-direction: column; gap: 20px; padding: 44px; }
+    .badge { flex: none; display: flex; align-items: center; justify-content: center; width: 76px; height: 76px; margin-bottom: 12px; border-radius: 50%; background: var(--accent); color: var(--bg); font-size: 32px; }
+    .pillar h3 { font-size: 42px; }
+    .pillar .note { font-size: 28px; }
+    .layout-three-columns .pillar .meta strong { display: block; font-family: var(--font-display); font-variation-settings: "SOFT" 100; font-size: 64px; line-height: 1.1; color: var(--accent); }
+    .pillar .meta { margin-top: auto; padding-top: 24px; border-top: 1px solid var(--rule); font-size: 24px; color: var(--muted); }
+    .pillar .meta strong { font-weight: 600; color: var(--ink); }
+    .layout-process .body { align-items: stretch; }
+    .layout-process .pillar { padding: 40px 36px; }
+    .chevron { flex: none; display: flex; align-items: center; justify-content: center; width: 56px; color: var(--accent); }
+
+    /* image-split */
+    .layout-image-split { display: grid; grid-template-columns: 1fr 720px; grid-template-rows: 184px 1fr auto; column-gap: 96px; }
+    .layout-image-split .body { flex-direction: column; gap: 28px; }
+    .layout-image-split .lead { font-size: 36px; line-height: 1.36; }
+    .layout-image-split .note { font-size: 28px; }
+    .layout-image-split .visual { grid-column: 2; grid-row: 1 / 3; }
+    .layout-image-split .foot { grid-column: 1 / 3; }
+    .facts { display: flex; gap: 56px; margin-top: auto; padding-top: 32px; border-top: 1px solid var(--rule); }
+    .facts .num { font-size: 64px; line-height: 1.1; color: var(--accent); }
+    .facts p { font-size: 24px; color: var(--muted); }
+
+    /* image-full: full-bleed slot with a caption card */
+    .layout-image-full { padding: 0; }
+    .layout-image-full .visual { position: relative; flex: 1; }
+    .layout-image-full .placeholder { border-radius: 0; padding-bottom: 360px; }
+    .layout-image-full figcaption { position: absolute; left: 120px; bottom: 96px; width: 900px; display: flex; flex-direction: column; gap: 18px; padding: 48px 56px; border-radius: 24px; background: var(--bg); color: var(--ink); }
+    .layout-image-full h2 { font-size: 64px; line-height: 1.1; }
+
+    /* statement */
+    .layout-statement { --bg: #F7E7D6; padding-top: 96px; }
+    .layout-statement .say { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 40px; }
+    .layout-statement h2 { max-width: 1560px; font-size: 104px; line-height: 1.1; font-weight: 400; letter-spacing: -0.025em; }
+
+    /* big-stats */
+    .stats { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; }
+    .stat { display: flex; flex-direction: column; padding: 40px 36px; }
+    .stat .num { margin-top: auto; font-size: 116px; line-height: 1; letter-spacing: -0.035em; color: var(--accent); }
+    .stat .what { margin-top: 20px; min-height: 84px; font-size: 32px; line-height: 1.3; font-weight: 600; }
+    .stat .delta { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--rule); font-size: 24px; color: var(--muted); }
+    .stat.is-key { background: var(--accent); color: var(--bg); }
+    .stat.is-key .label, .stat.is-key .num, .stat.is-key .delta { color: var(--bg); }
+    .stat.is-key .delta { border-color: rgba(255, 248, 240, 0.4); }
+
+    /* charts: plot left, takeaway card right */
+    .plot { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .plot .note { margin-bottom: 28px; }
+    .plot .source { margin-top: auto; }
+    .takeaway { flex: none; width: 440px; margin-left: 80px; display: flex; flex-direction: column; gap: 16px; padding: 44px; }
+    .takeaway .num { font-size: 96px; line-height: 1; letter-spacing: -0.03em; color: var(--accent); }
+    .takeaway .big { font-size: 30px; line-height: 1.3; font-weight: 600; }
+    .takeaway .small { margin-top: auto; padding-top: 24px; border-top: 1px solid var(--rule); font-size: 24px; color: var(--muted); }
+    .hbars { display: flex; flex-direction: column; }
+    .hbar { display: grid; grid-template-columns: 300px 1fr; align-items: center; height: 84px; font-size: 28px; }
+    .hbar .track { align-self: stretch; display: flex; align-items: center; gap: 16px; padding-right: 120px; border-left: 2px solid var(--muted); }
+    .hbar .bar { flex: none; height: 48px; border-radius: 6px; background: #D9BFA6; }
+    .hbar .val { font-weight: 600; }
+    .hbar.is-key .cat { font-weight: 600; }
+    .hbar.is-key .bar { background: var(--c1); }
+    .hbar.is-key .val { color: var(--c1); }
+    .lines { position: relative; display: grid; grid-template-columns: 72px 1300px 1fr; font-size: 24px; color: var(--muted); }
+    .lines svg { display: block; }
+    .lines .y, .lines .x, .lines .end { position: relative; }
+    .lines .x { grid-column: 2 / 4; height: 44px; }
+    .lines .y span { position: absolute; right: 20px; translate: 0 -50%; }
+    .lines .x span { position: absolute; top: 12px; translate: -50% 0; }
+    .lines .end span { position: absolute; left: 4px; translate: 0 -50%; white-space: nowrap; font-size: 26px; font-weight: 600; }
+    .lines .end .is-key { color: var(--c1); }
+    .layout-donut-chart .body { align-items: center; gap: 88px; }
+    .donut { position: relative; flex: none; width: 480px; height: 480px; }
+    .donut svg { display: block; }
+    .donut .total { position: absolute; left: 0; top: 0; width: 480px; height: 480px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+    .donut .num { font-size: 84px; line-height: 1; letter-spacing: -0.03em; }
+    .legend { flex: 1; display: flex; flex-direction: column; padding: 0; list-style: none; font-size: 28px; }
+    .legend li { display: grid; grid-template-columns: 40px 1fr 120px 90px; align-items: center; height: 84px; border-bottom: 1px solid var(--rule); }
+    .legend .sw { width: 22px; height: 22px; border-radius: 50%; }
+    .legend .amt { text-align: right; color: var(--muted); }
+    .legend .pct { text-align: right; font-weight: 600; }
+    .layout-donut-chart .takeaway { margin-left: 0; align-self: stretch; }
+
+    /* table */
+    .layout-table .body { flex-direction: column; }
+    .layout-table table { width: 100%; border-collapse: collapse; font-size: 28px; font-variant-numeric: tabular-nums lining-nums; }
+    .layout-table th { height: 56px; padding: 0 28px; border-bottom: 2px solid var(--ink); text-align: left; vertical-align: middle; font-size: 20px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .layout-table td { height: 76px; padding: 0 28px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+    .layout-table .n { text-align: right; }
+    .layout-table td:first-child { font-weight: 600; }
+    .layout-table .is-key td { background: var(--panel); font-weight: 600; }
+    .layout-table .is-key td:last-child { color: var(--accent); }
+    .layout-table .total td { border-bottom: 0; border-top: 2px solid var(--ink); font-weight: 600; }
+    .layout-table .source { margin-top: auto; }
+
+    /* comparison: row labels, option A card, recommended option B card */
+    .layout-comparison .body { gap: 32px; }
+    .option { flex: 1; display: flex; flex-direction: column; padding: 0 44px; }
+    .option.is-labels { flex: none; width: 280px; padding: 0; background: none; }
+    .option > * { display: flex; align-items: center; height: 108px; border-top: 1px solid var(--rule); font-size: 28px; }
+    .option > .opt-head { flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; height: 124px; border-top: 0; }
+    .opt-head .sub { font-size: 22px; color: var(--muted); }
+    .option.is-labels > * { font-size: 20px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .option.is-pick { background: var(--accent); color: var(--bg); }
+    .option.is-pick > * { border-color: rgba(255, 248, 240, 0.35); font-weight: 600; }
+    .option.is-pick .sub { color: var(--bg); font-weight: 400; }
+
+    /* timeline */
+    .layout-timeline .body { align-items: center; }
+    .track-line { position: relative; width: 100%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 32px; }
+    .axis { position: absolute; left: 0; right: 0; top: 84px; height: 4px; border-radius: 2px; background: var(--rule); }
+    .stop { position: relative; display: flex; flex-direction: column; }
+    .stop .num { font-size: 46px; line-height: 52px; color: var(--accent); }
+    .stop .dot { width: 28px; height: 28px; margin: 20px 0 32px; border: 4px solid var(--accent); border-radius: 50%; background: var(--bg); }
+    .stop.is-now .dot { background: var(--accent); }
+    .stop .card { flex: 1; display: flex; flex-direction: column; gap: 16px; min-height: 320px; padding: 36px 32px; }
+    .stop h3 { font-size: 34px; }
+    .stop .note { font-size: 26px; }
+
+    /* matrix */
+    .layout-matrix .body { gap: 72px; }
+    .quad { flex: none; display: grid; grid-template-columns: 176px 440px 440px; grid-template-rows: 1fr 1fr 40px; gap: 16px; }
+    .quad .card { display: flex; flex-direction: column; gap: 10px; padding: 32px 36px; }
+    .quad .card p { font-size: 24px; color: var(--muted); }
+    .quad .card .who { margin-top: auto; font-weight: 600; color: var(--ink); }
+    .quad .is-key { background: var(--accent); color: var(--bg); }
+    .quad .is-key p, .quad .is-key .who { color: var(--bg); }
+    .quad .ax { align-self: start; padding-top: 32px; }
+    .quad .ax.low { align-self: end; padding: 0 0 32px; }
+    .quad .ax.x { grid-column: 2; align-self: center; padding: 0 0 0 36px; }
+    .quad .ax.x.high { grid-column: 3; padding: 0 36px 0 0; text-align: right; }
+    .reading { flex: 1; display: flex; flex-direction: column; gap: 28px; }
+    .reading .lead { font-size: 32px; line-height: 1.35; }
+    .reading .small { margin-top: auto; padding-top: 24px; border-top: 1px solid var(--rule); font-size: 22px; color: var(--muted); }
+
+    /* quote */
+    .layout-quote { padding-top: 96px; }
+    .layout-quote .say { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+    .quote-mark { height: 150px; font-family: var(--font-display); font-size: 300px; line-height: 1; font-weight: 600; color: var(--accent); }
+    .layout-quote blockquote { max-width: 1600px; font-family: var(--font-display); font-variation-settings: "SOFT" 100; font-size: 84px; line-height: 1.16; letter-spacing: -0.02em; }
+    .who-says { display: flex; align-items: center; gap: 28px; margin-top: 56px; }
+    .portrait { flex: none; display: flex; align-items: center; justify-content: center; width: 104px; height: 104px; border-radius: 50%; background: var(--photo); font-family: var(--font-display); font-size: 36px; font-weight: 600; color: var(--muted); }
+    .who-says .name { font-size: 30px; font-weight: 600; }
+    .who-says .role { font-size: 24px; color: var(--muted); }
+
+    /* team */
+    .people { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; }
+    .person { display: flex; flex-direction: column; gap: 10px; }
+    .person .portrait { width: 100%; height: 400px; margin-bottom: 22px; border-radius: 24px; font-size: 96px; font-weight: 400; }
+    .person h3 { font-size: 36px; }
+    .person .role { font-size: 24px; font-weight: 600; letter-spacing: 0.04em; color: var(--accent); }
+    .person .note { margin-top: 6px; font-size: 26px; }
+  </style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide layout-title" id="title">
+  <div class="cover">
+    <div class="brand reveal"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div>
+    <div class="cover-main">
+      <p class="eyebrow reveal">Impact report 2026</p>
+      <h1 class="reveal reveal-delay-1">Every child a&nbsp;reader</h1>
+      <p class="lede reveal reveal-delay-2">How 612 volunteer mentors helped 4,280 children on the coast into&nbsp;books.</p>
+    </div>
+    <p class="byline reveal reveal-delay-3"><strong>Marta Ellingham</strong>, Director · Annual gathering, 12&nbsp;December&nbsp;2026</p>
+  </div>
+  <figure class="visual reveal reveal-delay-2">
+    <div class="placeholder">
+      <svg viewBox="0 0 48 48" width="72" height="72" aria-hidden="true"><rect x="5" y="9" width="38" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="19" r="3.5" fill="currentColor"/><polyline points="8,35 19,25 26,31 33,23 40,30" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span>Image</span>
+    </div>
+    <figcaption class="tag"><span class="num">4,280</span><p>children read with their own mentor this year</p></figcaption>
+  </figure>
+</section>
+
+<section class="slide layout-section" id="section">
+  <div class="top reveal">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div>
+    <span>Part two of four</span>
+  </div>
+  <div class="reveal reveal-delay-1">
+    <div class="num">02</div>
+    <h2>What changed</h2>
+    <p class="lede">A year of results from six towns and 38&nbsp;schools.</p>
+  </div>
+</section>
+
+<section class="slide layout-agenda" id="agenda">
+  <header class="head reveal">
+    <p class="eyebrow">This afternoon</p>
+    <h2 class="title">Four short chapters, then the floor is yours</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <ol class="agenda">
+      <li><span class="num">01</span><h3>The year in brief</h3><span class="note">Who we reached and where</span><span class="time">14:00</span></li>
+      <li class="is-current"><span class="num">02</span><h3>What changed</h3><span class="note">Reading results from six towns</span><span class="time">14:15</span></li>
+      <li><span class="num">03</span><h3>How it works</h3><span class="note">One child, one mentor, one year</span><span class="time">14:40</span></li>
+      <li><span class="num">04</span><h3>Where we go next</h3><span class="note">Two new towns and the plan for 2027</span><span class="time">15:00</span></li>
+      <li><span class="num">05</span><h3>Questions and tea</h3><span class="note">Meet the mentors in the foyer</span><span class="time">15:20</span></li>
+    </ol>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">Impact report 2026</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-summary" id="summary">
+  <header class="head reveal">
+    <p class="eyebrow">Summary</p>
+    <h2 class="title">In 2026 we reached a third more children, and more of them now read at the level expected for their age</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="takeaways">
+      <div class="card"><span class="num">01</span><div><h3>We reached 4,280 children</h3><p class="note">That is 36% more than in 2025, across 38 schools in six coastal towns.</p></div></div>
+      <div class="card"><span class="num">02</span><div><h3>71% now read at the expected level</h3><p class="note">Up from 66% last year, and seven points behind their classmates.</p></div></div>
+      <div class="card"><span class="num">03</span><div><h3>One mentor all year works best</h3><p class="note">These children gained 14.2 months of reading age in a single school year.</p></div></div>
+      <div class="card"><span class="num">04</span><div><h3>Two more towns are ready to start</h3><p class="note">Kelsea and Thornwick have the need and the volunteers to open in March.</p></div></div>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">The year in brief</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-content" id="content">
+  <header class="head reveal">
+    <p class="eyebrow">Our approach</p>
+    <h2 class="title">We pair each child with one trusted adult, because reading grows out of a relationship</h2>
+  </header>
+  <div class="body">
+    <div class="text reveal reveal-delay-1">
+      <p class="lead">Teachers refer children who have fallen a year or more behind. Each child then reads with the same volunteer, in school, all&nbsp;year.</p>
+      <ul class="points">
+        <li>The child chooses the book, so every session starts with something they want to&nbsp;read.</li>
+        <li>Mentors are trained for six hours and vetted before they meet a child.</li>
+        <li>Teachers, mentors and families look at progress together once a term.</li>
+        <li>Nothing is charged to families, and schools pay a small partnership fee.</li>
+      </ul>
+    </div>
+    <aside class="card keyfact reveal reveal-delay-2">
+      <p class="label">The rhythm</p>
+      <p class="num">2 × 30</p>
+      <p class="big">Two half-hour sessions a week, for 36 weeks.</p>
+      <p class="small">Same mentor, same quiet corner, same time of day.</p>
+    </aside>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">How it works</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-two-columns" id="two-columns">
+  <header class="head reveal">
+    <p class="eyebrow">Listening</p>
+    <h2 class="title">Children and teachers describe the same change in different words</h2>
+  </header>
+  <div class="body">
+    <div class="col reveal reveal-delay-1">
+      <h3>What children tell us</h3>
+      <p class="note">We asked 1,150 children what had changed for them since September.</p>
+      <ul class="points">
+        <li>84% say they now enjoy reading aloud.</li>
+        <li>Three in four have a favourite book.</li>
+        <li>Most name their mentor as someone they trust.</li>
+      </ul>
+      <p class="voice">“She waits for me. I don’t have to&nbsp;rush.”<span>Year 3 pupil, Morven Bay</span></p>
+    </div>
+    <div class="col reveal reveal-delay-2">
+      <h3>What teachers tell us</h3>
+      <p class="note">All 38 partner schools answered our end-of-year survey.</p>
+      <ul class="points">
+        <li>89% see more confidence in class.</li>
+        <li>Mentored children miss fewer school days.</li>
+        <li>Two in three want places for more pupils.</li>
+      </ul>
+      <p class="voice">“He puts his hand up now. That is&nbsp;new.”<span>Class teacher, Saltby</span></p>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">What changed</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-three-columns" id="three-columns">
+  <header class="head reveal">
+    <p class="eyebrow">What makes it work</p>
+    <h2 class="title">Three simple things make a pairing work, and none of them costs much</h2>
+  </header>
+  <div class="body">
+    <div class="card pillar reveal reveal-delay-1">
+      <span class="badge num">1</span>
+      <h3>The same adult</h3>
+      <p class="note">Trust takes weeks to build. A child who knows who is coming settles faster and reads more.</p>
+      <p class="meta"><strong>92%</strong> of sessions attended</p>
+    </div>
+    <div class="card pillar reveal reveal-delay-2">
+      <span class="badge num">2</span>
+      <h3>The child’s choice</h3>
+      <p class="note">Football annuals, comics, recipe books. When children pick, they turn up wanting to read.</p>
+      <p class="meta"><strong>31</strong> books finished per child</p>
+    </div>
+    <div class="card pillar reveal reveal-delay-3">
+      <span class="badge num">3</span>
+      <h3>A quiet corner</h3>
+      <p class="note">Two chairs away from the classroom. No tests, no audience, and room to get a word wrong.</p>
+      <p class="meta"><strong>38</strong> schools with a reading nook</p>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">How it works</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-split" id="image-split">
+  <header class="head reveal">
+    <p class="eyebrow">Saltby</p>
+    <h2 class="title">A library became the town’s reading room</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <p class="lead">When Saltby Primary ran out of quiet space, the town library opened its doors two mornings a week.</p>
+    <p class="note">Mentors now walk their children across the square. Parents drop in at the end of the day, and library memberships among partner families have&nbsp;doubled.</p>
+    <div class="facts">
+      <div><p class="num">820</p><p>children paired in Saltby</p></div>
+      <div><p class="num">121</p><p>mentors from the town</p></div>
+      <div><p class="num">73%</p><p>at the expected level</p></div>
+    </div>
+  </div>
+  <figure class="visual reveal reveal-delay-2">
+    <div class="placeholder">
+      <svg viewBox="0 0 48 48" width="72" height="72" aria-hidden="true"><rect x="5" y="9" width="38" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="19" r="3.5" fill="currentColor"/><polyline points="8,35 19,25 26,31 33,23 40,30" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span>Image</span>
+    </div>
+    <figcaption>Tuesday morning sessions in the Saltby library children’s room.</figcaption>
+  </figure>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">What changed</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-full" id="image-full">
+  <figure class="visual">
+    <div class="placeholder">
+      <svg viewBox="0 0 48 48" width="96" height="96" aria-hidden="true"><rect x="5" y="9" width="38" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="19" r="3.5" fill="currentColor"/><polyline points="8,35 19,25 26,31 33,23 40,30" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      <span>Full-bleed image</span>
+    </div>
+    <figcaption class="reveal">
+      <p class="eyebrow">Harwick, June 2026</p>
+      <h2>Thirty minutes that belong to one child</h2>
+      <p class="note">Mentor Odile and Sam, aged seven, on the last session of their&nbsp;year.</p>
+    </figcaption>
+  </figure>
+</section>
+
+<section class="slide layout-statement" id="statement">
+  <div class="say">
+    <p class="eyebrow reveal">What we have learned</p>
+    <h2 class="reveal reveal-delay-1">Reading is not taught in a term. It is built, week by week, by <em>one adult who keeps showing&nbsp;up.</em></h2>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">How it works</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-big-stats" id="big-stats">
+  <header class="head reveal">
+    <p class="eyebrow">The year in numbers</p>
+    <h2 class="title">More children, more mentors and better results than in any year since we began</h2>
+  </header>
+  <div class="body">
+    <div class="stats">
+      <div class="card stat is-key reveal reveal-delay-1"><p class="label">Children</p><p class="num">4,280</p><p class="what">children paired with a&nbsp;mentor</p><p class="delta">+36% on 2025</p></div>
+      <div class="card stat reveal reveal-delay-2"><p class="label">Mentors</p><p class="num">612</p><p class="what">trained volunteers reading every week</p><p class="delta">+140 since last year</p></div>
+      <div class="card stat reveal reveal-delay-3"><p class="label">Schools</p><p class="num">38</p><p class="what">partner schools in six&nbsp;towns</p><p class="delta">9 joined this year</p></div>
+      <div class="card stat reveal reveal-delay-4"><p class="label">Results</p><p class="num">71%</p><p class="what">reading at the expected level</p><p class="delta">up from 66% in 2025</p></div>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">The year in brief</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-bar-chart" id="bar-chart">
+  <header class="head reveal">
+    <p class="eyebrow">Reading progress</p>
+    <h2 class="title">Children who keep one mentor all year gain more than twice as much as children without support</h2>
+  </header>
+  <div class="body">
+    <div class="plot reveal reveal-delay-1">
+      <p class="note">Average reading-age gain in months over the 2025–26 school year, by type of support</p>
+      <div class="hbars">
+        <div class="hbar is-key"><span class="cat">One mentor all year</span><div class="track"><div class="bar" style="width: 94.7%"></div><span class="val">14.2</span></div></div>
+        <div class="hbar"><span class="cat">Two mentors</span><div class="track"><div class="bar" style="width: 77.3%"></div><span class="val">11.6</span></div></div>
+        <div class="hbar"><span class="cat">Rotating mentors</span><div class="track"><div class="bar" style="width: 60.7%"></div><span class="val">9.1</span></div></div>
+        <div class="hbar"><span class="cat">Small reading group</span><div class="track"><div class="bar" style="width: 56%"></div><span class="val">8.4</span></div></div>
+        <div class="hbar"><span class="cat">Library drop-in</span><div class="track"><div class="bar" style="width: 48.7%"></div><span class="val">7.3</span></div></div>
+        <div class="hbar"><span class="cat">No programme</span><div class="track"><div class="bar" style="width: 40%"></div><span class="val">6.0</span></div></div>
+      </div>
+      <p class="source">Source: Tidewater Reading Trust, standardised reading assessments, September 2025 and June 2026.</p>
+    </div>
+    <aside class="card takeaway reveal reveal-delay-2">
+      <p class="label">Takeaway</p>
+      <p class="num">+8.2</p>
+      <p class="big">months of extra progress with one mentor, compared with no&nbsp;programme.</p>
+      <p class="small">From 2027 every pairing starts the year with a single mentor.</p>
+    </aside>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">What changed</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-line-chart" id="line-chart">
+  <header class="head reveal">
+    <p class="eyebrow">Closing the gap</p>
+    <h2 class="title">Mentored children have closed most of the gap to their classmates in five years</h2>
+  </header>
+  <div class="body">
+    <div class="plot reveal reveal-delay-1">
+      <p class="note">Share of children reading at the expected level for their age at the end of each school year, in %</p>
+      <div class="lines">
+        <div class="y"><span style="top: 10px">80</span><span style="top: 170px">60</span><span style="top: 330px">40</span><span style="top: 490px">20</span></div>
+        <svg viewBox="0 0 1300 500" width="1300" height="500" aria-hidden="true">
+          <line x1="0" y1="10" x2="1300" y2="10" stroke="#E6D3BF" stroke-width="2"/>
+          <line x1="0" y1="170" x2="1300" y2="170" stroke="#E6D3BF" stroke-width="2"/>
+          <line x1="0" y1="330" x2="1300" y2="330" stroke="#E6D3BF" stroke-width="2"/>
+          <line x1="0" y1="490" x2="1300" y2="490" stroke="#6F5B50" stroke-width="2"/>
+          <polyline points="20,42 272,50 524,34 776,34 1028,26 1280,26" fill="none" stroke="#8C6F5E" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+          <polyline points="20,354 272,346 524,330 776,322 1028,306 1280,298" fill="none" stroke="#C9AE94" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+          <polyline points="20,346 272,298 524,234 776,178 1028,122 1280,82" fill="none" stroke="#AD4126" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="1280" cy="26" r="6" fill="#8C6F5E"/>
+          <circle cx="1280" cy="298" r="6" fill="#C9AE94"/>
+          <circle cx="20" cy="346" r="9" fill="#AD4126"/>
+          <circle cx="1280" cy="82" r="9" fill="#AD4126"/>
+        </svg>
+        <div class="end"><span style="top: 26px">Classmates 78%</span><span class="is-key" style="top: 82px">Mentored children 71%</span><span style="top: 298px">Waiting list 44%</span></div>
+        <div class="x"><span style="left: 20px">2021</span><span style="left: 272px">2022</span><span style="left: 524px">2023</span><span style="left: 776px">2024</span><span style="left: 1028px">2025</span><span style="left: 1280px">2026</span></div>
+      </div>
+      <p class="source">Source: Tidewater Reading Trust and partner school assessment data, 2021–2026. Mentored children started at 38% in 2021.</p>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">What changed</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-donut-chart" id="donut-chart">
+  <header class="head reveal">
+    <p class="eyebrow">Where the money comes from</p>
+    <h2 class="title">Grants still carry almost half of our income, so we are growing local giving</h2>
+  </header>
+  <div class="body">
+    <div class="donut reveal reveal-delay-1">
+      <svg viewBox="0 0 42 42" width="480" height="480" aria-hidden="true">
+        <g transform="rotate(-90 21 21)" fill="none" stroke-width="5.4">
+          <circle cx="21" cy="21" r="15.9155" stroke="#AD4126" stroke-dasharray="45.5 54.5" stroke-dashoffset="0"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#4F6F52" stroke-dasharray="23.5 76.5" stroke-dashoffset="-46"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#A8740F" stroke-dasharray="14.5 85.5" stroke-dashoffset="-70"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#3F5E7A" stroke-dasharray="9.5 90.5" stroke-dashoffset="-85"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#8C6F5E" stroke-dasharray="4.5 95.5" stroke-dashoffset="-95"/>
+        </g>
+      </svg>
+      <div class="total"><span class="num">£1.84m</span><span class="label">Income 2026</span></div>
+    </div>
+    <ul class="legend reveal reveal-delay-2">
+      <li><span class="sw" style="background: var(--c1)" aria-hidden="true"></span><span>Grants and foundations</span><span class="amt">£846k</span><span class="pct">46%</span></li>
+      <li><span class="sw" style="background: var(--c2)" aria-hidden="true"></span><span>Individual donors</span><span class="amt">£442k</span><span class="pct">24%</span></li>
+      <li><span class="sw" style="background: var(--c3)" aria-hidden="true"></span><span>School partnerships</span><span class="amt">£276k</span><span class="pct">15%</span></li>
+      <li><span class="sw" style="background: var(--c4)" aria-hidden="true"></span><span>Local employers</span><span class="amt">£184k</span><span class="pct">10%</span></li>
+      <li><span class="sw" style="background: var(--c5)" aria-hidden="true"></span><span>Events and legacies</span><span class="amt">£92k</span><span class="pct">5%</span></li>
+    </ul>
+    <aside class="card takeaway reveal reveal-delay-3">
+      <p class="label">Takeaway</p>
+      <p class="num">£430</p>
+      <p class="big">pays for one child’s year of reading with a mentor.</p>
+      <p class="small">Regular givers grew from 1,900 to 2,600 this year.</p>
+    </aside>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">The year in brief</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-table" id="table">
+  <header class="head reveal">
+    <p class="eyebrow">Town by town</p>
+    <h2 class="title">Harwick leads on results, and Port Callow reached 66% in its first full year</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <table>
+      <thead>
+        <tr><th>Town</th><th class="n">Schools</th><th class="n">Children</th><th class="n">Mentors</th><th class="n">At expected level</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Harwick</td><td class="n">9</td><td class="n">1,040</td><td class="n">148</td><td class="n">74%</td></tr>
+        <tr><td>Saltby</td><td class="n">7</td><td class="n">820</td><td class="n">121</td><td class="n">73%</td></tr>
+        <tr><td>Morven Bay</td><td class="n">6</td><td class="n">690</td><td class="n">96</td><td class="n">71%</td></tr>
+        <tr><td>Dunmere</td><td class="n">6</td><td class="n">640</td><td class="n">92</td><td class="n">70%</td></tr>
+        <tr><td>Eastfleet</td><td class="n">5</td><td class="n">580</td><td class="n">84</td><td class="n">68%</td></tr>
+        <tr class="is-key"><td>Port Callow · joined 2025</td><td class="n">5</td><td class="n">510</td><td class="n">71</td><td class="n">66%</td></tr>
+        <tr class="total"><td>All towns</td><td class="n">38</td><td class="n">4,280</td><td class="n">612</td><td class="n">71%</td></tr>
+      </tbody>
+    </table>
+    <p class="source">Source: Tidewater Reading Trust programme records and June 2026 reading assessments.</p>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">What changed</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-comparison" id="comparison">
+  <header class="head reveal">
+    <p class="eyebrow">Our model</p>
+    <h2 class="title">One mentor all year costs £60 more per child and delivers five more months of progress</h2>
+  </header>
+  <div class="body">
+    <div class="option is-labels reveal">
+      <div class="opt-head"></div>
+      <div>Relationship</div><div>Sessions</div><div>Attendance</div><div>Reading gain</div><div>Cost per child</div>
+    </div>
+    <div class="card option reveal reveal-delay-1">
+      <div class="opt-head"><h3>Rotating mentors</h3><span class="sub">How we worked until 2024</span></div>
+      <div>A different adult most weeks</div><div>One 45-minute session a week</div><div>81% of sessions attended</div><div>9.1 months in a school year</div><div>£370 a year</div>
+    </div>
+    <div class="card option is-pick reveal reveal-delay-2">
+      <div class="opt-head"><h3>One mentor all year</h3><span class="sub">Recommended for every pairing from 2027</span></div>
+      <div>The same adult for 36 weeks</div><div>Two 30-minute sessions a week</div><div>92% of sessions attended</div><div>14.2 months in a school year</div><div>£430 a year</div>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">How it works</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-timeline" id="timeline">
+  <header class="head reveal">
+    <p class="eyebrow">Plan for 2027</p>
+    <h2 class="title">Next year we open in two more towns and read with 5,500&nbsp;children</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="track-line">
+      <div class="axis" aria-hidden="true"></div>
+      <div class="stop is-now"><p class="num">January</p><div class="dot" aria-hidden="true"></div><div class="card"><h3>Mentor drive</h3><p class="note">Recruit 150 new mentors through libraries and local employers.</p></div></div>
+      <div class="stop"><p class="num">March</p><div class="dot" aria-hidden="true"></div><div class="card"><h3>Two new towns</h3><p class="note">Open in Kelsea and Thornwick with four schools each.</p></div></div>
+      <div class="stop"><p class="num">June</p><div class="dot" aria-hidden="true"></div><div class="card"><h3>Summer book clubs</h3><p class="note">Keep 1,200 children reading through the long holiday.</p></div></div>
+      <div class="stop"><p class="num">September</p><div class="dot" aria-hidden="true"></div><div class="card"><h3>46 schools</h3><p class="note">Every pairing starts the school year with a single mentor.</p></div></div>
+      <div class="stop"><p class="num">December</p><div class="dot" aria-hidden="true"></div><div class="card"><h3>5,500 children</h3><p class="note">Publish the 2027 results and agree the plan for 2028.</p></div></div>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">Where we go next</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-process" id="process">
+  <header class="head reveal">
+    <p class="eyebrow">A pairing, step by step</p>
+    <h2 class="title">Every pairing follows the same four steps, from referral to review</h2>
+  </header>
+  <div class="body">
+    <div class="card pillar reveal reveal-delay-1"><span class="badge num">1</span><h3>Refer</h3><p class="note">Teachers put forward children who read a year or more behind.</p><p class="meta"><strong>Each September</strong></p></div>
+    <div class="chevron" aria-hidden="true"><svg viewBox="0 0 24 48" width="24" height="48"><polyline points="6,8 18,24 6,40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="card pillar reveal reveal-delay-2"><span class="badge num">2</span><h3>Match</h3><p class="note">We pair each child with a trained, vetted mentor from their own town.</p><p class="meta"><strong>Within two weeks</strong></p></div>
+    <div class="chevron" aria-hidden="true"><svg viewBox="0 0 24 48" width="24" height="48"><polyline points="6,8 18,24 6,40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="card pillar reveal reveal-delay-3"><span class="badge num">3</span><h3>Read</h3><p class="note">Two half-hour sessions a week with a book the child&nbsp;chose.</p><p class="meta"><strong>For 36 weeks</strong></p></div>
+    <div class="chevron" aria-hidden="true"><svg viewBox="0 0 24 48" width="24" height="48"><polyline points="6,8 18,24 6,40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="card pillar reveal reveal-delay-4"><span class="badge num">4</span><h3>Review</h3><p class="note">Teacher, mentor and family set the next goal&nbsp;together.</p><p class="meta"><strong>Once a term</strong></p></div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">How it works</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-matrix" id="matrix">
+  <header class="head reveal">
+    <p class="eyebrow">Where to grow</p>
+    <h2 class="title">Kelsea and Thornwick combine high need with enough volunteers to start now</h2>
+  </header>
+  <div class="body">
+    <div class="quad reveal reveal-delay-1">
+      <span class="label ax">Higher need</span>
+      <div class="card"><h3>Recruit first</h3><p>Many children behind, too few mentors yet.</p><p class="who">Aldersea, Greywater</p></div>
+      <div class="card is-key"><h3>Start now</h3><p>Many children behind and mentors ready.</p><p class="who">Kelsea, Thornwick</p></div>
+      <span class="label ax low">Lower need</span>
+      <div class="card"><h3>Wait</h3><p>Neither the need nor the volunteers today.</p><p class="who">Brinmouth</p></div>
+      <div class="card"><h3>Hand over</h3><p>Schools can run pairings with light support.</p><p class="who">Harwick, Saltby</p></div>
+      <span class="label ax x">Few volunteers</span>
+      <span class="label ax x high">Many volunteers</span>
+    </div>
+    <div class="reading reveal reveal-delay-2">
+      <p class="lead">We scored seven towns on need and on the number of adults ready to&nbsp;volunteer.</p>
+      <ul class="points">
+        <li>In Kelsea and Thornwick, 46% of children read below the expected&nbsp;level.</li>
+        <li>Both towns already have more than 60 volunteers signed up.</li>
+        <li>Aldersea needs a mentor drive before any pairing begins.</li>
+      </ul>
+      <p class="small">Need: share of children below the expected level. Volunteers: adults registered per 100 children.</p>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">Where we go next</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-quote" id="quote">
+  <div class="say">
+    <div class="quote-mark reveal" aria-hidden="true">“</div>
+    <blockquote class="reveal reveal-delay-1">He used to hide his book under the desk. Last week he asked if he could read to the whole&nbsp;class.</blockquote>
+    <div class="who-says reveal reveal-delay-2">
+      <div class="portrait" aria-hidden="true">IF</div>
+      <div><p class="name">Imogen Farrow</p><p class="role">Year 3 teacher, Saltby Primary School</p></div>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">What changed</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-team" id="team">
+  <header class="head reveal">
+    <p class="eyebrow">Who we are</p>
+    <h2 class="title">A small staff team stands behind 612 volunteer mentors</h2>
+  </header>
+  <div class="body">
+    <div class="people">
+      <div class="person reveal reveal-delay-1"><div class="portrait" aria-hidden="true">ME</div><h3>Marta Ellingham</h3><p class="role">Director</p><p class="note">Former primary head; founded the Trust in Harwick in 2019.</p></div>
+      <div class="person reveal reveal-delay-2"><div class="portrait" aria-hidden="true">JO</div><h3>Jonas Okafor</h3><p class="role">Head of Mentoring</p><p class="note">Trains and supports every new mentor through their first term.</p></div>
+      <div class="person reveal reveal-delay-3"><div class="portrait" aria-hidden="true">PV</div><h3>Priya Venn</h3><p class="role">Schools Partnerships</p><p class="note">Works with 38 head teachers on referrals and reading nooks.</p></div>
+      <div class="person reveal reveal-delay-4"><div class="portrait" aria-hidden="true">TB</div><h3>Tomas Brandt</h3><p class="role">Learning and Evidence</p><p class="note">Runs the reading assessments and publishes our results.</p></div>
+    </div>
+  </div>
+  <footer class="foot"><div class="brand"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div><span class="sec">The year in brief</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-closing" id="closing">
+  <div class="cover">
+    <div class="brand reveal"><span class="mark" aria-hidden="true"></span><span>Tidewater Reading Trust</span></div>
+    <div class="cover-main">
+      <p class="eyebrow reveal">Impact report 2026</p>
+      <h2 class="reveal reveal-delay-1">Thank you</h2>
+      <p class="lede reveal reveal-delay-2">To every mentor, teacher, family and funder who gave a child an hour a week this year.</p>
+    </div>
+    <div class="contact reveal reveal-delay-3">
+      <p><strong>Marta Ellingham</strong>marta@tidewaterreading.example</p>
+      <p><strong>Become a mentor</strong>tidewaterreading.example/mentor</p>
+    </div>
+  </div>
+  <aside class="card steps reveal reveal-delay-2">
+    <p class="label">Three ways to help in 2027</p>
+    <ol>
+      <li><span class="num">1</span><div><h3>Read with a child</h3><p>Give one hour a week, starting in&nbsp;January.</p></div></li>
+      <li><span class="num">2</span><div><h3>Fund a pairing</h3><p>£430 pays for one child’s year of&nbsp;reading.</p></div></li>
+      <li><span class="num">3</span><div><h3>Open a door</h3><p>Introduce us to a school or employer in Kelsea or Thornwick.</p></div></li>
+    </ol>
+  </aside>
+</section>
+
+</main>
+</body>
+</html>

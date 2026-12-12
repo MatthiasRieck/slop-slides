@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boardroom</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600&family=Spectral:ital,wght@0,400;0,500;1,400&display=swap");
+
+    /* Boardroom: dark navy and gold for finance, board and investor decks.
+       Signature: serif action title sitting on a 2px gold rule, right-aligned figures,
+       a KPI strip along the bottom. Grid: 112px side margins, body 1696 x 642px. */
+    :root {
+      --bg: #0B1B2B;
+      --ink: #F2EFE8;
+      --muted: #9FB0C0;
+      --accent: #D4A94E;
+      --accent-2: #6FB3D9;
+      --panel: #12283D;
+      --rule: #27425C;
+      --ctx: #4F6C88;
+      --ctx-2: #35526C;
+      --font-display: "Spectral", "Iowan Old Style", Georgia, "Times New Roman", serif;
+      --font-body: "Libre Franklin", "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --c1: #D4A94E;
+      --c2: #6FB3D9;
+      --c3: #8FD1B5;
+      --c4: #E08D79;
+      --c5: #B7A6E0;
+    }
+
+    /* Base */
+    .deck { counter-reset: page; }
+    .slide {
+      counter-increment: page;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+      padding: 64px 112px 36px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 28px;
+      line-height: 1.45;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    .slide * { box-sizing: border-box; }
+    .slide :where(h1, h2, h3, h4, p, ul, ol, figure, blockquote) { margin: 0; }
+    .slide h1, .slide h2, .slide h3 { font-family: var(--font-display); font-weight: 500; }
+    .slide strong { font-weight: 600; color: var(--ink); }
+
+    /* Entrance */
+    @keyframes boardroom-reveal { from { opacity: 0; translate: 0 8px; } to { opacity: 1; } }
+    .slide.active .reveal { animation: boardroom-reveal 350ms ease-out both; }
+
+    /* Frame: head (eyebrow, title on the gold rule, optional key figure), body, foot */
+    .head { flex: none; display: flex; align-items: flex-end; justify-content: space-between; gap: 72px; height: 210px; padding-bottom: 22px; border-bottom: 2px solid var(--accent); }
+    .head-text { display: flex; flex-direction: column; justify-content: space-between; height: 100%; max-width: 1380px; }
+    .slide .eyebrow, .slide .label { font-size: 20px; line-height: 24px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+    .slide .eyebrow { color: var(--accent); }
+    .slide .label { color: var(--muted); }
+    .title { font-size: 56px; line-height: 1.16; letter-spacing: -0.005em; text-wrap: balance; }
+    .head-figure { flex: none; text-align: right; }
+    .fig { font-family: var(--font-display); font-weight: 500; line-height: 1; }
+    .head-figure .fig { font-size: 84px; color: var(--accent); }
+    .head-figure .label { margin-top: 10px; }
+    .body { flex: 1; min-height: 0; display: grid; margin: 44px 0 28px; }
+    .foot { flex: none; display: flex; align-items: center; height: 56px; border-top: 1px solid var(--rule); font-size: 20px; color: var(--muted); letter-spacing: 0.04em; }
+    .foot > * { flex: 1; }
+    .foot-mid { text-align: center; }
+    .page { text-align: right; }
+    .page::after { content: counter(page, decimal-leading-zero); }
+    .logo { display: flex; align-items: center; gap: 14px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink); }
+    .logo-mark { flex: none; width: 12px; height: 12px; background: var(--accent); }
+
+    /* Shared pieces */
+    .bullets { padding-left: 30px; list-style: square; color: var(--muted); }
+    .bullets li { padding-left: 14px; }
+    .bullets li + li { margin-top: 22px; }
+    .bullets li::marker { color: var(--accent); }
+    .figrow { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 20px 0 0; border-top: 1px solid var(--rule); }
+    .figrow .fig { font-size: 52px; }
+    .figrow .label { white-space: nowrap; }
+    .source { font-size: 20px; line-height: 28px; color: var(--muted); }
+    .takeaway { align-self: start; padding: 32px 36px 36px; background: var(--panel); }
+    .takeaway h3 { margin: 14px 0 12px; font-size: 40px; line-height: 1.15; text-wrap: balance; }
+    .takeaway p { font-size: 26px; color: var(--muted); text-wrap: pretty; }
+    .up { color: var(--c3); }
+    .down { color: var(--c4); }
+    .visual { display: flex; flex-direction: column; min-height: 0; }
+    .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--panel); border: 1px solid var(--rule); color: var(--muted); font-size: 20px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+    .visual figcaption { margin-top: 16px; font-size: 20px; line-height: 28px; color: var(--muted); }
+
+    /* KPI strip: the band along the bottom of cover, closing and stat slides */
+    .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .kpi { min-width: 0; padding: 0 40px; border-left: 1px solid var(--rule); }
+    .kpi:first-child { padding-left: 0; border-left: 0; }
+    .kpi-value { margin: 10px 0 8px; font-family: var(--font-display); font-weight: 500; font-size: 68px; line-height: 1; }
+    .kpi-note { font-size: 22px; line-height: 30px; color: var(--muted); text-wrap: balance; }
+
+    /* 1 Title and 22 Closing */
+    .layout-title, .layout-closing { padding: 72px 112px 0; }
+    .cover-top { flex: none; display: flex; align-items: center; justify-content: space-between; }
+    .lockup { display: flex; align-items: center; gap: 20px; font-size: 22px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; }
+    .monogram { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border: 2px solid var(--accent); color: var(--accent); font-family: var(--font-display); font-size: 32px; font-weight: 500; line-height: 1; letter-spacing: 0; }
+    .cover-main { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 12px; }
+    .cover-main h1 { margin: 30px 0 34px; font-size: 136px; line-height: 1.04; letter-spacing: -0.02em; }
+    .subtitle { max-width: 1120px; font-size: 34px; line-height: 1.4; color: var(--muted); }
+    .byline { margin-top: 40px; font-size: 24px; }
+    .cover-strip { flex: none; margin: 0 -112px; padding: 44px 112px 48px; background: var(--panel); border-top: 2px solid var(--accent); }
+    .layout-closing .kpi-value { font-size: 48px; margin: 14px 0 10px; }
+
+    /* 2 Section */
+    .layout-section { display: grid; grid-template-columns: 600px 1fr; padding: 0; }
+    .section-band { display: flex; flex-direction: column; justify-content: space-between; padding: 72px 72px 92px 112px; background: var(--accent); color: var(--bg); }
+    .layout-section .section-band .label { line-height: 52px; color: var(--bg); }
+    .section-num { font-family: var(--font-display); font-weight: 500; font-size: 340px; line-height: 1; letter-spacing: -0.03em; }
+    .section-main { display: flex; flex-direction: column; justify-content: space-between; padding: 72px 112px 56px 104px; }
+    .section-text { margin: auto 0; }
+    .section-text h2 { margin: 28px 0 32px; font-size: 120px; line-height: 1.04; letter-spacing: -0.02em; }
+    .lede { max-width: 980px; font-size: 34px; line-height: 1.4; color: var(--muted); }
+    .tracker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 32px; padding: 0; list-style: none; font-size: 22px; line-height: 30px; color: var(--muted); }
+    .tracker li { padding-top: 18px; border-top: 1px solid var(--rule); }
+    .tracker .is-current { border-top: 2px solid var(--accent); padding-top: 17px; color: var(--ink); font-weight: 600; }
+
+    /* 3 Agenda */
+    .agenda-list { display: grid; grid-template-rows: repeat(5, 1fr); padding: 0; list-style: none; }
+    .agenda-item { display: grid; grid-template-columns: 96px 1fr 260px 240px; align-items: center; padding: 0 32px; border-bottom: 1px solid var(--rule); }
+    .agenda-item .num { font-family: var(--font-display); font-size: 36px; color: var(--accent); }
+    .agenda-item h3 { font-size: 36px; line-height: 1.2; }
+    .agenda-item p { font-size: 24px; color: var(--muted); }
+    .agenda-item .time { font-size: 28px; text-align: right; }
+    .agenda-item:last-child { border-bottom: 0; }
+    .agenda-item.is-current { background: var(--panel); }
+    .agenda-item.is-decision .label { color: var(--accent); }
+
+    /* 4 Summary */
+    .layout-summary .body { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 0 96px; }
+    .point { padding-top: 26px; border-top: 1px solid var(--rule); }
+    .point-top { display: flex; align-items: flex-start; justify-content: space-between; }
+    .point-top .num { font-family: var(--font-display); font-size: 32px; line-height: 1; color: var(--accent); }
+    .point-top .fig { font-size: 88px; }
+    .point h3 { margin: 18px 0 8px; font-family: var(--font-body); font-weight: 600; font-size: 32px; line-height: 1.25; }
+    .point p { font-size: 26px; color: var(--muted); text-wrap: balance; }
+
+    /* 5 Content */
+    .layout-content .body { grid-template-columns: 1040px 1fr; gap: 120px; align-items: start; }
+    .lead { font-family: var(--font-display); font-size: 40px; line-height: 1.36; text-wrap: pretty; }
+    .layout-content .bullets { margin-top: 64px; font-size: 30px; }
+    .layout-content .bullets li + li { margin-top: 40px; }
+    .keyfact { padding: 36px 40px 40px; background: var(--panel); }
+    .keyfact .fig { margin: 22px 0 20px; font-size: 136px; color: var(--accent); }
+    .keyfact p { font-size: 26px; color: var(--muted); text-wrap: balance; }
+
+    /* 6 Two columns */
+    .layout-two-columns .body { grid-template-columns: 1fr 1fr; gap: 112px; align-content: start; }
+    .col-head { display: flex; align-items: flex-end; justify-content: space-between; padding-bottom: 24px; }
+    .col-head h3 { margin-top: 10px; font-size: 44px; line-height: 1.1; }
+    .col-head .fig { font-size: 72px; }
+    .bridge-row { display: flex; align-items: center; justify-content: space-between; gap: 32px; height: 176px; border-top: 1px solid var(--rule); }
+    .bridge-row:last-child { border-bottom: 1px solid var(--rule); }
+    .bridge-row h4 { font-size: 32px; font-weight: 600; line-height: 1.3; }
+    .bridge-row p { font-size: 26px; color: var(--muted); }
+    .bridge-row .amount { flex: none; font-size: 34px; font-weight: 600; text-align: right; }
+
+    /* 7 Three columns */
+    .layout-three-columns .body { grid-template-columns: repeat(3, 1fr); }
+    .pillar { display: flex; flex-direction: column; padding: 0 56px; border-left: 1px solid var(--rule); }
+    .pillar:first-child { padding-left: 0; border-left: 0; }
+    .pillar:last-child { padding-right: 0; }
+    .pillar .num { font-family: var(--font-display); font-size: 32px; line-height: 1; color: var(--accent); }
+    .pillar h3 { margin: 26px 0 20px; font-size: 48px; line-height: 1.12; }
+    .pillar p { font-size: 30px; color: var(--muted); }
+    .pillar .figrow { margin-top: auto; }
+    .pillar .figrow .fig { font-size: 68px; }
+
+    /* 8 Image split */
+    .layout-image-split .body { grid-template-columns: 1fr 800px; gap: 96px; }
+    .split-text { display: flex; flex-direction: column; justify-content: space-between; }
+    .split-text .lead { font-size: 34px; line-height: 1.4; }
+    .facts .figrow { padding: 18px 0 20px; }
+    .facts .figrow .label { color: var(--muted); }
+
+    /* 9 Image full */
+    .layout-image-full { display: grid; padding: 0; }
+    .layout-image-full .visual, .layout-image-full .band { grid-area: 1 / 1; }
+    .layout-image-full .placeholder { padding-bottom: 300px; border: 0; }
+    .band { align-self: end; display: grid; grid-template-columns: 1fr 520px; gap: 96px; align-items: end; padding: 44px 112px 52px; background: var(--bg); border-top: 2px solid var(--accent); }
+    .band h2 { margin-top: 18px; font-size: 64px; line-height: 1.12; letter-spacing: -0.01em; text-wrap: balance; }
+    .band .caption { padding-bottom: 8px; font-size: 24px; color: var(--muted); }
+
+    /* 10 Statement and 20 Quote */
+    .center { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 12px; }
+    .statement { max-width: 1560px; margin: 36px 0 52px; font-family: var(--font-display); font-weight: 500; font-size: 108px; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+    .gold-rule { width: 160px; height: 2px; background: var(--accent); }
+    .center .after { margin-top: 28px; font-size: 26px; color: var(--muted); }
+    .layout-quote .center { display: grid; grid-template-columns: 168px 1fr; align-content: center; }
+    .quote-mark { font-family: var(--font-display); font-size: 300px; line-height: 0.82; color: var(--accent); }
+    .layout-quote blockquote { max-width: 1440px; font-family: var(--font-display); font-size: 72px; line-height: 1.22; letter-spacing: -0.01em; text-wrap: balance; }
+    .cite { grid-column: 2; display: flex; align-items: center; gap: 28px; margin-top: 56px; }
+    .portrait { flex: none; display: flex; align-items: center; justify-content: center; background: var(--panel); border: 1px solid var(--rule); color: var(--accent); font-family: var(--font-display); font-weight: 500; }
+    .cite .portrait { width: 96px; height: 96px; border-radius: 50%; font-size: 34px; }
+    .cite-name { font-size: 30px; font-weight: 600; line-height: 1.3; }
+    .cite-role { font-size: 24px; color: var(--muted); }
+
+    /* 11 Big stats */
+    .layout-big-stats .body { grid-template-rows: 1fr auto; gap: 40px; }
+    .layout-big-stats .kpi { display: flex; flex-direction: column; justify-content: center; }
+    .layout-big-stats .kpi-value { margin: 26px 0 30px; font-size: 128px; letter-spacing: -0.02em; }
+    .delta { font-size: 30px; font-weight: 600; line-height: 1.2; }
+    .layout-big-stats .kpi-note { margin-top: 8px; font-size: 24px; line-height: 34px; }
+    .stats-note { display: flex; align-items: baseline; gap: 40px; padding: 26px 40px; background: var(--panel); font-size: 26px; }
+    .stats-note .label { flex: none; color: var(--accent); }
+
+    /* 12-14 Charts */
+    .chart-body { grid-template-columns: 1fr 420px; gap: 80px; }
+    .chart { display: flex; flex-direction: column; min-width: 0; }
+    .chart-sub { font-size: 26px; line-height: 34px; color: var(--muted); }
+    .chart .source { margin-top: auto; }
+    .bars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 36px; height: 470px; margin-top: 16px; border-bottom: 2px solid var(--muted); }
+    .bar { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+    .bar .val { margin-bottom: 10px; font-size: 26px; font-weight: 600; line-height: 32px; text-align: center; }
+    .bar .fill { background: var(--ctx); }
+    .bar.is-key .fill { background: var(--accent); }
+    .bar.is-key .val { color: var(--accent); }
+    .cats { display: grid; grid-template-columns: repeat(8, 1fr); gap: 36px; margin-top: 12px; font-size: 22px; line-height: 30px; color: var(--muted); text-align: center; }
+    .cats .is-key { color: var(--ink); font-weight: 600; }
+    .plot { position: relative; height: 486px; margin-top: 18px; }
+    .plot svg { position: absolute; left: 76px; top: 0; }
+    .plot p { position: absolute; font-size: 22px; line-height: 28px; color: var(--muted); white-space: nowrap; }
+    .plot .ytick { left: 0; width: 60px; text-align: right; }
+    .plot .xtick { top: 454px; translate: -50% 0; }
+    .plot .endlabel { left: 1412px; font-size: 26px; font-weight: 600; line-height: 32px; }
+    .plot .is-key { color: var(--accent); }
+    .layout-donut-chart .chart { display: grid; grid-template-columns: 472px 1fr; grid-template-rows: auto 1fr; column-gap: 88px; }
+    .layout-donut-chart .chart-sub { grid-column: 1 / -1; }
+    .donut { position: relative; align-self: center; width: 472px; height: 472px; }
+    .donut-centre { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+    .donut-centre .fig { font-size: 76px; }
+    .legend { align-self: center; }
+    .legend-row { display: grid; grid-template-columns: 44px 1fr 130px 110px; align-items: center; height: 88px; border-bottom: 1px solid var(--rule); }
+    .legend-row.legend-head { height: 48px; align-items: start; }
+    .legend-row .num { text-align: right; }
+    .legend-row .share { font-weight: 600; }
+    .legend-row.is-key { color: var(--accent); }
+    .swatch { width: 18px; height: 18px; }
+
+    /* 15 Table */
+    .layout-table .body { grid-template-rows: auto 1fr; }
+    .layout-table table { width: 100%; border-collapse: collapse; }
+    .layout-table th { padding: 0 28px 16px; border-bottom: 2px solid var(--muted); font-size: 20px; line-height: 24px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); text-align: left; }
+    .layout-table td { padding: 20px 28px; border-bottom: 1px solid var(--rule); line-height: 36px; }
+    .layout-table .num { text-align: right; }
+    .layout-table .source { align-self: end; }
+    .layout-table .is-total td { background: var(--panel); border-bottom: 2px solid var(--accent); font-weight: 600; }
+    .layout-table .is-total .key { color: var(--accent); }
+
+    /* 16 Comparison */
+    .layout-comparison .body { grid-template-rows: auto repeat(5, 1fr); }
+    .cmp-row { display: grid; grid-template-columns: 360px 1fr 1fr; }
+    .cmp-row > * { display: flex; align-items: center; padding: 0 44px; border-bottom: 1px solid var(--rule); }
+    .cmp-row > .label { padding-left: 0; }
+    .cmp-row .is-rec { background: var(--panel); }
+    .cmp-head > * { display: block; padding-top: 28px; padding-bottom: 28px; border-bottom: 2px solid var(--muted); }
+    .cmp-head h3 { margin-top: 10px; font-size: 44px; line-height: 1.1; }
+    .cmp-head .is-rec { border-top: 2px solid var(--accent); padding-top: 26px; }
+    .cmp-head .is-rec .label { color: var(--accent); }
+    .cmp-row:last-child > * { border-bottom: 0; }
+    .cmp-row strong { color: var(--accent); }
+
+    /* 17 Timeline */
+    .layout-timeline .body { position: relative; grid-template-columns: repeat(5, 1fr); gap: 48px; }
+    .axis { position: absolute; left: 0; right: 0; top: 135px; height: 2px; background: var(--rule); }
+    .milestone { position: relative; display: flex; flex-direction: column; }
+    .milestone .date { height: 96px; font-family: var(--font-display); font-weight: 500; font-size: 52px; line-height: 1.1; }
+    .dot { width: 22px; height: 22px; margin: 29px 0 36px; border: 2px solid var(--accent); border-radius: 50%; background: var(--bg); }
+    .milestone.is-done .dot { background: var(--accent); }
+    .milestone h3 { font-family: var(--font-body); font-weight: 600; font-size: 30px; line-height: 1.25; }
+    .milestone .note { margin-top: 10px; font-size: 24px; color: var(--muted); }
+    .spend { margin-top: auto; }
+    .spend p { margin-bottom: 8px; font-size: 22px; line-height: 60px; color: var(--muted); }
+    .spend .fig { margin-right: 10px; font-size: 48px; color: var(--ink); }
+    .spend-bar { background: var(--ctx); }
+
+    /* 18 Process */
+    .layout-process .body { grid-template-columns: 1fr 64px 1fr 64px 1fr 64px 1fr; grid-template-rows: 1fr auto; row-gap: 36px; }
+    .step { display: flex; flex-direction: column; padding: 36px 36px 32px; background: var(--panel); }
+    .step .num { font-family: var(--font-display); font-size: 64px; line-height: 1; color: var(--accent); }
+    .step h3 { min-height: 90px; margin: 28px 0 16px; font-size: 40px; line-height: 1.12; }
+    .step p { font-size: 26px; color: var(--muted); }
+    .step .label { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--rule); color: var(--ink); }
+    .chevron { align-self: center; justify-self: center; }
+    .guardrail { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 40px; padding-top: 24px; border-top: 1px solid var(--rule); font-size: 26px; }
+    .guardrail .label { flex: none; color: var(--accent); }
+
+    /* 19 Matrix */
+    .layout-matrix .body { grid-template-columns: 1080px 1fr; gap: 96px; }
+    .matrix { display: grid; grid-template-columns: 170px 1fr 1fr; grid-template-rows: 44px 1fr 1fr; }
+    .matrix .label { align-self: start; }
+    .cell { padding: 28px 32px; border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
+    .cell h3 { margin: 14px 0 10px; font-family: var(--font-body); font-weight: 600; font-size: 32px; line-height: 1.25; }
+    .cell p { font-size: 24px; color: var(--muted); }
+    .cell.is-hot { background: var(--panel); border-top: 2px solid var(--accent); padding-top: 27px; }
+    .cell.is-hot .label { color: var(--accent); }
+    .matrix-notes { display: flex; flex-direction: column; padding-top: 44px; }
+    .matrix-notes h3 { margin-bottom: 28px; font-size: 40px; line-height: 1.15; }
+    .matrix-notes .bullets { font-size: 26px; }
+    .matrix-notes .figrow { margin-top: auto; }
+
+    /* 21 Team */
+    .layout-team .body { grid-template-columns: repeat(4, 1fr); gap: 48px; align-content: start; }
+    .person .portrait { width: 100%; height: 392px; font-size: 96px; }
+    .person h3 { margin: 28px 0 8px; font-size: 40px; line-height: 1.15; }
+    .person .eyebrow { margin-bottom: 16px; }
+    .person p:last-child { font-size: 24px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide layout-title" id="title">
+  <div class="cover-top reveal">
+    <div class="lockup"><span class="monogram">A</span><span>Aldermoor Group</span></div>
+    <p class="label">Board of Directors · Strictly confidential</p>
+  </div>
+  <div class="cover-main reveal reveal-delay-1">
+    <p class="eyebrow">Q3 FY2026 Board Report</p>
+    <h1>Results and<br>capital allocation</h1>
+    <p class="subtitle">Third-quarter performance, the balance sheet, and a proposal to invest €210m and return €140m to shareholders</p>
+    <p class="byline">Ingrid Sørbø, Chief Financial Officer · 12 November 2026</p>
+  </div>
+  <div class="kpi-strip cover-strip reveal reveal-delay-2">
+    <div class="kpi"><p class="label">Revenue</p><p class="kpi-value">€468m</p><p class="kpi-note">+8.1% year on year</p></div>
+    <div class="kpi"><p class="label">Adjusted EBITDA</p><p class="kpi-value">€98.3m</p><p class="kpi-note">21.0% margin, +140 bp</p></div>
+    <div class="kpi"><p class="label">Free cash flow</p><p class="kpi-value">€61m</p><p class="kpi-note">62% of adjusted EBITDA</p></div>
+    <div class="kpi"><p class="label">Net debt / EBITDA</p><p class="kpi-value">1.9×</p><p class="kpi-note">2.4× a year ago</p></div>
+  </div>
+</section>
+
+<section class="slide layout-section" id="section">
+  <div class="section-band reveal">
+    <p class="label">Section</p>
+    <p class="section-num">02</p>
+  </div>
+  <div class="section-main reveal reveal-delay-1">
+    <div class="lockup"><span class="monogram">A</span><span>Aldermoor Group</span></div>
+    <div class="section-text">
+      <p class="eyebrow">Balance sheet</p>
+      <h2>Leverage and liquidity</h2>
+      <p class="lede">Net debt, covenant headroom and the funding already in place for the next three years.</p>
+    </div>
+    <ol class="tracker">
+      <li>01 Performance</li>
+      <li class="is-current">02 Balance sheet</li>
+      <li>03 Capital allocation</li>
+      <li>04 Outlook</li>
+    </ol>
+  </div>
+</section>
+
+<section class="slide layout-agenda" id="agenda">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Agenda</p><h2 class="title">Two decisions and three updates are before the Board this&nbsp;morning</h2></div>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <ol class="agenda-list">
+      <li class="agenda-item is-current"><span class="num">01</span><div><h3>Third-quarter performance</h3><p>Revenue, margin and cash flow by segment</p></div><span class="label">For information</span><span class="time">09:00–09:30</span></li>
+      <li class="agenda-item"><span class="num">02</span><div><h3>Balance sheet and leverage</h3><p>Net debt, liquidity and covenant headroom</p></div><span class="label">For information</span><span class="time">09:30–09:50</span></li>
+      <li class="agenda-item is-decision"><span class="num">03</span><div><h3>Capital allocation and share buyback</h3><p>Proposal to return €140m over twelve months</p></div><span class="label">For decision</span><span class="time">09:50–10:30</span></li>
+      <li class="agenda-item is-decision"><span class="num">04</span><div><h3>Nordhavn berth 4 investment</h3><p>€210m extension of our busiest terminal</p></div><span class="label">For decision</span><span class="time">10:30–11:00</span></li>
+      <li class="agenda-item"><span class="num">05</span><div><h3>Outlook and risk review</h3><p>FY2026 guidance and the principal risks</p></div><span class="label">For information</span><span class="time">11:00–11:20</span></li>
+    </ol>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-summary" id="summary">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Executive summary</p><h2 class="title">A strong quarter leaves room to invest, hold leverage down and return&nbsp;cash</h2></div>
+  </header>
+  <div class="body">
+    <div class="point reveal reveal-delay-1"><div class="point-top"><span class="num">01</span><span class="fig">+8.1%</span></div><h3>Revenue grew to €468m, led by cold chain</h3><p>Nearly two-thirds of the €35m increase came from new pharma and grocery contracts.</p></div>
+    <div class="point reveal reveal-delay-1"><div class="point-top"><span class="num">02</span><span class="fig">21.0%</span></div><h3>Margin rose 140 basis points in a year</h3><p>Adjusted EBITDA of €98.3m marks the eighth consecutive quarter of growth.</p></div>
+    <div class="point reveal reveal-delay-2"><div class="point-top"><span class="num">03</span><span class="fig">1.9×</span></div><h3>Leverage is under the 2.0× ceiling a year early</h3><p>Net debt fell to €703m, against €370m of trailing adjusted EBITDA.</p></div>
+    <div class="point reveal reveal-delay-2"><div class="point-top"><span class="num">04</span><span class="fig">€350m</span></div><h3>We ask the Board to deploy €350m</h3><p>€210m for berth 4 at Nordhavn and a €140m share buyback over twelve&nbsp;months.</p></div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-content" id="content">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Performance</p><h2 class="title">Cold chain volume, not pricing, drove the quarter’s revenue growth of&nbsp;8.1%</h2></div>
+  </header>
+  <div class="body">
+    <div class="reveal reveal-delay-1">
+      <p class="lead">Revenue rose to €468m. Nearly two-thirds of the increase came from cold chain, where new contracts filled the capacity added in 2025.</p>
+      <ul class="bullets">
+        <li><strong>Cold chain, +12.6%.</strong> Occupancy reached 94% after three contract wins.</li>
+        <li><strong>Port terminals, +7.7%.</strong> Container volumes recovered; tariffs rose 2%.</li>
+        <li><strong>Rail freight, +3.7%.</strong> Intermodal growth offset weaker bulk volumes.</li>
+        <li><strong>Contract warehousing, +1.7%.</strong> Flat volumes ahead of site consolidation.</li>
+      </ul>
+    </div>
+    <aside class="keyfact reveal reveal-delay-2">
+      <p class="label">Key fact</p>
+      <p class="fig">€22m</p>
+      <p>of the €35m increase in group revenue came from cold chain logistics.</p>
+    </aside>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-two-columns" id="two-columns">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Performance</p><h2 class="title">Mix and automation added 210 basis points of margin; costs took back&nbsp;70</h2></div>
+  </header>
+  <div class="body">
+    <div class="column reveal reveal-delay-1">
+      <div class="col-head"><div><p class="label">What helped</p><h3>Tailwinds</h3></div><span class="fig up">+210 bp</span></div>
+      <div class="bridge-row"><div><h4>Cold chain mix</h4><p>A larger share of our highest-margin segment</p></div><span class="amount">+90 bp</span></div>
+      <div class="bridge-row"><div><h4>Terminal automation</h4><p>Crane moves per hour up 11% at Nordhavn</p></div><span class="amount">+70 bp</span></div>
+      <div class="bridge-row"><div><h4>Procurement savings</h4><p>Group-wide fuel and packaging contracts</p></div><span class="amount">+50 bp</span></div>
+    </div>
+    <div class="column reveal reveal-delay-2">
+      <div class="col-head"><div><p class="label">What hurt</p><h3>Headwinds</h3></div><span class="fig down">−70 bp</span></div>
+      <div class="bridge-row"><div><h4>Energy costs</h4><p>Unhedged power for refrigerated sites</p></div><span class="amount">−35 bp</span></div>
+      <div class="bridge-row"><div><h4>Wage settlement</h4><p>The 2026 agreement took effect in July</p></div><span class="amount">−25 bp</span></div>
+      <div class="bridge-row"><div><h4>Track access charges</h4><p>Higher regulated tariffs for rail freight</p></div><span class="amount">−10 bp</span></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-three-columns" id="three-columns">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Capital allocation</p><h2 class="title">Our capital allocation framework ranks three uses of cash in strict&nbsp;order</h2></div>
+  </header>
+  <div class="body">
+    <div class="pillar reveal reveal-delay-1"><p class="num">01</p><h3>Invest in the core</h3><p>Projects must clear a 12% return hurdle. Berth 4 at Nordhavn is projected to earn 14%.</p><div class="figrow"><span class="label">Committed</span><span class="fig">€210m</span></div></div>
+    <div class="pillar reveal reveal-delay-2"><p class="num">02</p><h3>Keep leverage low</h3><p>Net debt stays between 1.5× and 2.0× EBITDA, with €450m of undrawn facilities.</p><div class="figrow"><span class="label">Leverage today</span><span class="fig">1.9×</span></div></div>
+    <div class="pillar reveal reveal-delay-3"><p class="num">03</p><h3>Return the surplus</h3><p>Cash beyond the first two needs goes back to shareholders, on top of the ordinary dividend.</p><div class="figrow"><span class="label">Proposed buyback</span><span class="fig">€140m</span></div></div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-split" id="image-split">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Capital allocation</p><h2 class="title">Extending berth 4 at Nordhavn adds 40% capacity at our busiest&nbsp;terminal</h2></div>
+  </header>
+  <div class="body">
+    <div class="split-text reveal reveal-delay-1">
+      <p class="lead">Nordhavn handles 38% of group container volume and ran at 96% utilisation in the third quarter. The extension lifts the constraint without a new concession.</p>
+      <div class="facts">
+        <div class="figrow"><span class="label">Investment</span><span class="fig">€210m</span></div>
+        <div class="figrow"><span class="label">Added capacity</span><span class="fig">+40%</span></div>
+        <div class="figrow"><span class="label">Projected return</span><span class="fig">14%</span></div>
+      </div>
+    </div>
+    <figure class="visual reveal reveal-delay-2">
+      <div class="placeholder"><svg viewBox="0 0 48 48" width="72" height="72" fill="none" stroke="#9FB0C0" stroke-width="2" aria-hidden="true"><path d="M6 10h36v28H6z"/><circle cx="17" cy="20" r="4"/><path d="M6 34l12-10 8 6 8-9 8 8"/></svg><span>Image</span></div>
+      <figcaption>Nordhavn terminal, berth 4 extension. Artist’s impression.</figcaption>
+    </figure>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-full" id="image-full">
+  <figure class="visual">
+    <div class="placeholder"><svg viewBox="0 0 48 48" width="72" height="72" fill="none" stroke="#9FB0C0" stroke-width="2" aria-hidden="true"><path d="M6 10h36v28H6z"/><circle cx="17" cy="20" r="4"/><path d="M6 34l12-10 8 6 8-9 8 8"/></svg><span>Full-bleed image</span></div>
+  </figure>
+  <div class="band reveal">
+    <div><p class="eyebrow">Nordhavn terminal</p><h2>Berth 4 will take the 24,000 TEU vessels our customers have on order</h2></div>
+    <p class="caption">Artist’s impression of the extended quay, looking east. Construction starts in the third quarter of 2027.</p>
+  </div>
+</section>
+
+<section class="slide layout-statement" id="statement">
+  <div class="center reveal">
+    <p class="eyebrow">The case for the proposal</p>
+    <p class="statement">We can fund growth, hold leverage below 2.0× and return cash, all in the same&nbsp;year.</p>
+    <div class="gold-rule" aria-hidden="true"></div>
+    <p class="after">Capital allocation proposal, FY2026–FY2027</p>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-big-stats" id="big-stats">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Performance</p><h2 class="title">The third quarter beat the February plan on every headline&nbsp;measure</h2></div>
+  </header>
+  <div class="body">
+    <div class="kpi-strip reveal reveal-delay-1">
+      <div class="kpi"><p class="label">Revenue</p><p class="kpi-value">€468m</p><p class="delta up">+8.1%</p><p class="kpi-note">on Q3 FY25 · plan €455m</p></div>
+      <div class="kpi"><p class="label">Adjusted EBITDA margin</p><p class="kpi-value">21.0%</p><p class="delta up">+140 bp</p><p class="kpi-note">from 19.6% · plan 20.4%</p></div>
+      <div class="kpi"><p class="label">Free cash flow</p><p class="kpi-value">€61m</p><p class="delta up">+€9m</p><p class="kpi-note">62% of EBITDA · plan €54m</p></div>
+      <div class="kpi"><p class="label">Net debt / EBITDA</p><p class="kpi-value">1.9×</p><p class="delta up">−0.5×</p><p class="kpi-note">from 2.4× · plan 2.1×</p></div>
+    </div>
+    <div class="stats-note reveal reveal-delay-2"><span class="label">Guidance</span><p>We raise FY2026 adjusted EBITDA guidance to €375–385m, from €360–375m.</p></div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-bar-chart" id="bar-chart">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Performance</p><h2 class="title">Adjusted EBITDA has now grown for eight consecutive&nbsp;quarters</h2></div>
+    <div class="head-figure"><p class="fig">€98.3m</p><p class="label">Q3 FY26 adjusted EBITDA</p></div>
+  </header>
+  <div class="body chart-body">
+    <div class="chart reveal reveal-delay-1">
+      <p class="chart-sub">Adjusted EBITDA by quarter, € million</p>
+      <div class="bars">
+        <div class="bar"><p class="val">74.2</p><div class="fill" style="height: 61.8%"></div></div>
+        <div class="bar"><p class="val">77.0</p><div class="fill" style="height: 64.2%"></div></div>
+        <div class="bar"><p class="val">80.6</p><div class="fill" style="height: 67.2%"></div></div>
+        <div class="bar"><p class="val">84.9</p><div class="fill" style="height: 70.8%"></div></div>
+        <div class="bar"><p class="val">87.1</p><div class="fill" style="height: 72.6%"></div></div>
+        <div class="bar"><p class="val">90.2</p><div class="fill" style="height: 75.2%"></div></div>
+        <div class="bar"><p class="val">94.4</p><div class="fill" style="height: 78.7%"></div></div>
+        <div class="bar is-key"><p class="val">98.3</p><div class="fill" style="height: 81.9%"></div></div>
+      </div>
+      <div class="cats"><p>Q4 FY24</p><p>Q1 FY25</p><p>Q2 FY25</p><p>Q3 FY25</p><p>Q4 FY25</p><p>Q1 FY26</p><p>Q2 FY26</p><p class="is-key">Q3 FY26</p></div>
+      <p class="source">Source: Group management accounts. Adjusted for restructuring costs.</p>
+    </div>
+    <aside class="takeaway reveal reveal-delay-2">
+      <p class="eyebrow">Takeaway</p>
+      <h3>Up 15.8% year on&nbsp;year</h3>
+      <p>Trailing twelve-month adjusted EBITDA now stands at €370m, against €317m a year ago.</p>
+    </aside>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-line-chart" id="line-chart">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Balance sheet</p><h2 class="title">Leverage is below the 2.0× ceiling a full year ahead of&nbsp;plan</h2></div>
+    <div class="head-figure"><p class="fig">1.9×</p><p class="label">Net debt / EBITDA, Sep 2026</p></div>
+  </header>
+  <div class="body">
+    <div class="chart reveal reveal-delay-1">
+      <p class="chart-sub">Net debt to trailing twelve-month adjusted EBITDA, quarter end</p>
+      <div class="plot">
+        <svg viewBox="0 0 1320 440" width="1320" height="440" aria-hidden="true">
+          <path d="M20 286.7H1300V420H20Z" fill="#12283D"/>
+          <line x1="20" y1="20" x2="1300" y2="20" stroke="#27425C" stroke-width="1"/>
+          <line x1="20" y1="153.3" x2="1300" y2="153.3" stroke="#27425C" stroke-width="1"/>
+          <line x1="20" y1="286.7" x2="1300" y2="286.7" stroke="#D4A94E" stroke-width="2" stroke-dasharray="4 8"/>
+          <line x1="20" y1="420" x2="1300" y2="420" stroke="#9FB0C0" stroke-width="2"/>
+          <polyline fill="none" stroke="#6F8AA5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="20,153.3 203,153.3 386,126.7 569,126.7 751,153.3 934,126.7 1117,153.3 1300,153.3"/>
+          <polyline fill="none" stroke="#D4A94E" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" points="20,46.7 203,73.3 386,126.7 569,180 751,206.7 934,260 1117,286.7 1300,313.3"/>
+          <circle cx="1300" cy="153.3" r="6" fill="#6F8AA5"/>
+          <circle cx="1300" cy="313.3" r="10" fill="#D4A94E"/>
+        </svg>
+        <p class="ytick" style="top: 6px">3.0×</p>
+        <p class="ytick" style="top: 139px">2.5×</p>
+        <p class="ytick is-key" style="top: 273px">2.0×</p>
+        <p class="ytick" style="top: 406px">1.5×</p>
+        <p class="xtick" style="left: 96px">Dec 24</p>
+        <p class="xtick" style="left: 279px">Mar 25</p>
+        <p class="xtick" style="left: 462px">Jun 25</p>
+        <p class="xtick" style="left: 645px">Sep 25</p>
+        <p class="xtick" style="left: 827px">Dec 25</p>
+        <p class="xtick" style="left: 1010px">Mar 26</p>
+        <p class="xtick" style="left: 1193px">Jun 26</p>
+        <p class="xtick" style="left: 1376px">Sep 26</p>
+        <p class="endlabel is-key" style="top: 297px">Aldermoor 1.9×</p>
+        <p class="endlabel" style="top: 137px">Peer median 2.5×</p>
+        <p style="left: 116px; top: 376px">Policy range 1.5–2.0×</p>
+      </div>
+      <p class="source">Source: Group treasury; peer median from the published accounts of six listed European logistics groups.</p>
+    </div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-donut-chart" id="donut-chart">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Performance</p><h2 class="title">Cold chain now generates more than two-fifths of group&nbsp;revenue</h2></div>
+  </header>
+  <div class="body chart-body">
+    <div class="chart reveal reveal-delay-1">
+      <p class="chart-sub">Revenue by segment, nine months of FY2026</p>
+      <div class="donut">
+        <svg viewBox="0 0 42 42" width="472" height="472" aria-hidden="true">
+          <g transform="rotate(-90 21 21)" fill="none" stroke-width="5">
+            <circle cx="21" cy="21" r="15.9155" stroke="#D4A94E" stroke-dasharray="41.5 58.5" stroke-dashoffset="0"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#6FB3D9" stroke-dasharray="26.5 73.5" stroke-dashoffset="-42"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#4F6C88" stroke-dasharray="17.5 82.5" stroke-dashoffset="-69"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#35526C" stroke-dasharray="12.5 87.5" stroke-dashoffset="-87"/>
+          </g>
+        </svg>
+        <div class="donut-centre"><p class="fig">€1.36bn</p><p class="label">Group revenue</p></div>
+      </div>
+      <div class="legend">
+        <div class="legend-row legend-head"><span></span><span class="label">Segment</span><span class="label num">€ million</span><span class="label num">Share</span></div>
+        <div class="legend-row is-key"><span class="swatch" style="background: #D4A94E" aria-hidden="true"></span><span>Cold chain logistics</span><span class="num">572</span><span class="num share">42%</span></div>
+        <div class="legend-row"><span class="swatch" style="background: #6FB3D9" aria-hidden="true"></span><span>Port terminals</span><span class="num">368</span><span class="num share">27%</span></div>
+        <div class="legend-row"><span class="swatch" style="background: #4F6C88" aria-hidden="true"></span><span>Rail freight</span><span class="num">245</span><span class="num share">18%</span></div>
+        <div class="legend-row"><span class="swatch" style="background: #35526C" aria-hidden="true"></span><span>Contract warehousing</span><span class="num">177</span><span class="num share">13%</span></div>
+      </div>
+    </div>
+    <aside class="takeaway reveal reveal-delay-2">
+      <p class="eyebrow">Takeaway</p>
+      <h3>Up from 39% two years ago</h3>
+      <p>The capacity added in 2025 is filling at margins near 24%, the second highest in the group.</p>
+    </aside>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-table" id="table">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Performance</p><h2 class="title">Cold chain and port terminals earn margins near 25%; rail and warehousing&nbsp;lag</h2></div>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <table>
+      <thead>
+        <tr><th>Segment, Q3 FY2026</th><th class="num">Revenue, €m</th><th class="num">Change on year</th><th class="num">Adj. EBITDA, €m</th><th class="num">Margin</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Cold chain logistics</td><td class="num">197</td><td class="num">+12.6%</td><td class="num">47.3</td><td class="num">24.0%</td></tr>
+        <tr><td>Port terminals</td><td class="num">126</td><td class="num">+7.7%</td><td class="num">31.5</td><td class="num">25.0%</td></tr>
+        <tr><td>Rail freight</td><td class="num">84</td><td class="num">+3.7%</td><td class="num">13.4</td><td class="num">16.0%</td></tr>
+        <tr><td>Contract warehousing</td><td class="num">61</td><td class="num">+1.7%</td><td class="num">9.2</td><td class="num">15.1%</td></tr>
+        <tr><td>Central costs</td><td class="num">–</td><td class="num">–</td><td class="num">−3.1</td><td class="num">–</td></tr>
+        <tr class="is-total"><td>Group</td><td class="num">468</td><td class="num">+8.1%</td><td class="num">98.3</td><td class="num key">21.0%</td></tr>
+      </tbody>
+    </table>
+    <p class="source">Source: Group management accounts, Q3 FY2026. Adjusted EBITDA excludes €2.4m of restructuring costs.</p>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-comparison" id="comparison">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Capital allocation</p><h2 class="title">A buyback returns the same €140m as a special dividend, with more&nbsp;flexibility</h2></div>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="cmp-row cmp-head"><span></span><div><p class="label">Option A</p><h3>Special dividend</h3></div><div class="is-rec"><p class="label">Option B · Recommended</p><h3>Share buyback</h3></div></div>
+    <div class="cmp-row"><p class="label">Cash returned</p><p>€140m in a single payment</p><p class="is-rec">€140m over twelve months</p></div>
+    <div class="cmp-row"><p class="label">Earnings per share</p><p>No change</p><p class="is-rec"><strong>About +3.4%</strong>&nbsp;from fewer shares</p></div>
+    <div class="cmp-row"><p class="label">Flexibility</p><p>Fixed once declared</p><p class="is-rec">Pauses if leverage passes 2.0×</p></div>
+    <div class="cmp-row"><p class="label">Shareholder choice</p><p>Every holder receives cash</p><p class="is-rec">Holders choose to sell or stay</p></div>
+    <div class="cmp-row"><p class="label">Ordinary dividend</p><p>Unchanged at €0.84 a share</p><p class="is-rec">Unchanged at €0.84 a share</p></div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-timeline" id="timeline">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Capital allocation</p><h2 class="title">Berth 4 opens in the second quarter of 2028 and reaches full run-rate in&nbsp;2029</h2></div>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="axis" aria-hidden="true"></div>
+    <div class="milestone is-done"><p class="date">Nov 2026</p><div class="dot" aria-hidden="true"></div><h3>Board approval</h3><p class="note">Investment case and financing plan signed off</p><div class="spend"><p><span class="fig">€0m</span>spent</p><div class="spend-bar" style="height: 2px"></div></div></div>
+    <div class="milestone"><p class="date">Q1 2027</p><div class="dot" aria-hidden="true"></div><h3>Permits secured</h3><p class="note">Harbour consent; €150m green loan signed</p><div class="spend"><p><span class="fig">€18m</span>spent</p><div class="spend-bar" style="height: 17px"></div></div></div>
+    <div class="milestone"><p class="date">Q3 2027</p><div class="dot" aria-hidden="true"></div><h3>Construction starts</h3><p class="note">Quay wall and dredging contracts begin</p><div class="spend"><p><span class="fig">€74m</span>spent</p><div class="spend-bar" style="height: 70px"></div></div></div>
+    <div class="milestone"><p class="date">Q2 2028</p><div class="dot" aria-hidden="true"></div><h3>Berth 4 opens</h3><p class="note">Cranes commissioned; first vessel calls</p><div class="spend"><p><span class="fig">€186m</span>spent</p><div class="spend-bar" style="height: 177px"></div></div></div>
+    <div class="milestone"><p class="date">2029</p><div class="dot" aria-hidden="true"></div><h3>Full run-rate</h3><p class="note">First full year at 40% higher capacity</p><div class="spend"><p><span class="fig">€210m</span>spent</p><div class="spend-bar" style="height: 200px"></div></div></div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-process" id="process">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Capital allocation</p><h2 class="title">The buyback runs in four steps, with a leverage test before every&nbsp;tranche</h2></div>
+  </header>
+  <div class="body">
+    <div class="step reveal reveal-delay-1"><p class="num">01</p><h3>Board resolution</h3><p>Approve up to €140m under the existing AGM authority.</p><p class="label">November 2026</p></div>
+    <svg class="chevron" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#D4A94E" stroke-width="2" aria-hidden="true"><path d="M8 3l9 9-9 9"/></svg>
+    <div class="step reveal reveal-delay-2"><p class="num">02</p><h3>Leverage test</h3><p>Treasury confirms net debt stays below 2.0× EBITDA.</p><p class="label">Each quarter</p></div>
+    <svg class="chevron" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#D4A94E" stroke-width="2" aria-hidden="true"><path d="M8 3l9 9-9 9"/></svg>
+    <div class="step reveal reveal-delay-3"><p class="num">03</p><h3>Market purchases</h3><p>An independent broker buys daily within set price limits.</p><p class="label">Over 12 months</p></div>
+    <svg class="chevron" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#D4A94E" stroke-width="2" aria-hidden="true"><path d="M8 3l9 9-9 9"/></svg>
+    <div class="step reveal reveal-delay-4"><p class="num">04</p><h3>Cancel and report</h3><p>Shares are cancelled and progress is published.</p><p class="label">Monthly</p></div>
+    <div class="guardrail reveal reveal-delay-4"><span class="label">Guardrail</span><p>The programme pauses automatically if pro forma leverage would exceed 2.0×.</p></div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-matrix" id="matrix">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Outlook</p><h2 class="title">Energy prices remain the one principal risk that is both likely and&nbsp;material</h2></div>
+  </header>
+  <div class="body">
+    <div class="matrix reveal reveal-delay-1">
+      <span></span><p class="label">Less likely</p><p class="label">More likely</p>
+      <p class="label">Higher impact</p>
+      <div class="cell"><p class="label">Insure and rehearse</p><h3>Terminal cyber incident</h3><p>Cover renewed at €200m; recovery drill passed in September.</p></div>
+      <div class="cell is-hot"><p class="label">Act now</p><h3>Energy price spike</h3><p>70% of FY2027 power is hedged; the target is 85% by March.</p></div>
+      <p class="label">Lower impact</p>
+      <div class="cell"><p class="label">Monitor</p><h3>Customer concentration</h3><p>The largest customer accounts for 6% of revenue.</p></div>
+      <div class="cell"><p class="label">Manage in the business</p><h3>Wage inflation</h3><p>The 2027 settlement is budgeted at 3.5%.</p></div>
+    </div>
+    <div class="matrix-notes reveal reveal-delay-2">
+      <h3>Since the June review</h3>
+      <ul class="bullets">
+        <li>Energy moved up one level after the August price spike.</li>
+        <li>Refinancing left the matrix when the 2031 bond was issued.</li>
+        <li>No new principal risks were added.</li>
+      </ul>
+      <div class="figrow"><span class="label">FY2027 power hedged</span><span class="fig">70%</span></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-quote" id="quote">
+  <div class="center reveal">
+    <p class="quote-mark" aria-hidden="true">“</p>
+    <blockquote>Aldermoor has become the partner we plan our network around, not simply the place we store&nbsp;pallets.</blockquote>
+    <div class="cite">
+      <div class="portrait">MO</div>
+      <div><p class="cite-name">Maren Oduya</p><p class="cite-role">Chief Supply Chain Officer, Frostline Foods</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-team" id="team">
+  <header class="head reveal">
+    <div class="head-text"><p class="eyebrow">Presenters</p><h2 class="title">Four members of the executive committee are presenting to the Board&nbsp;today</h2></div>
+  </header>
+  <div class="body">
+    <div class="person reveal reveal-delay-1"><div class="portrait">TR</div><h3>Tomasz Reinholt</h3><p class="eyebrow">Chief Executive Officer</p><p>Opens the meeting and presents the Nordhavn case.</p></div>
+    <div class="person reveal reveal-delay-2"><div class="portrait">IS</div><h3>Ingrid Sørbø</h3><p class="eyebrow">Chief Financial Officer</p><p>Presents the results, balance sheet and buyback.</p></div>
+    <div class="person reveal reveal-delay-3"><div class="portrait">AL</div><h3>Amara Lindqvist</h3><p class="eyebrow">Chief Operating Officer</p><p>Covers segment operations and terminal automation.</p></div>
+    <div class="person reveal reveal-delay-4"><div class="portrait">DO</div><h3>Daniel Okafor-Hale</h3><p class="eyebrow">Group Treasurer</p><p>Covers financing, hedging and the leverage test.</p></div>
+  </div>
+  <footer class="foot"><span class="logo"><span class="logo-mark" aria-hidden="true"></span>Aldermoor Group</span><span class="foot-mid">Q3 FY2026 Board Report · Confidential</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-closing" id="closing">
+  <div class="cover-top reveal">
+    <div class="lockup"><span class="monogram">A</span><span>Aldermoor Group</span></div>
+    <p class="label">Board of Directors · Strictly confidential</p>
+  </div>
+  <div class="cover-main reveal reveal-delay-1">
+    <p class="eyebrow">Resolutions and next steps</p>
+    <h1>Thank you</h1>
+    <p class="subtitle">The Board is asked to approve two resolutions today. Questions are welcome before the vote.</p>
+  </div>
+  <div class="kpi-strip cover-strip reveal reveal-delay-2">
+    <div class="kpi"><p class="label">Resolution 1</p><p class="kpi-value">Invest €210m</p><p class="kpi-note">Nordhavn berth 4 extension, opening in Q2 2028</p></div>
+    <div class="kpi"><p class="label">Resolution 2</p><p class="kpi-value">Return €140m</p><p class="kpi-note">Share buyback over twelve months from December</p></div>
+    <div class="kpi"><p class="label">Next meeting</p><p class="kpi-value">11 Feb 2027</p><p class="kpi-note">Full-year results and the final dividend</p></div>
+    <div class="kpi"><p class="label">Contact</p><p class="kpi-value">Ingrid Sørbø</p><p class="kpi-note">Chief Financial Officer<br>ingrid.sorbo@aldermoor.example</p></div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

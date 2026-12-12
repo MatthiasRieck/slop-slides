@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Launch</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=DM+Sans:opsz,wght@9..40,400..600&display=swap");
+
+    /* Launch: light product keynote. Centred headlines over white 32px-radius bento cards on grey. */
+    :root {
+      --bg: #F5F5F7;
+      --ink: #1D1D1F;
+      --muted: #6E6E73;
+      --accent: #0066CC;
+      --accent-2: #BF4800;
+      --panel: #FFFFFF;
+      --photo: #E3E4EA;
+      --tint: #E8F1FB;
+      --rule: #D2D2D7;
+      --font-display: "Bricolage Grotesque", "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+      --font-body: "DM Sans", "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+      --c1: #0066CC;
+      --c2: #BF4800;
+      --c3: #1D7A46;
+      --c4: #8944AB;
+      --c5: #6E6E73;
+    }
+
+    /* Frame: 96px side margins; centred eyebrow + two-line title on top, bento body, footer. */
+    .deck { counter-reset: page; }
+    .slide { counter-increment: page; display: flex; flex-direction: column; padding: 60px 96px 36px; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 28px; line-height: 1.4; }
+    .slide * { box-sizing: border-box; }
+    .slide h1, .slide h2, .slide h3, .slide p, .slide ul, .slide ol, .slide figure, .slide blockquote { margin: 0; }
+    .slide h1, .slide h2, .slide h3, .num { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.02em; }
+    .slide h3 { font-size: 40px; line-height: 1.12; text-wrap: balance; }
+    .head { flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px; height: 188px; text-align: center; }
+    .eyebrow { font-size: 26px; line-height: 32px; font-weight: 600; color: var(--accent); }
+    .title { max-width: 1440px; font-size: 64px; line-height: 72px; text-wrap: balance; }
+    .body { flex: 1; min-height: 0; margin-top: 36px; display: grid; gap: 24px; }
+    .foot { flex: none; display: flex; align-items: center; gap: 24px; height: 32px; margin-top: 28px; font-size: 20px; color: var(--muted); }
+    .brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+    .mark { flex: none; width: 22px; height: 22px; border-radius: 7px; background: var(--ink); }
+    .foot .sec { margin-left: auto; }
+    .page { min-width: 28px; text-align: right; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .page::after { content: counter(page); }
+
+    /* Shared pieces: bento cards, labels, numerals, lists, image slots. */
+    .card { display: flex; flex-direction: column; min-width: 0; padding: 44px 48px; border-radius: 32px; background: var(--panel); }
+    .card.dark { background: var(--ink); color: var(--bg); --muted: #A1A1A6; --rule: #424245; }
+    .card.blue { background: var(--accent); color: #FFFFFF; --muted: #DCEBFA; }
+    .label { font-size: 24px; line-height: 30px; font-weight: 500; color: var(--muted); }
+    .num { font-size: 96px; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: lining-nums; }
+    .unit { margin-left: 0.24em; font-size: 0.42em; letter-spacing: -0.01em; }
+    .note { font-size: 26px; line-height: 1.38; color: var(--muted); }
+    .note strong { font-weight: 600; color: var(--ink); }
+    .dark .note strong, .blue .note strong { color: #FFFFFF; }
+    .source { font-size: 20px; line-height: 28px; color: var(--muted); }
+    .slide .push { margin-top: auto; }
+    .points { display: flex; flex-direction: column; gap: 16px; padding-left: 30px; }
+    .points li { padding-left: 6px; }
+    .points li::marker { color: var(--accent); }
+    .visual { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .visual > figcaption { padding-left: 8px; font-size: 22px; line-height: 30px; color: var(--muted); }
+    .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border-radius: 32px; background: var(--photo); color: #5F5F66; font-size: 22px; font-weight: 500; }
+
+    /* Entrance */
+    @keyframes launch-reveal { from { opacity: 0; scale: 1.04; } to { opacity: 1; } }
+    .slide.active .reveal { animation: launch-reveal 600ms ease-out both; }
+
+    /* title + closing: top bar, centred 176px headline, bento strip along the bottom */
+    .layout-title, .layout-closing { padding: 56px 96px 64px; }
+    .bar { flex: none; display: flex; align-items: center; justify-content: space-between; height: 40px; font-size: 24px; color: var(--muted); }
+    .bar .brand { font-size: 30px; gap: 14px; }
+    .bar .mark { width: 32px; height: 32px; border-radius: 10px; }
+    .hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+    .hero h1, .hero h2 { margin-top: 20px; font-size: 176px; line-height: 1; letter-spacing: -0.035em; }
+    .hero .lede { max-width: 1100px; margin-top: 40px; font-size: 40px; line-height: 1.3; letter-spacing: 0.01em; color: var(--muted); }
+    .tiles { flex: none; display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 24px; height: 248px; }
+    .tiles .card { justify-content: space-between; padding: 36px 40px; }
+    .who { font-family: var(--font-display); font-size: 44px; line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; }
+    .who + .note { margin-top: 6px; font-size: 24px; }
+
+    /* section: inverted, centred, progress segments at the bottom */
+    .layout-section { --bg: #1D1D1F; --ink: #F5F5F7; --muted: #A1A1A6; --accent: #4DA3FF; --rule: #424245; padding: 56px 96px 64px; }
+    .layout-section .mark { background: var(--ink); }
+    .layout-section .num { font-size: 72px; color: var(--accent); }
+    .layout-section h2 { margin-top: 16px; font-size: 150px; line-height: 1.02; letter-spacing: -0.035em; }
+    .progress { flex: none; display: flex; justify-content: center; gap: 12px; height: 8px; }
+    .progress span { width: 96px; border-radius: 4px; background: var(--rule); }
+    .progress .on { background: var(--accent); }
+
+    /* agenda: 3 x 2 tiles, the current one in blue */
+    .layout-agenda .body { grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; }
+    .layout-agenda .card { padding: 36px 44px 40px; }
+    .item-top { display: flex; align-items: baseline; justify-content: space-between; }
+    .item-top .num { font-size: 56px; color: var(--accent); }
+    .blue .item-top .num { color: #FFFFFF; }
+    .layout-agenda h3 { margin-bottom: 8px; }
+
+    /* summary: lead takeaway on a dark card, three more stacked beside it */
+    .layout-summary .body { grid-template-columns: 720px 1fr; grid-template-rows: repeat(3, 1fr); }
+    .layout-summary .lead { grid-row: 1 / 4; padding: 48px 56px 56px; }
+    .layout-summary .lead h3 { margin-bottom: 20px; font-size: 64px; line-height: 1.06; letter-spacing: -0.035em; }
+    .layout-summary .lead .note { font-size: 30px; }
+    .layout-summary .num { font-size: 56px; color: var(--accent); }
+    .layout-summary .dark .num { color: #4DA3FF; }
+    .take { flex-direction: row; align-items: center; gap: 40px; padding: 0 48px; }
+    .take .num { flex: none; width: 80px; }
+    .take h3 { margin-bottom: 8px; font-size: 38px; }
+
+    /* content: text card capped at ~1100px, key fact beside it */
+    .layout-content .body { grid-template-columns: 1fr 548px; }
+    .layout-content .card { padding: 52px 60px; }
+    .layout-content .text { justify-content: center; gap: 36px; }
+    .lead-text { font-size: 44px; line-height: 1.3; font-weight: 500; letter-spacing: -0.01em; }
+    .layout-content .points { gap: 20px; font-size: 32px; }
+    .layout-content .num { margin: 16px 0 28px; font-size: 176px; }
+    .side { display: grid; grid-template-rows: 1fr auto; gap: 24px; min-height: 0; }
+    .layout-content .side .card + .card { padding: 36px 60px; }
+
+    /* two-columns */
+    .layout-two-columns .body { grid-template-columns: 1fr 1fr; }
+    .layout-two-columns .card { padding: 52px 60px; }
+    .layout-two-columns .label { color: var(--accent); font-weight: 600; }
+    .layout-two-columns h3 { margin: 12px 0 40px; font-size: 56px; line-height: 1.08; }
+    .layout-two-columns .points { gap: 22px; font-size: 32px; }
+    .layout-two-columns .push { padding-top: 24px; border-top: 1px solid var(--rule); }
+
+    /* three-columns: number, heading, body, one proof figure */
+    .layout-three-columns .body { grid-template-columns: repeat(3, 1fr); }
+    .layout-three-columns .card > .label { color: var(--accent); font-weight: 600; }
+    .layout-three-columns h3 { margin: 12px 0 20px; font-size: 56px; letter-spacing: -0.03em; }
+    .layout-three-columns h3 + p { font-size: 28px; color: var(--muted); }
+    .proof { margin-top: auto; padding-top: 28px; border-top: 1px solid var(--rule); }
+    .proof .num { margin-bottom: 8px; font-size: 88px; }
+
+    /* image-split: text card left, rounded image slot right */
+    .layout-image-split .body { grid-template-columns: 704px 1fr; }
+    .layout-image-split .card { padding: 52px 56px 40px; }
+    .layout-image-split .label { color: var(--accent); font-weight: 600; }
+    .layout-image-split h3 { margin: 12px 0 20px; font-size: 52px; letter-spacing: -0.03em; }
+    .layout-image-split h3 + p { color: var(--muted); }
+    .specs { display: flex; flex-direction: column; margin-top: auto; }
+    .specs > div { display: flex; justify-content: space-between; gap: 24px; padding: 18px 0; border-top: 1px solid var(--rule); font-size: 26px; }
+    .specs span:first-child { color: var(--muted); }
+    .specs span:last-child { font-weight: 600; text-align: right; }
+
+    /* image-full: full-bleed image slot, headline on a solid card */
+    .layout-image-full { padding: 0; }
+    .layout-image-full .visual { flex: 1; }
+    .layout-image-full .placeholder { border-radius: 0; padding-bottom: 260px; }
+    .overlay { position: absolute; left: 64px; right: 64px; bottom: 64px; flex-direction: row; align-items: center; justify-content: space-between; gap: 64px; padding: 44px 56px; }
+    .overlay h2 { max-width: 1000px; font-size: 72px; line-height: 1.04; letter-spacing: -0.035em; }
+    .overlay .note { max-width: 520px; font-size: 28px; }
+
+    /* statement: one centred sentence */
+    .layout-statement .hero h2 { max-width: 1560px; margin-top: 28px; font-size: 120px; line-height: 1.04; text-wrap: balance; }
+    .layout-statement .hero em { font-style: normal; color: var(--accent); }
+
+    /* big-stats: hero figure on a dark card, three more around it */
+    .layout-big-stats .body { grid-template-columns: 1.2fr 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+    .stat { justify-content: space-between; }
+    .stat.hero-stat { grid-row: 1 / 3; padding: 48px 56px 52px; }
+    .stat.wide { grid-column: 2 / 4; display: grid; grid-template-columns: 1fr 520px; grid-template-rows: auto 1fr; column-gap: 48px; }
+    .stat.wide > .label { grid-column: 1 / 3; }
+    .stat.wide > div { align-self: end; }
+    .versus { display: flex; flex-direction: column; gap: 14px; font-size: 24px; font-weight: 500; }
+    .versus > div { display: grid; grid-template-columns: 96px 1fr 36px; align-items: center; gap: 16px; }
+    .versus span:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .meter { height: 28px; }
+    .fill { height: 100%; border-radius: 6px; background: var(--rule); }
+    .fill.key { background: var(--accent); }
+    .versus .source { margin-top: 4px; }
+    .stat .label { font-size: 28px; line-height: 34px; }
+    .stat .num { margin-bottom: 14px; font-size: 128px; }
+    .stat.hero-stat .num { margin-bottom: 24px; font-size: 300px; line-height: 0.86; }
+    .stat.hero-stat .unit { font-size: 0.3em; }
+    .stat.hero-stat .note { font-size: 30px; }
+
+    /* bar-chart: columns on a white card, takeaway cards beside it */
+    .layout-bar-chart .body { grid-template-columns: 1fr 440px; }
+    .chart { padding: 40px 48px 32px; }
+    .chart .label { margin-bottom: 20px; }
+    .chart .source { margin-top: 20px; }
+    .bars { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(8, 1fr); gap: 36px; align-items: end; border-bottom: 2px solid var(--muted); }
+    .bars .col { display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; height: 100%; }
+    .bars .val { font-size: 26px; line-height: 30px; font-weight: 600; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .bars .bar { flex: none; background: var(--rule); }
+    .bars .key .bar { background: var(--accent); }
+    .bars .key .val { color: var(--accent); }
+    .cats { display: grid; grid-template-columns: repeat(8, 1fr); gap: 36px; margin-top: 12px; font-size: 22px; line-height: 28px; text-align: center; color: var(--muted); }
+    .cats .key { font-weight: 600; color: var(--ink); }
+    .layout-bar-chart .side .num { margin: 12px 0 24px; font-size: 144px; }
+    .layout-bar-chart .side .card { padding: 40px 44px; }
+
+    /* line-chart: SVG geometry with HTML axis labels and direct series labels */
+    .plot { position: relative; display: flex; height: 440px; }
+    .yaxis { position: relative; flex: none; width: 76px; font-size: 22px; line-height: 30px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .yaxis span { position: absolute; right: 16px; }
+    .plot svg { flex: none; display: block; }
+    .ends { position: relative; flex: 1; font-size: 26px; line-height: 32px; font-weight: 500; color: var(--muted); }
+    .ends > div { position: absolute; left: 16px; white-space: nowrap; }
+    .ends .key { font-size: 28px; font-weight: 600; color: var(--accent); }
+    .layout-line-chart .plot { margin-top: 12px; }
+    .layout-line-chart .source { margin-top: auto; }
+    .xaxis { display: flex; justify-content: space-between; width: 1400px; margin: 10px 0 0 36px; font-size: 22px; line-height: 30px; color: var(--muted); }
+    .xaxis span { width: 120px; text-align: center; }
+
+    /* donut-chart: donut card, legend card, takeaway card */
+    .layout-donut-chart .body { grid-template-columns: 660px 1fr; }
+    .donut-card { align-items: center; justify-content: center; }
+    .donut { position: relative; width: 540px; height: 540px; }
+    .donut svg { display: block; }
+    .total { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+    .total .num { font-size: 88px; }
+    .legend { flex: 1; display: flex; flex-direction: column; padding: 0; list-style: none; }
+    .legend li { flex: 1; display: flex; align-items: center; gap: 20px; border-top: 1px solid var(--rule); font-size: 32px; }
+    .legend li:first-child { border-top: 0; }
+    .swatch { flex: none; width: 22px; height: 22px; border-radius: 7px; }
+    .legend .name { flex: 1; }
+    .legend .amt { width: 110px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .legend .pct { width: 96px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .layout-donut-chart .side .card { padding: 36px 48px 16px; }
+    .layout-donut-chart .side .blue { padding-bottom: 36px; font-size: 28px; font-weight: 500; }
+
+    /* table: one white card, highlighted row */
+    .layout-table .card { padding: 36px 48px 32px; }
+    .layout-table table { width: 100%; border-collapse: collapse; font-size: 30px; }
+    .layout-table th { padding: 0 28px 16px; border-bottom: 1px solid var(--muted); font-size: 22px; font-weight: 500; text-align: left; color: var(--muted); }
+    .layout-table td { height: 100px; padding: 0 28px; border-bottom: 1px solid var(--rule); }
+    .layout-table td:first-child { font-family: var(--font-display); font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
+    .layout-table th:nth-child(4), .layout-table td:nth-child(4) { padding-left: 96px; }
+    .layout-table .r { text-align: right; font-variant-numeric: tabular-nums; }
+    .layout-table .hl td { background: var(--tint); font-weight: 600; }
+    .layout-table .hl td:first-child, .layout-table .hl .r:last-child { color: var(--accent); }
+
+    /* comparison: old vs new, the recommended card outlined in the accent */
+    .layout-comparison .body { grid-template-columns: 1fr 1fr; }
+    .layout-comparison .card { padding: 40px 56px 28px; }
+    .layout-comparison h3 { margin: 6px 0 28px; font-size: 56px; letter-spacing: -0.03em; }
+    .rows { flex: 1; display: flex; flex-direction: column; }
+    .rows > div { flex: 1; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--rule); }
+    .rows .k { color: var(--muted); }
+    .rows .v { font-family: var(--font-display); font-size: 44px; font-weight: 700; letter-spacing: -0.03em; color: var(--muted); }
+    .layout-comparison .pick { border: 4px solid var(--accent); padding: 36px 52px 24px; }
+    .pick .label { font-weight: 600; color: var(--accent); }
+    .pick .rows .v { color: var(--accent); }
+
+    /* timeline: milestones on one axis, launch facts below */
+    .layout-timeline .body { grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 212px; }
+    .track { position: relative; grid-column: 1 / 4; flex-direction: row; align-items: center; padding: 0 56px; }
+    .axis { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; background: var(--rule); }
+    .stop { position: relative; flex: 1; display: grid; grid-template-rows: 150px 28px 150px; padding-right: 32px; }
+    .stop .num { align-self: end; padding-bottom: 28px; font-size: 64px; }
+    .dot { width: 28px; height: 28px; border: 6px solid var(--panel); border-radius: 50%; background: var(--muted); }
+    .stop h3 { margin: 28px 0 8px; font-size: 32px; }
+    .stop .note { font-size: 24px; }
+    .stop.key .num, .stop.key h3 { color: var(--accent); }
+    .stop.key .dot { background: var(--accent); }
+    .fact { flex-direction: row; align-items: center; gap: 32px; padding: 0 48px; }
+    .fact .num { flex: none; font-size: 88px; }
+
+    /* process: step cards joined by chevrons, total on a strip */
+    .layout-process .body { position: relative; grid-template-columns: repeat(4, 1fr); grid-template-rows: 1fr 120px; }
+    .step .item-top .num { font-size: 72px; color: var(--accent); }
+    .step h3 { margin-bottom: 12px; font-size: 56px; }
+    .chev { position: absolute; top: 250px; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%; background: var(--bg); }
+    .strip { grid-column: 1 / 5; flex-direction: row; align-items: center; justify-content: space-between; padding: 0 48px; }
+    .strip .num { font-size: 56px; }
+
+    /* matrix: 2 x 2 tiles with axis labels, commentary card */
+    .layout-matrix .body { grid-template-columns: 1fr 560px; }
+    .quad { display: grid; grid-template-columns: 148px 1fr 1fr; grid-template-rows: 1fr 1fr 36px; gap: 16px 20px; min-height: 0; }
+    .quad .card { justify-content: space-between; padding: 32px 40px; }
+    .quad h3 { margin-bottom: 6px; font-size: 36px; }
+    .ax { display: flex; align-items: center; font-size: 24px; font-weight: 500; color: var(--muted); }
+    .ax.y { justify-content: flex-end; padding-right: 8px; text-align: right; }
+    .ax.x { justify-content: center; align-items: flex-end; }
+    .layout-matrix .why { padding: 48px 52px; gap: 28px; }
+    .layout-matrix .why h3 { font-size: 48px; letter-spacing: -0.03em; }
+
+    /* quote: one white card */
+    .layout-quote { padding: 64px; }
+    .layout-quote .card { flex: 1; align-items: center; justify-content: center; padding: 72px 120px; text-align: center; }
+    .layout-quote blockquote { max-width: 1440px; margin-top: 36px; font-family: var(--font-display); font-size: 80px; line-height: 1.1; font-weight: 700; letter-spacing: -0.035em; text-wrap: balance; }
+    .person { display: flex; align-items: center; gap: 24px; margin-top: 64px; text-align: left; }
+    .avatar { flex: none; display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; border-radius: 50%; background: var(--photo); font-family: var(--font-display); font-size: 32px; font-weight: 700; color: var(--muted); }
+    .person .name { font-size: 32px; line-height: 1.25; font-weight: 600; }
+
+    /* team: portrait slot, name, role, one line */
+    .layout-team .body { grid-template-columns: repeat(4, 1fr); }
+    .member { padding: 20px 20px 36px; }
+    .portrait { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; border-radius: 20px; background: var(--photo); font-family: var(--font-display); font-size: 96px; font-weight: 700; letter-spacing: -0.04em; color: #8E8E93; }
+    .member h3 { margin: 28px 20px 4px; font-size: 36px; }
+    .member .label { margin: 0 20px; color: var(--accent); font-weight: 600; }
+    .member .note { margin: 16px 20px 0; font-size: 24px; }
+
+    /* closing: next steps and contact in the title's bento strip */
+    .layout-closing .tiles .num { font-size: 80px; }
+    .layout-closing .who { font-size: 40px; }
+  </style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide layout-title" id="title">
+  <div class="bar reveal">
+    <span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span>
+    <span>Launch briefing · 14 January 2027</span>
+  </div>
+  <div class="hero">
+    <p class="eyebrow reveal">Introducing</p>
+    <h1 class="reveal reveal-delay-1">Wren Paper 2</h1>
+    <p class="lede reveal reveal-delay-2">The tablet that feels like paper, now faster than you can&nbsp;think.</p>
+  </div>
+  <div class="tiles reveal reveal-delay-3">
+    <div class="card">
+      <p class="label">Presented by</p>
+      <div>
+        <p class="who">Mira Solberg</p>
+        <p class="note">VP Product, Wren</p>
+      </div>
+    </div>
+    <div class="card">
+      <p class="label">Pen-to-ink latency</p>
+      <p class="num">14<span class="unit">ms</span></p>
+    </div>
+    <div class="card dark">
+      <p class="label">Battery life</p>
+      <p class="num">21<span class="unit">days</span></p>
+    </div>
+    <div class="card blue">
+      <p class="label">In stores</p>
+      <p class="num">4<span class="unit">March</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="slide layout-section" id="section">
+  <div class="bar reveal">
+    <span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span>
+    <span class="page"></span>
+  </div>
+  <div class="hero">
+    <p class="num reveal">02</p>
+    <h2 class="reveal reveal-delay-1">Meet Paper 2</h2>
+    <p class="lede reveal reveal-delay-2">What changed, what it feels like and why it&nbsp;matters.</p>
+  </div>
+  <div class="progress" aria-hidden="true"><span></span><span class="on"></span><span></span><span></span><span></span><span></span></div>
+</section>
+
+<section class="slide layout-agenda" id="agenda">
+  <header class="head reveal">
+    <p class="eyebrow">Agenda</p>
+    <h2 class="title">Forty-five minutes on what we built, why it sells and how we launch</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="card">
+      <div class="item-top"><span class="num">01</span><span class="label">5 min</span></div>
+      <div class="push"><h3>Why paper still wins</h3><p class="note">What writers told us in 2026</p></div>
+    </div>
+    <div class="card blue">
+      <div class="item-top"><span class="num">02</span><span class="label">12 min · now</span></div>
+      <div class="push"><h3>Meet Paper 2</h3><p class="note">Display, pen and battery</p></div>
+    </div>
+    <div class="card">
+      <div class="item-top"><span class="num">03</span><span class="label">8 min</span></div>
+      <div class="push"><h3>The numbers</h3><p class="note">Sales, retention and revenue</p></div>
+    </div>
+    <div class="card">
+      <div class="item-top"><span class="num">04</span><span class="label">6 min</span></div>
+      <div class="push"><h3>Line-up and pricing</h3><p class="note">Three sizes from €329</p></div>
+    </div>
+    <div class="card">
+      <div class="item-top"><span class="num">05</span><span class="label">6 min</span></div>
+      <div class="push"><h3>Roll-out</h3><p class="note">Pre-orders, launch day, schools</p></div>
+    </div>
+    <div class="card">
+      <div class="item-top"><span class="num">06</span><span class="label">8 min</span></div>
+      <div class="push"><h3>Questions</h3><p class="note">Demo units are at the back</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Paper 2 launch briefing</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-summary" id="summary">
+  <header class="head reveal">
+    <p class="eyebrow">In short</p>
+    <h2 class="title">Paper&nbsp;2 is ready, the demand is proven and the launch date is set</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="card dark lead">
+      <span class="num">01</span>
+      <div class="push">
+        <h3>Paper 2 is the closest a screen has come to&nbsp;paper.</h3>
+        <p class="note">Pen latency falls to 14&nbsp;ms and the display sharpens to 300&nbsp;ppi.</p>
+      </div>
+    </div>
+    <div class="card take">
+      <span class="num">02</span>
+      <div><h3>Demand is already proven.</h3><p class="note">Paper 1 sold 375,000 units in 2026, up 91% on 2025.</p></div>
+    </div>
+    <div class="card take">
+      <span class="num">03</span>
+      <div><h3>Three sizes widen the market.</h3><p class="note">Mini, Paper 2 and Plus span €329 to €599.</p></div>
+    </div>
+    <div class="card take">
+      <span class="num">04</span>
+      <div><h3>We launch on 4 March in 12 markets.</h3><p class="note">Pre-orders open on 3 February; schools follow in June.</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Paper 2 launch briefing</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-content" id="content">
+  <header class="head reveal">
+    <p class="eyebrow">The idea</p>
+    <h2 class="title">Paper&nbsp;2 is built around one idea: nothing between you and the page</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="card text">
+      <p class="lead-text">Every decision removed something: a layer of glass, a millisecond of lag, a reason to look&nbsp;away.</p>
+      <ul class="points">
+        <li>The pen tip now sits 0.4&nbsp;mm above the ink, half the gap of Paper&nbsp;1.</li>
+        <li>A new display driver redraws only the pixels the pen touched.</li>
+        <li>There is no browser, no feed and no notification&nbsp;tray.</li>
+        <li>Pages sync in the background, so you never press save.</li>
+      </ul>
+    </div>
+    <div class="side">
+      <div class="card blue">
+        <p class="label">Pen-to-ink latency</p>
+        <p class="num">14<span class="unit">ms</span></p>
+        <p class="note push">A third faster than Paper&nbsp;1, and below the point where most people notice any&nbsp;delay.</p>
+      </div>
+      <div class="card">
+        <p class="note"><strong>240 beta writers</strong> tested it for nine&nbsp;weeks.</p>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Meet Paper 2</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-two-columns" id="two-columns">
+  <header class="head reveal">
+    <p class="eyebrow">Who it is for</p>
+    <h2 class="title">One device serves two audiences, and each has its own reason to buy</h2>
+  </header>
+  <div class="body">
+    <div class="card reveal reveal-delay-1">
+      <p class="label">For individuals</p>
+      <h3>A notebook that never ends</h3>
+      <ul class="points">
+        <li>Unlimited pages, searchable handwriting</li>
+        <li>Three weeks between charges</li>
+        <li>Reads PDFs and e-books in the same place</li>
+        <li>Works offline and syncs when it can</li>
+      </ul>
+      <p class="note push"><strong>From €329</strong> for Paper 2 Mini</p>
+    </div>
+    <div class="card reveal reveal-delay-2">
+      <p class="label">For teams</p>
+      <h3>Notes that file themselves</h3>
+      <ul class="points">
+        <li>Shared notebooks with page-level permissions</li>
+        <li>Handwriting converts to text in 31 languages</li>
+        <li>Devices are managed and wiped remotely</li>
+        <li>Signs in with your company account</li>
+      </ul>
+      <p class="note push"><strong>Volume pricing</strong> from 25 devices</p>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Meet Paper 2</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-three-columns" id="three-columns">
+  <header class="head reveal">
+    <p class="eyebrow">What is new</p>
+    <h2 class="title">Three things make Paper&nbsp;2 feel different the moment you pick it up</h2>
+  </header>
+  <div class="body">
+    <div class="card reveal reveal-delay-1">
+      <p class="label">01</p>
+      <h3>Feel</h3>
+      <p>Etched glass gives the pen the drag of a soft pencil on good&nbsp;paper.</p>
+      <div class="proof"><p class="num">14<span class="unit">ms</span></p><p class="label">from pen stroke to ink</p></div>
+    </div>
+    <div class="card reveal reveal-delay-2">
+      <p class="label">02</p>
+      <h3>Focus</h3>
+      <p>No apps, feeds or alerts. Paper 2 does one thing and stays out of the&nbsp;way.</p>
+      <div class="proof"><p class="num">0</p><p class="label">notifications, ever</p></div>
+    </div>
+    <div class="card reveal reveal-delay-3">
+      <p class="label">03</p>
+      <h3>Flow</h3>
+      <p>Every page reaches your phone and laptop before you put the pen&nbsp;down.</p>
+      <div class="proof"><p class="num">3<span class="unit">s</span></p><p class="label">to sync a page everywhere</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Meet Paper 2</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-split" id="image-split">
+  <header class="head reveal">
+    <p class="eyebrow">Display</p>
+    <h2 class="title">Textured glass gives the pen real bite, so your handwriting stays yours</h2>
+  </header>
+  <div class="body">
+    <div class="card reveal reveal-delay-1">
+      <p class="label">The surface</p>
+      <h3>Etched, not coated</h3>
+      <p>The texture is cut into the glass itself, so it cannot wear smooth the way a film&nbsp;does.</p>
+      <div class="specs">
+        <div><span>Surface</span><span>Micro-etched glass</span></div>
+        <div><span>Resolution</span><span>300 ppi</span></div>
+        <div><span>Front light</span><span>Warm to cool, 24 steps</span></div>
+      </div>
+    </div>
+    <figure class="visual reveal reveal-delay-2">
+      <div class="placeholder">
+        <svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="8"/><circle cx="23" cy="26" r="5"/><path d="M8 46 24 34l10 8 8-7 14 11"/></svg>
+        <span>Image</span>
+      </div>
+      <figcaption>Paper 2 in Chalk, with Pen 2 docked on the right edge.</figcaption>
+    </figure>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Meet Paper 2</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-full" id="image-full">
+  <figure class="visual">
+    <div class="placeholder">
+      <svg viewBox="0 0 64 64" width="96" height="96" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="8"/><circle cx="23" cy="26" r="5"/><path d="M8 46 24 34l10 8 8-7 14 11"/></svg>
+      <span>Full-bleed image</span>
+    </div>
+  </figure>
+  <div class="card overlay reveal">
+    <h2>4.9&nbsp;mm thin.<br>Light enough to&nbsp;forget.</h2>
+    <p class="note">At 389&nbsp;g, Paper 2 weighs less than the notebook and charger it&nbsp;replaces.</p>
+  </div>
+</section>
+
+<section class="slide layout-statement" id="statement">
+  <div class="hero">
+    <p class="eyebrow reveal">Our design principle</p>
+    <h2 class="reveal reveal-delay-1">The best screen for thinking is the one that <em>gets out of your&nbsp;way.</em></h2>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Meet Paper 2</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-big-stats" id="big-stats">
+  <header class="head reveal">
+    <p class="eyebrow">By the numbers</p>
+    <h2 class="title">Four numbers define Paper&nbsp;2, and every one of them beats Paper&nbsp;1</h2>
+  </header>
+  <div class="body">
+    <div class="card dark stat hero-stat reveal reveal-delay-1">
+      <p class="label">Pen-to-ink latency</p>
+      <div>
+        <p class="num">14<span class="unit">ms</span></p>
+        <p class="note"><strong>33% faster</strong> than Paper&nbsp;1, the lowest of any e-ink tablet on&nbsp;sale.</p>
+      </div>
+    </div>
+    <div class="card stat wide reveal reveal-delay-2">
+      <p class="label">Battery life</p>
+      <div>
+        <p class="num">21<span class="unit">days</span></p>
+        <p class="note"><strong>+7 days</strong> on one charge</p>
+      </div>
+      <div class="versus">
+        <div><span>Paper 2</span><div class="meter"><div class="fill key" style="width: 100%"></div></div><span>21</span></div>
+        <div><span>Paper 1</span><div class="meter"><div class="fill" style="width: 66.7%"></div></div><span>14</span></div>
+        <p class="source">Days per charge at one hour of writing a day</p>
+      </div>
+    </div>
+    <div class="card stat reveal reveal-delay-3">
+      <p class="label">Display</p>
+      <div>
+        <p class="num">300<span class="unit">ppi</span></p>
+        <p class="note"><strong>Up from 226</strong> ppi</p>
+      </div>
+    </div>
+    <div class="card stat reveal reveal-delay-3">
+      <p class="label">Weight</p>
+      <div>
+        <p class="num">389<span class="unit">g</span></p>
+        <p class="note"><strong>39 g lighter</strong> than Paper&nbsp;1</p>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Meet Paper 2</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-bar-chart" id="bar-chart">
+  <header class="head reveal">
+    <p class="eyebrow">Sales</p>
+    <h2 class="title">Paper&nbsp;1 sold more every quarter, and the latest was its best yet</h2>
+  </header>
+  <div class="body">
+    <div class="card chart reveal reveal-delay-1">
+      <p class="label">Paper 1 units shipped per quarter, thousands, 2025–2026</p>
+      <div class="bars">
+        <div class="col"><span class="val">38</span><div class="bar" style="height: 25.3%"></div></div>
+        <div class="col"><span class="val">44</span><div class="bar" style="height: 29.3%"></div></div>
+        <div class="col"><span class="val">51</span><div class="bar" style="height: 34%"></div></div>
+        <div class="col"><span class="val">63</span><div class="bar" style="height: 42%"></div></div>
+        <div class="col"><span class="val">72</span><div class="bar" style="height: 48%"></div></div>
+        <div class="col"><span class="val">81</span><div class="bar" style="height: 54%"></div></div>
+        <div class="col"><span class="val">94</span><div class="bar" style="height: 62.7%"></div></div>
+        <div class="col key"><span class="val">128</span><div class="bar" style="height: 85.3%"></div></div>
+      </div>
+      <div class="cats"><span>Q1 2025</span><span>Q2 2025</span><span>Q3 2025</span><span>Q4 2025</span><span>Q1 2026</span><span>Q2 2026</span><span>Q3 2026</span><span class="key">Q4 2026</span></div>
+      <p class="source">Source: Wren sales ledger, units shipped to customers and retail partners</p>
+    </div>
+    <div class="side">
+      <div class="card dark">
+        <p class="label">Q4 2026</p>
+        <p class="num">128k</p>
+        <p class="note push"><strong>Up 103%</strong> on the same quarter a year earlier, with no new&nbsp;hardware.</p>
+      </div>
+      <div class="card">
+        <p class="note"><strong>375k units in 2026</strong>, against 196k in&nbsp;2025.</p>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">The numbers</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-line-chart" id="line-chart">
+  <header class="head reveal">
+    <p class="eyebrow">Retention</p>
+    <h2 class="title">Paper owners keep writing: 62% still write daily a year after buying</h2>
+  </header>
+  <div class="body">
+    <div class="card chart reveal reveal-delay-1">
+      <p class="label">Share of owners who write on the device every day, by months since purchase</p>
+      <div class="plot">
+        <div class="yaxis"><span style="top: 5px">100%</span><span style="top: 205px">50%</span><span style="top: 405px">0</span></div>
+        <svg viewBox="0 0 1320 440" width="1320" height="440" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="0" y1="20" x2="1320" y2="20" stroke="#E5E5EA" stroke-width="2"/>
+          <line x1="0" y1="220" x2="1320" y2="220" stroke="#E5E5EA" stroke-width="2"/>
+          <line x1="0" y1="420" x2="1320" y2="420" stroke="#6E6E73" stroke-width="2"/>
+          <polyline points="20,20 233.3,188 446.7,260 660,300 873.3,324 1086.7,340 1300,348" stroke="#C7C7CC" stroke-width="3"/>
+          <polyline points="20,20 233.3,140 446.7,200 660,240 873.3,268 1086.7,284 1300,296" stroke="#8E8E93" stroke-width="3"/>
+          <polyline points="20,20 233.3,84 446.7,120 660,144 873.3,156 1086.7,164 1300,172" stroke="#0066CC" stroke-width="6"/>
+          <circle cx="1300" cy="172" r="9" fill="#0066CC"/>
+        </svg>
+        <div class="ends">
+          <div class="key" style="top: 153px">Wren Paper 62%</div>
+          <div style="top: 280px">E-ink tablets 31%</div>
+          <div style="top: 332px">LCD tablets 18%</div>
+        </div>
+      </div>
+      <div class="xaxis"><span>0</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span><span>12 months</span></div>
+      <p class="source push">Source: Wren sync telemetry, 2025 cohort; category figures from the Nordic Device Panel 2026</p>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">The numbers</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-donut-chart" id="donut-chart">
+  <header class="head reveal">
+    <p class="eyebrow">Revenue</p>
+    <h2 class="title">Our own store drives nearly half of revenue, so the launch starts there</h2>
+  </header>
+  <div class="body">
+    <div class="card donut-card reveal reveal-delay-1">
+      <div class="donut">
+        <svg viewBox="0 0 42 42" width="540" height="540" fill="none" stroke-width="4.6" aria-hidden="true">
+          <g transform="rotate(-90 21 21)">
+            <circle cx="21" cy="21" r="15.9155" stroke="#0066CC" stroke-dasharray="45.4 54.6" stroke-dashoffset="0"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#BF4800" stroke-dasharray="26.4 73.6" stroke-dashoffset="-46"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#1D7A46" stroke-dasharray="14.4 85.6" stroke-dashoffset="-73"/>
+            <circle cx="21" cy="21" r="15.9155" stroke="#8944AB" stroke-dasharray="11.4 88.6" stroke-dashoffset="-88"/>
+          </g>
+        </svg>
+        <div class="total"><span class="num">€140m</span><span class="label">revenue in 2026</span></div>
+      </div>
+    </div>
+    <div class="side">
+      <div class="card">
+        <p class="label">Revenue by channel, 2026</p>
+        <ul class="legend">
+          <li><span class="swatch" style="background: var(--c1)"></span><span class="name">Wren online store</span><span class="amt">€64m</span><span class="pct">46%</span></li>
+          <li><span class="swatch" style="background: var(--c2)"></span><span class="name">Retail partners</span><span class="amt">€38m</span><span class="pct">27%</span></li>
+          <li><span class="swatch" style="background: var(--c3)"></span><span class="name">Education</span><span class="amt">€21m</span><span class="pct">15%</span></li>
+          <li><span class="swatch" style="background: var(--c4)"></span><span class="name">Business</span><span class="amt">€17m</span><span class="pct">12%</span></li>
+        </ul>
+      </div>
+      <div class="card blue">
+        <p>Pre-orders open on our own store first, where margin is highest and we own the customer relationship.</p>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">The numbers</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-table" id="table">
+  <header class="head reveal">
+    <p class="eyebrow">Line-up and pricing</p>
+    <h2 class="title">Three sizes from €329, with Paper&nbsp;2 at the centre of the line-up</h2>
+  </header>
+  <div class="body">
+    <div class="card reveal reveal-delay-1">
+      <table>
+        <thead>
+          <tr><th>Model</th><th class="r">Display</th><th class="r">Battery</th><th>Available</th><th class="r">Price</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Paper 2 Mini</td><td class="r">7.8″</td><td class="r">24 days</td><td>4 March</td><td class="r">€329</td></tr>
+          <tr class="hl"><td>Paper 2</td><td class="r">10.8″</td><td class="r">21 days</td><td>4 March</td><td class="r">€449</td></tr>
+          <tr><td>Paper 2 Plus</td><td class="r">13.3″</td><td class="r">18 days</td><td>September</td><td class="r">€599</td></tr>
+          <tr><td>Paper 2 for Schools</td><td class="r">10.8″</td><td class="r">21 days</td><td>June</td><td class="r">€399</td></tr>
+          <tr><td>Paper 1</td><td class="r">10.3″</td><td class="r">14 days</td><td>On sale now</td><td class="r">€349</td></tr>
+        </tbody>
+      </table>
+      <p class="source push">Prices include VAT in the euro area. Pen 2 is in the box with every Paper 2 model.</p>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Line-up and pricing</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-comparison" id="comparison">
+  <header class="head reveal">
+    <p class="eyebrow">Paper 1 vs Paper 2</p>
+    <h2 class="title">Paper&nbsp;2 improves on Paper&nbsp;1 in every way that writers notice</h2>
+  </header>
+  <div class="body">
+    <div class="card reveal reveal-delay-1">
+      <p class="label">Since 2025</p>
+      <h3>Paper 1</h3>
+      <div class="rows">
+        <div><span class="k">Pen latency</span><span class="v">21 ms</span></div>
+        <div><span class="k">Battery life</span><span class="v">14 days</span></div>
+        <div><span class="k">Display</span><span class="v">226 ppi</span></div>
+        <div><span class="k">Weight</span><span class="v">428 g</span></div>
+        <div><span class="k">Storage</span><span class="v">32 GB</span></div>
+      </div>
+    </div>
+    <div class="card pick reveal reveal-delay-2">
+      <p class="label">New on 4 March</p>
+      <h3>Paper 2</h3>
+      <div class="rows">
+        <div><span class="k">Pen latency</span><span class="v">14 ms</span></div>
+        <div><span class="k">Battery life</span><span class="v">21 days</span></div>
+        <div><span class="k">Display</span><span class="v">300 ppi</span></div>
+        <div><span class="k">Weight</span><span class="v">389 g</span></div>
+        <div><span class="k">Storage</span><span class="v">64 GB</span></div>
+      </div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Line-up and pricing</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-timeline" id="timeline">
+  <header class="head reveal">
+    <p class="eyebrow">Roll-out</p>
+    <h2 class="title">Pre-orders open in three weeks, and Paper&nbsp;2 reaches 12&nbsp;markets on 4&nbsp;March</h2>
+  </header>
+  <div class="body">
+    <div class="card track reveal reveal-delay-1">
+      <div class="axis" aria-hidden="true"></div>
+      <div class="stop"><p class="num">14 Jan</p><div class="dot" aria-hidden="true"></div><div><h3>Press briefing</h3><p class="note">Demo units go to 60&nbsp;reviewers</p></div></div>
+      <div class="stop"><p class="num">3 Feb</p><div class="dot" aria-hidden="true"></div><div><h3>Pre-orders open</h3><p class="note">Wren online store only</p></div></div>
+      <div class="stop key"><p class="num">4 Mar</p><div class="dot" aria-hidden="true"></div><div><h3>Launch day</h3><p class="note">Paper 2 and Mini in 12&nbsp;markets</p></div></div>
+      <div class="stop"><p class="num">June</p><div class="dot" aria-hidden="true"></div><div><h3>Schools edition</h3><p class="note">Ready for the new school&nbsp;year</p></div></div>
+      <div class="stop"><p class="num">Sept</p><div class="dot" aria-hidden="true"></div><div><h3>Paper 2 Plus</h3><p class="note">The 13.3″ model completes the line-up</p></div></div>
+    </div>
+    <div class="card fact reveal reveal-delay-2"><p class="num">12</p><p class="note">markets on launch day, up from 7 for Paper&nbsp;1</p></div>
+    <div class="card fact reveal reveal-delay-2"><p class="num">1,400</p><p class="note">retail doors stocked by the end of April</p></div>
+    <div class="card fact reveal reveal-delay-2"><p class="num">48<span class="unit">h</span></p><p class="note">delivery promise for every pre-order</p></div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Roll-out</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-process" id="process">
+  <header class="head reveal">
+    <p class="eyebrow">Set-up</p>
+    <h2 class="title">From sealed box to first page takes less than two minutes</h2>
+  </header>
+  <div class="body">
+    <div class="card step reveal reveal-delay-1">
+      <div class="item-top"><span class="num">01</span><span class="label">15 s</span></div>
+      <div class="push"><h3>Unbox</h3><p class="note">Pull the tab. Paper 2 wakes as it leaves the sleeve.</p></div>
+    </div>
+    <div class="card step reveal reveal-delay-2">
+      <div class="item-top"><span class="num">02</span><span class="label">30 s</span></div>
+      <div class="push"><h3>Pair</h3><p class="note">Hold your phone close to sign in and join Wi-Fi.</p></div>
+    </div>
+    <div class="card step reveal reveal-delay-3">
+      <div class="item-top"><span class="num">03</span><span class="label">40 s</span></div>
+      <div class="push"><h3>Import</h3><p class="note">Choose the notebooks and PDFs to&nbsp;bring.</p></div>
+    </div>
+    <div class="card step reveal reveal-delay-4">
+      <div class="item-top"><span class="num">04</span><span class="label">20 s</span></div>
+      <div class="push"><h3>Write</h3><p class="note">Pen 2 arrives charged. Start on a blank&nbsp;page.</p></div>
+    </div>
+    <div class="chev" style="left: 398px" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1D1D1F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+    <div class="chev" style="left: 836px" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1D1D1F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+    <div class="chev" style="left: 1274px" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1D1D1F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div>
+    <div class="card dark strip reveal reveal-delay-4">
+      <p class="note"><strong>Total set-up time</strong>, median across 240 beta units</p>
+      <p class="num">1 min 45 s</p>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Roll-out</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-matrix" id="matrix">
+  <header class="head reveal">
+    <p class="eyebrow">Positioning</p>
+    <h2 class="title">Paper&nbsp;2 owns the one corner that no other device can reach</h2>
+  </header>
+  <div class="body">
+    <div class="quad reveal reveal-delay-1">
+      <div class="ax y">Focused</div>
+      <div class="card"><p class="label">Focused · analogue</p><div><h3>Paper notebooks</h3><p class="note">Calm, but nothing is searchable or shared.</p></div></div>
+      <div class="card blue"><p class="label">Focused · connected</p><div><h3>Wren Paper 2</h3><p class="note">The feel of paper with every page in sync.</p></div></div>
+      <div class="ax y">Distracting</div>
+      <div class="card"><p class="label">Distracting · analogue</p><div><h3>Loose paper</h3><p class="note">Printouts and sticky notes that go missing.</p></div></div>
+      <div class="card"><p class="label">Distracting · connected</p><div><h3>Tablets and laptops</h3><p class="note">Everything in sync, and every alert too.</p></div></div>
+      <div></div>
+      <div class="ax x">Analogue</div>
+      <div class="ax x">Connected</div>
+    </div>
+    <div class="card why reveal reveal-delay-2">
+      <p class="label">Why it matters</p>
+      <h3>Focused and connected used to be a trade-off.</h3>
+      <ul class="points">
+        <li>71% of Paper&nbsp;1 owners also own a&nbsp;tablet.</li>
+        <li>They reach for Paper when they need to think.</li>
+        <li>No rival in the top-right corner syncs in under ten seconds.</li>
+      </ul>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Roll-out</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-quote" id="quote">
+  <div class="card">
+    <p class="eyebrow reveal">From the beta programme</p>
+    <blockquote class="reveal reveal-delay-1">“I stopped carrying a notebook and a laptop to site meetings. Paper 2 is the first screen that lets me&nbsp;think.”</blockquote>
+    <div class="person reveal reveal-delay-2">
+      <div class="avatar">IO</div>
+      <div><p class="name">Ines Okafor</p><p class="note">Architect and beta tester, Rotterdam</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide layout-team" id="team">
+  <header class="head reveal">
+    <p class="eyebrow">The team</p>
+    <h2 class="title">The people behind Paper&nbsp;2 have now shipped four devices together</h2>
+  </header>
+  <div class="body">
+    <div class="card member reveal reveal-delay-1">
+      <div class="portrait">MS</div>
+      <h3>Mira Solberg</h3>
+      <p class="label">VP Product</p>
+      <p class="note">Sets the line-up and owns the&nbsp;launch.</p>
+    </div>
+    <div class="card member reveal reveal-delay-2">
+      <div class="portrait">TL</div>
+      <h3>Tomas Lindqvist</h3>
+      <p class="label">Head of Hardware</p>
+      <p class="note">Led the new display stack and&nbsp;Pen&nbsp;2.</p>
+    </div>
+    <div class="card member reveal reveal-delay-3">
+      <div class="portrait">AB</div>
+      <h3>Aiko Brandt</h3>
+      <p class="label">Design Director</p>
+      <p class="note">Keeps everything off the page that can&nbsp;go.</p>
+    </div>
+    <div class="card member reveal reveal-delay-4">
+      <div class="portrait">JW</div>
+      <h3>Jonas Whitfield</h3>
+      <p class="label">Go-to-market Lead</p>
+      <p class="note">Runs pre-orders, retail and&nbsp;schools.</p>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span><span class="sec">Roll-out</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-closing" id="closing">
+  <div class="bar reveal">
+    <span class="brand"><span class="mark" aria-hidden="true"></span>Wren</span>
+    <span>Launch briefing · 14 January 2027</span>
+  </div>
+  <div class="hero">
+    <p class="eyebrow reveal">Wren Paper 2</p>
+    <h2 class="reveal reveal-delay-1">Thank you.</h2>
+    <p class="lede reveal reveal-delay-2">Demo units are at the back. Pick one up and write&nbsp;something.</p>
+  </div>
+  <div class="tiles reveal reveal-delay-3">
+    <div class="card">
+      <p class="label">Questions and review units</p>
+      <div>
+        <p class="who">Mira Solberg</p>
+        <p class="note">mira.solberg@wren.example</p>
+      </div>
+    </div>
+    <div class="card">
+      <p class="label">Review embargo lifts</p>
+      <p class="num">27<span class="unit">Jan</span></p>
+    </div>
+    <div class="card dark">
+      <p class="label">Pre-orders open</p>
+      <p class="num">3<span class="unit">Feb</span></p>
+    </div>
+    <div class="card blue">
+      <p class="label">In stores</p>
+      <p class="num">4<span class="unit">March</span></p>
+    </div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

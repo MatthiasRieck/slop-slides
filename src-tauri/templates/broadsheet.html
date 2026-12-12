@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Broadsheet</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&display=swap");
+
+    /* Broadsheet: editorial serif on paper. Signature: the double rule (3px + 1px) that opens
+       every page, column rules between parallel blocks, drop-cap numerals, italic pull quotes. */
+    :root {
+      --bg: #faf7f0;
+      --ink: #1a1a1a;
+      --muted: #625c52;
+      --accent: #a4161a;
+      --accent-2: #1f3a5f;
+      --panel: #f0ebdf;
+      --rule: #d8d0c0;
+      --font-display: "Newsreader", "Iowan Old Style", Georgia, "Times New Roman", serif;
+      --font-body: "Newsreader", "Iowan Old Style", Georgia, "Times New Roman", serif;
+      --font-label: "Libre Franklin", "Helvetica Neue", Arial, sans-serif;
+      --c1: #a4161a;
+      --c2: #1f3a5f;
+      --c3: #9a6a12;
+      --c4: #4a6b4f;
+      --c5: #7a7468;
+    }
+
+    /* Base and the shared frame: grid is 1680px wide inside 120px margins */
+    .deck { counter-reset: page; }
+    .slide {
+      counter-increment: page;
+      display: flex;
+      flex-direction: column;
+      padding: 60px 120px 44px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 30px;
+      line-height: 1.4;
+      font-variant-numeric: lining-nums;
+    }
+    .slide h1, .slide h2, .slide h3, .slide p, .slide ul, .slide ol, .slide figure, .slide blockquote, .slide table { margin: 0; }
+    .slide h1, .slide h2, .slide h3 { font-family: var(--font-display); font-weight: 500; text-wrap: balance; }
+    .slide ol { padding: 0; list-style: none; }
+    .slide em { font-style: italic; }
+    .slide .rules { flex: none; box-sizing: content-box; height: 4px; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--ink); }
+    .slide .head { flex: none; height: 240px; }
+    .slide .eyebrow, .slide .label { font-family: var(--font-label); font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: 0.12em; text-transform: uppercase; }
+    .slide .eyebrow { margin-top: 28px; color: var(--accent); }
+    .slide .label { color: var(--muted); }
+    .slide .title { max-width: 1560px; margin-top: 12px; font-size: 60px; line-height: 1.1; letter-spacing: -0.012em; text-wrap: balance; }
+    .slide .body { flex: 1; min-height: 0; }
+    .slide .sub { font-size: 30px; font-style: italic; color: var(--muted); }
+    .slide .source { font-family: var(--font-label); font-size: 20px; font-weight: 500; line-height: 1.3; color: var(--muted); }
+    .slide .foot { flex: none; display: flex; align-items: baseline; gap: 40px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); font-family: var(--font-label); font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+    .slide .foot .brand { color: var(--ink); }
+    .slide .foot .page { margin-left: auto; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .slide .page::after { content: counter(page, decimal-leading-zero); }
+    .slide .num { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+
+    /* Image slots */
+    .slide .visual { display: flex; flex-direction: column; min-height: 0; }
+    .slide .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: var(--panel); color: var(--muted); font-family: var(--font-label); font-size: 20px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+    .slide .placeholder svg { flex: none; }
+    .slide .visual figcaption { flex: none; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ink); font-size: 24px; font-style: italic; line-height: 1.35; color: var(--muted); }
+
+    /* Entrance */
+    @keyframes broadsheet-reveal { from { opacity: 0; } to { opacity: 1; } }
+    .slide.active .reveal { animation: broadsheet-reveal 500ms ease-out both; }
+
+    /* 1 title, 22 closing: the front page */
+    .layout-title, .layout-closing { padding: 56px 120px 60px; }
+    .slide .nameplate { flex: none; display: flex; align-items: center; justify-content: space-between; padding-bottom: 20px; }
+    .slide .logo { display: flex; align-items: center; gap: 18px; font-family: var(--font-display); font-size: 34px; font-weight: 600; line-height: 1; letter-spacing: -0.01em; }
+    .slide .logo .mark { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; background: var(--ink); color: var(--bg); font-size: 34px; font-style: italic; font-weight: 500; }
+    .slide .dateline { flex: none; display: flex; padding: 14px 0; border-bottom: 1px solid var(--ink); }
+    .slide .dateline p { flex: 1; }
+    .slide .dateline p:nth-child(2) { text-align: center; }
+    .slide .dateline p:last-child { text-align: right; }
+    .slide .cover { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-bottom: 8px; }
+    .slide .cover .eyebrow { margin-top: 0; }
+    .slide .cover h1 { margin-top: 20px; font-size: 208px; line-height: 0.94; letter-spacing: -0.035em; }
+    .slide .cover h1 em { color: var(--accent); }
+    .slide .cover .deck-line { max-width: 1000px; margin-top: 36px; text-wrap: balance; font-size: 44px; font-style: italic; line-height: 1.25; color: var(--muted); }
+    .slide .byline { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--ink); padding-top: 24px; }
+    .slide .byline > div { padding: 0 40px; border-left: 1px solid var(--rule); }
+    .slide .byline > div:first-child { padding-left: 0; border-left: 0; }
+    .slide .byline p + p { margin-top: 8px; font-size: 32px; line-height: 1.25; }
+    .layout-closing .byline p + p { font-size: 30px; }
+
+    /* 2 section: inverted page with a drop-cap numeral */
+    .layout-section { --bg: #1a1a1a; --ink: #faf7f0; --muted: #b9b1a3; --accent: #ec9a86; padding: 60px 120px 72px; }
+    .layout-section .dateline { border-bottom: 0; }
+    .layout-section .divider { flex: 1; display: grid; grid-template-columns: 400px 1fr; align-items: end; }
+    .layout-section .numeral { font-family: var(--font-display); font-size: 360px; font-style: italic; font-weight: 400; line-height: 0.82; letter-spacing: -0.04em; color: var(--accent); }
+    .layout-section h2 { margin-top: 20px; font-size: 136px; line-height: 1; letter-spacing: -0.025em; }
+    .layout-section .sub { max-width: 1000px; margin-top: 28px; font-size: 40px; line-height: 1.3; }
+
+    /* 3 agenda */
+    .layout-agenda .items { border-top: 1px solid var(--ink); }
+    .layout-agenda .items li { display: grid; grid-template-columns: 120px 640px 1fr 160px; align-items: baseline; padding: 35px 0 33px; border-bottom: 1px solid var(--rule); }
+    .layout-agenda .no { font-family: var(--font-display); font-size: 44px; font-style: italic; line-height: 1.2; color: var(--muted); }
+    .layout-agenda .items h3 { font-size: 44px; line-height: 1.2; }
+    .layout-agenda .note { font-size: 28px; color: var(--muted); }
+    .layout-agenda .time { text-align: right; }
+    .layout-agenda .current .no, .layout-agenda .current .time { color: var(--accent); }
+    .layout-agenda .current h3 { font-weight: 600; }
+    .layout-agenda .current .note { color: var(--ink); }
+
+    /* 4 summary: four takeaways with drop-cap numerals */
+    .layout-summary .takeaways { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; height: 100%; border-top: 1px solid var(--ink); }
+    .layout-summary .takeaways li { display: grid; grid-template-columns: 124px 1fr; align-content: center; padding: 0 56px 0 0; }
+    .layout-summary .takeaways li:nth-child(even) { padding: 0 0 0 56px; border-left: 1px solid var(--rule); }
+    .layout-summary .takeaways li:nth-child(n+3) { border-top: 1px solid var(--rule); }
+    .layout-summary .takeaways .cap { margin-top: 0; grid-row: 1 / 3; font-family: var(--font-display); font-size: 150px; font-weight: 500; line-height: 0.9; color: var(--accent); }
+    .layout-summary .takeaways h3 { font-size: 42px; font-weight: 600; line-height: 1.15; letter-spacing: -0.008em; }
+    .layout-summary .takeaways p { margin-top: 12px; font-size: 28px; color: var(--muted); }
+
+    /* 5 content */
+    .layout-content .body { display: grid; grid-template-columns: 1040px 1fr; column-gap: 120px; }
+    .layout-content .lead { font-size: 44px; line-height: 1.28; text-wrap: balance; }
+    .layout-content .points { margin-top: 40px; font-size: 32px; padding: 0; list-style: none; }
+    .layout-content .points li { display: grid; grid-template-columns: 36px 1fr; padding: 21px 0; border-top: 1px solid var(--rule); }
+    .layout-content .points .tick { width: 10px; height: 10px; margin-top: 18px; background: var(--accent); }
+    .layout-content .fact { align-self: start; }
+    .layout-content .fact .figure { margin-top: 28px; font-family: var(--font-display); font-size: 200px; font-weight: 500; line-height: 0.9; letter-spacing: -0.03em; color: var(--accent); }
+    .layout-content .fact .unit { margin-top: 8px; }
+    .layout-content .fact .caption { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 28px; color: var(--muted); }
+
+    /* 6 two-columns */
+    .layout-two-columns .body { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--ink); }
+    .layout-two-columns .col { padding: 44px 72px 0 0; }
+    .layout-two-columns .col + .col { padding: 44px 0 0 72px; border-left: 1px solid var(--rule); }
+    .layout-two-columns .col h3 { margin-top: 16px; font-size: 48px; line-height: 1.15; letter-spacing: -0.008em; }
+    .layout-two-columns .col h3 + p { margin-top: 24px; font-size: 32px; color: var(--muted); }
+    .layout-two-columns .col ul { margin-top: 36px; font-size: 32px; padding: 0; list-style: none; }
+    .layout-two-columns .col li { padding: 20px 0; border-top: 1px solid var(--rule); }
+
+    /* 7 three-columns */
+    .layout-three-columns .body { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 72px; }
+    .layout-three-columns .pillar { display: flex; flex-direction: column; padding-top: 24px; border-top: 3px solid var(--ink); }
+    .layout-three-columns .pillar .cap { margin-top: 0; font-family: var(--font-display); font-size: 160px; font-style: italic; line-height: 1; color: var(--accent); }
+    .layout-three-columns .pillar h3 { margin-top: 28px; font-size: 50px; line-height: 1.15; letter-spacing: -0.008em; }
+    .layout-three-columns .pillar p { margin-top: 20px; font-size: 32px; color: var(--muted); }
+    .layout-three-columns .pillar .target { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--ink); }
+    .layout-three-columns .target .label { display: block; margin-bottom: 4px; }
+
+    /* 8 image-split */
+    .layout-image-split { display: grid; grid-template-columns: 1fr 760px; grid-template-rows: auto 1fr auto; column-gap: 88px; }
+    .layout-image-split .visual { grid-column: 2; grid-row: 1 / 3; }
+    .layout-image-split .foot { grid-column: 1 / 3; }
+    .layout-image-split .text { display: flex; flex-direction: column; }
+    .layout-image-split .text > p { font-size: 38px; line-height: 1.32; }
+    .layout-image-split .text > p + p { margin-top: 28px; font-size: 30px; line-height: 1.4; color: var(--muted); }
+    .layout-image-split .facts { padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: auto; border-top: 1px solid var(--ink); }
+    .layout-image-split .facts li { padding: 24px 0 4px 24px; border-left: 1px solid var(--rule); }
+    .layout-image-split .facts li:first-child { padding-left: 0; border-left: 0; }
+    .layout-image-split .facts .figure { font-family: var(--font-display); font-size: 96px; letter-spacing: -0.03em; font-weight: 500; line-height: 1; }
+    .layout-image-split .facts .label { margin-top: 10px; }
+
+    /* 9 image-full */
+    .layout-image-full { padding: 0; }
+    .layout-image-full .visual { flex: 1; }
+    .layout-image-full .band { flex: none; display: grid; grid-template-columns: 1fr 440px; column-gap: 80px; align-items: end; padding: 44px 120px 52px; background: #1a1a1a; color: #faf7f0; }
+    .layout-image-full .band .rules { grid-column: 1 / 3; margin-bottom: 32px; border-color: #faf7f0; }
+    .layout-image-full .band h2 { font-size: 80px; line-height: 1.05; letter-spacing: -0.02em; }
+    .layout-image-full .band .caption { padding-bottom: 8px; font-size: 26px; font-style: italic; line-height: 1.35; color: #b9b1a3; }
+
+    /* 10 statement */
+    .layout-statement { padding: 60px 120px 60px; }
+    .layout-statement .say { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+    .layout-statement .say h2 { max-width: 1560px; margin-top: 36px; font-size: 128px; font-weight: 400; line-height: 1.04; letter-spacing: -0.028em; text-wrap: balance; }
+    .layout-statement .say h2 em { color: var(--accent); }
+    .layout-statement .say .eyebrow { margin-top: 0; }
+    .layout-statement .after { flex: none; display: flex; justify-content: space-between; padding-top: 20px; border-top: 1px solid var(--ink); }
+
+    /* 11 big-stats */
+    .layout-big-stats .body { display: flex; flex-direction: column; }
+    .layout-big-stats .stats { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--ink); }
+    .layout-big-stats .stat { display: flex; flex-direction: column; padding: 40px 0 28px 32px; border-left: 1px solid var(--rule); }
+    .layout-big-stats .stat:first-child { padding-left: 0; border-left: 0; }
+    .layout-big-stats .value { font-family: var(--font-display); font-size: 120px; font-weight: 500; line-height: 1; letter-spacing: -0.04em; }
+    .layout-big-stats .stat:first-child .value { color: var(--accent); }
+    .layout-big-stats .stat .what { margin-top: 24px; padding-right: 24px; font-size: 34px; line-height: 1.25; }
+    .layout-big-stats .stat .label { margin: auto 32px 0 0; padding-top: 16px; border-top: 1px solid var(--rule); }
+    .layout-big-stats .stat:last-child .label { margin-right: 0; }
+    .layout-big-stats .reading { display: grid; grid-template-columns: 380px 1fr 1fr; column-gap: 40px; padding-top: 24px; border-top: 1px solid var(--ink); }
+    .layout-big-stats .reading p + p { font-size: 30px; color: var(--muted); }
+
+    /* 12-14 charts: shared exhibit frame */
+    .slide .exhibit { display: grid; column-gap: 88px; grid-template-rows: auto 1fr auto; }
+    .slide .exhibit .sub { grid-column: 1 / -1; padding-bottom: 20px; }
+    .slide .exhibit .source { grid-column: 1 / -1; padding-top: 16px; }
+    .slide .takeaway { align-self: start; padding-top: 24px; border-top: 3px solid var(--ink); }
+    .slide .takeaway p + p { margin-top: 14px; font-size: 34px; line-height: 1.3; text-wrap: balance; }
+    .slide .takeaway p + p + p { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 26px; color: var(--muted); }
+    .slide .takeaway strong { font-weight: 600; color: var(--accent); }
+
+    .layout-bar-chart .exhibit { grid-template-columns: 1fr 440px; }
+    .layout-bar-chart .bars { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; column-gap: 44px; height: 100%; padding: 0 12px; }
+    .layout-bar-chart .bar { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+    .layout-bar-chart .val { flex: none; padding-bottom: 8px; font-family: var(--font-label); font-size: 28px; font-weight: 600; line-height: 1.2; text-align: center; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
+    .layout-bar-chart .fill { flex: none; background: var(--rule); }
+    .layout-bar-chart .cat { flex: none; height: 52px; padding-top: 16px; font-family: var(--font-label); font-size: 24px; font-weight: 500; line-height: 1.5; text-align: center; color: var(--muted); }
+    .layout-bar-chart .baseline { position: absolute; left: 0; right: 0; bottom: 51px; height: 2px; background: var(--ink); }
+    .layout-bar-chart .key .fill { background: var(--accent); }
+    .layout-bar-chart .key .val, .layout-bar-chart .key .cat { color: var(--ink); }
+    .layout-bar-chart .key .val { color: var(--accent); }
+
+    .layout-line-chart .exhibit { grid-template-columns: 1fr; }
+    .layout-line-chart .plot { position: relative; align-self: center; width: 1680px; height: 500px; }
+    .layout-line-chart .plot svg { position: absolute; left: 88px; top: 0; }
+    .layout-line-chart .tick, .layout-line-chart .end, .layout-line-chart .note { position: absolute; font-family: var(--font-label); line-height: 28px; }
+    .layout-line-chart .tick { font-size: 22px; font-weight: 500; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
+    .layout-line-chart .tick.y { left: 0; width: 68px; text-align: right; }
+    .layout-line-chart .tick.x { top: 456px; width: 120px; text-align: center; }
+    .layout-line-chart .end { left: 1356px; font-size: 26px; font-weight: 600; line-height: 40px; color: var(--muted); }
+    .layout-line-chart .end.c1 { color: var(--c1); }
+    .layout-line-chart .end.c2 { color: var(--c2); }
+    .layout-line-chart .note { left: 128px; top: 72px; width: 560px; padding-top: 16px; border-top: 3px solid var(--ink); font-family: var(--font-body); font-size: 30px; line-height: 1.3; }
+
+    .layout-donut-chart .exhibit { grid-template-columns: 440px 1fr 440px; align-items: center; }
+    .layout-donut-chart .ring { position: relative; width: 440px; height: 440px; }
+    .layout-donut-chart .ring svg { display: block; }
+    .layout-donut-chart .total { position: absolute; left: 0; top: 0; width: 440px; height: 440px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .layout-donut-chart .total .figure { font-family: var(--font-display); font-size: 76px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }
+    .layout-donut-chart .total .label { margin-top: 10px; }
+    .layout-donut-chart .legend { padding: 0; list-style: none; border-top: 1px solid var(--ink); }
+    .layout-donut-chart .legend li { display: grid; grid-template-columns: 44px 1fr 120px 100px; align-items: center; padding: 21px 0; font-size: 32px; border-bottom: 1px solid var(--rule); }
+    .layout-donut-chart .swatch { width: 20px; height: 20px; }
+    .layout-donut-chart .legend .num { color: var(--muted); }
+    .layout-donut-chart .legend .num + .num { color: var(--ink); font-weight: 600; }
+
+    /* 15 table, 16 comparison */
+    .slide .exhibit.wide { grid-template-columns: 1fr; }
+    .slide .data { width: 100%; border-collapse: collapse; align-self: start; }
+    .slide .data th { padding: 0 24px 12px; border-bottom: 2px solid var(--ink); font-family: var(--font-label); font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: 0.1em; text-transform: uppercase; text-align: left; vertical-align: bottom; color: var(--muted); }
+    .slide .data td { padding: 16px 24px 14px; border-bottom: 1px solid var(--rule); font-size: 32px; line-height: 1.3; }
+    .slide .data th.num { text-align: right; }
+    .layout-table .data .hl td { background: var(--panel); font-weight: 600; }
+    .layout-table .data .hl td:first-child { color: var(--accent); }
+    .layout-table .data td { padding-top: 20px; padding-bottom: 18px; }
+    .layout-table .data .sum td { border-top: 2px solid var(--ink); border-bottom: 0; font-weight: 600; }
+    .layout-comparison .data th { padding-top: 20px; border-top: 3px solid var(--ink); font-family: var(--font-display); font-size: 40px; font-weight: 500; letter-spacing: -0.008em; text-transform: none; color: var(--ink); }
+    .layout-comparison .data th:first-child { border-top-color: transparent; }
+    .layout-comparison .data th:first-child, .layout-comparison .data td:first-child { padding-left: 0; }
+    .layout-comparison .data th .label { display: block; margin-bottom: 6px; }
+    .layout-comparison .data td { padding-top: 21px; padding-bottom: 19px; }
+    .layout-comparison .data td:first-child { width: 440px; font-family: var(--font-label); font-size: 20px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .layout-comparison .data td:nth-child(2) { width: 560px; color: var(--muted); }
+    .layout-comparison .data .pick { background: var(--panel); }
+    .layout-comparison .data th.pick { border-top-color: var(--accent); }
+    .layout-comparison .data th.pick .label { color: var(--accent); }
+    .layout-comparison .data td.pick { font-weight: 600; }
+
+    /* 17 timeline */
+    .layout-timeline .track { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); column-gap: 48px; align-content: start; height: 100%; padding-top: 96px; }
+    .layout-timeline .axis { position: absolute; left: 0; right: 0; top: 238px; height: 2px; background: var(--ink); }
+    .layout-timeline .stop { position: relative; }
+    .layout-timeline .date { height: 134px; font-family: var(--font-display); font-size: 104px; font-weight: 500; line-height: 1; letter-spacing: -0.03em; }
+    .layout-timeline .dot { width: 18px; height: 18px; border-radius: 50%; background: var(--bg); border: 3px solid var(--ink); box-sizing: border-box; }
+    .layout-timeline .stop h3 { margin-top: 36px; font-size: 40px; font-weight: 600; line-height: 1.15; }
+    .layout-timeline .stop .note { margin-top: 14px; font-size: 30px; color: var(--muted); }
+    .layout-timeline .goal .date { color: var(--accent); }
+    .layout-timeline .goal .dot { background: var(--accent); border-color: var(--accent); }
+
+    /* 18 process */
+    .layout-process .steps { display: grid; grid-template-columns: 1fr 72px 1fr 72px 1fr 72px 1fr; height: 100%; }
+    .layout-process .step { display: flex; flex-direction: column; padding-top: 24px; border-top: 3px solid var(--ink); }
+    .layout-process .step .cap { margin-top: 0; font-family: var(--font-display); font-size: 144px; font-style: italic; line-height: 1; color: var(--accent); }
+    .layout-process .step h3 { margin-top: 28px; font-size: 44px; line-height: 1.15; }
+    .layout-process .step p { margin-top: 18px; font-size: 30px; color: var(--muted); }
+    .layout-process .step .span { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--rule); color: var(--ink); font-size: 30px; }
+    .layout-process .span .label { display: block; margin-bottom: 4px; }
+    .layout-process .arrow { display: flex; justify-content: flex-start; padding-top: 82px; border-top: 3px solid var(--ink); }
+
+    /* 19 matrix */
+    .layout-matrix .body { display: grid; grid-template-columns: 1040px 1fr; column-gap: 88px; }
+    .layout-matrix .quad { display: grid; grid-template-columns: 180px 1fr 1fr; grid-template-rows: 1fr 1fr auto; }
+    .layout-matrix .ylab { align-self: center; padding-right: 24px; }
+    .layout-matrix .xlab { padding-top: 14px; text-align: center; }
+    .layout-matrix .cell { display: flex; flex-direction: column; justify-content: flex-start; padding: 40px 40px 0; border-left: 1px solid var(--ink); border-top: 1px solid var(--rule); }
+    .layout-matrix .cell.top { border-top: 0; border-bottom: 1px solid var(--ink); }
+    .layout-matrix .cell.btm { border-top: 0; }
+    .layout-matrix .cell.right { border-left: 1px solid var(--ink); }
+    .layout-matrix .cell h3 { font-size: 52px; line-height: 1.1; }
+    .layout-matrix .cell h3 + p { margin-top: 12px; font-size: 30px; color: var(--muted); }
+    .layout-matrix .cell .label { margin-top: auto; padding: 16px 0 28px; color: var(--ink); }
+    .layout-matrix .cell.pick { background: var(--panel); }
+    .layout-matrix .cell.pick h3 { color: var(--accent); }
+    .layout-matrix .reading { align-self: start; padding-top: 24px; border-top: 3px solid var(--ink); }
+    .layout-matrix .reading ul { margin-top: 8px; padding: 0; list-style: none; }
+    .layout-matrix .reading li { padding: 18px 0; border-bottom: 1px solid var(--rule); }
+
+    /* 20 quote */
+    .layout-quote { padding: 60px 120px 60px; }
+    .layout-quote .pull { flex: 1; display: grid; grid-template-columns: 200px 1fr; align-content: center; }
+    .layout-quote .open { font-family: var(--font-display); font-size: 360px; font-weight: 500; line-height: 0.8; color: var(--accent); }
+    .layout-quote blockquote { max-width: 1320px; font-family: var(--font-display); font-size: 96px; font-style: italic; font-weight: 400; line-height: 1.08; letter-spacing: -0.02em; text-wrap: balance; }
+    .layout-quote .by { grid-column: 2; display: flex; align-items: center; gap: 28px; margin-top: 56px; }
+    .layout-quote .portrait { flex: none; display: flex; align-items: center; justify-content: center; width: 104px; height: 104px; border-radius: 50%; background: var(--panel); font-family: var(--font-display); font-size: 40px; font-style: italic; color: var(--muted); }
+    .layout-quote .name { font-size: 36px; font-weight: 600; line-height: 1.2; }
+    .layout-quote .by .label { margin-top: 8px; }
+    .layout-quote .after { flex: none; display: flex; justify-content: space-between; padding-top: 20px; border-top: 1px solid var(--ink); }
+
+    /* 21 team */
+    .layout-team .people { display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 56px; height: 100%; }
+    .layout-team .person { display: flex; flex-direction: column; }
+    .layout-team .portrait { flex: none; display: flex; align-items: center; justify-content: center; height: 380px; background: var(--panel); font-family: var(--font-display); font-size: 112px; font-style: italic; line-height: 1; color: var(--muted); }
+    .layout-team .person h3 { margin-top: 24px; padding-top: 20px; border-top: 3px solid var(--ink); font-size: 42px; font-weight: 600; line-height: 1.15; }
+    .layout-team .person .label { margin-top: 10px; color: var(--accent); }
+    .layout-team .person p + p { margin-top: 16px; font-size: 28px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main class="deck">
+
+<section class="slide layout-title" id="title">
+  <div class="nameplate reveal">
+    <p class="logo"><span class="mark" aria-hidden="true">F</span>Fernhill Housing Trust</p>
+    <p class="label">Annual Review 2025</p>
+  </div>
+  <div class="rules" aria-hidden="true"></div>
+  <div class="dateline reveal">
+    <p class="label">No. 14</p>
+    <p class="label">Year ended 31 December 2025</p>
+    <p class="label">Annual General Meeting</p>
+  </div>
+  <div class="cover reveal reveal-delay-1">
+    <p class="eyebrow">The year in homes</p>
+    <h1>Built to stay<br><em>affordable</em></h1>
+    <p class="deck-line">How patient capital put 1,840 households into homes they can&nbsp;keep.</p>
+  </div>
+  <div class="byline reveal reveal-delay-2">
+    <div><p class="label">Presented by</p><p>Ada Whitcombe, Chief&nbsp;Executive</p></div>
+    <div><p class="label">Date</p><p>12 March 2026</p></div>
+    <div><p class="label">Venue</p><p>Harbour Hall, Eastfield</p></div>
+  </div>
+</section>
+
+<section class="slide layout-section" id="section">
+  <div class="rules" aria-hidden="true"></div>
+  <div class="dateline reveal">
+    <p class="label">Fernhill Housing Trust</p>
+    <p class="label">Annual Review 2025</p>
+  </div>
+  <div class="divider reveal reveal-delay-1">
+    <p class="numeral">2</p>
+    <div>
+      <p class="eyebrow">Section two</p>
+      <h2>Performance</h2>
+      <p class="sub">What we built in 2025, who moved in, and what they&nbsp;pay.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide layout-agenda" id="agenda">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Contents</p>
+    <h2 class="title">Five parts, one hour: the year, the numbers and the plan to&nbsp;2030</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <ol class="items">
+      <li><p class="no">1</p><h3>The year in brief</h3><p class="note">Four things to take away</p><p class="label time">5 min</p></li>
+      <li class="current"><p class="no">2</p><h3>Performance</h3><p class="note">Homes, rents and occupancy</p><p class="label time">15 min</p></li>
+      <li><p class="no">3</p><h3>Finance and funding</h3><p class="note">Where £96m came from</p><p class="label time">10 min</p></li>
+      <li><p class="no">4</p><h3>Strategy to 2030</h3><p class="note">The road to 3,000 homes</p><p class="label time">15 min</p></li>
+      <li><p class="no">5</p><h3>Questions and vote</h3><p class="note">Members adopt the review</p><p class="label time">15 min</p></li>
+    </ol>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-summary" id="summary">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">The year in brief</p>
+    <h2 class="title">2025 was our strongest year: more homes, lower rents, and&nbsp;capital that stays&nbsp;put</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <ol class="takeaways">
+      <li><p class="cap">1</p><h3>A record 372 homes completed</h3><p>Up 24% on 2024, taking the portfolio to 1,840&nbsp;homes.</p></li>
+      <li><p class="cap">2</p><h3>Rents held at 62% of market</h3><p>Since 2019 our rents rose 16%; the market’s rose&nbsp;39%.</p></li>
+      <li><p class="cap">3</p><h3>£96m invested, 38% from bonds</h3><p>Impact bonds now fund more of the programme than public&nbsp;grant.</p></li>
+      <li><p class="cap">4</p><h3>On course for 3,000 homes by&nbsp;2030</h3><p>Nine pipeline sites hold the remaining 1,160&nbsp;homes.</p></li>
+    </ol>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-content" id="content">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Our model</p>
+    <h2 class="title">Patient capital lets us price homes for tenants, not for an&nbsp;exit</h2>
+  </header>
+  <div class="body">
+    <div class="text reveal reveal-delay-1">
+      <p class="lead">Our investors accept a 3.2% return over 40 years. In exchange, every home we build stays in the Trust for&nbsp;good.</p>
+      <ul class="points">
+        <li><span class="tick" aria-hidden="true"></span><span>No home has been sold since the Trust was founded in&nbsp;2011.</span></li>
+        <li><span class="tick" aria-hidden="true"></span><span>Bondholders are repaid from rents, never from disposals.</span></li>
+        <li><span class="tick" aria-hidden="true"></span><span>Surpluses are reinvested: £17.3m went back into building in&nbsp;2025.</span></li>
+        <li><span class="tick" aria-hidden="true"></span><span>Rent rises are capped at local wage growth.</span></li>
+      </ul>
+    </div>
+    <aside class="fact reveal reveal-delay-2">
+      <div class="rules" aria-hidden="true"></div>
+      <p class="figure">40</p>
+      <p class="label unit">Years</p>
+      <p class="caption">The term of our first bond, issued in 2025 and repaid from rents&nbsp;alone.</p>
+    </aside>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-two-columns" id="two-columns">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Lessons of the year</p>
+    <h2 class="title">Factory-built homes sped us up; securing land still holds us&nbsp;back</h2>
+  </header>
+  <div class="body">
+    <div class="col reveal reveal-delay-1">
+      <p class="label">What worked</p>
+      <h3>Modular construction cut build time by a&nbsp;third</h3>
+      <p>Homes for Harbour Quay arrived 85% complete and were weathertight within a&nbsp;week.</p>
+      <ul>
+        <li>Build time fell from 21 months to&nbsp;14</li>
+        <li>Defects at handover down 40%</li>
+        <li>Cost per home held flat for a second&nbsp;year</li>
+      </ul>
+    </div>
+    <div class="col reveal reveal-delay-2">
+      <p class="label">What we will change</p>
+      <h3>Land took eight months to secure, twice our&nbsp;target</h3>
+      <p>Two council sites stalled in legal review while funding sat committed but&nbsp;idle.</p>
+      <ul>
+        <li>Agree standard lease terms with councils</li>
+        <li>Start site surveys before bids are&nbsp;won</li>
+        <li>Release funding only once leases are&nbsp;signed</li>
+      </ul>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-three-columns" id="three-columns">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Strategy to 2030</p>
+    <h2 class="title">Three priorities will carry us from 1,840 homes to&nbsp;3,000</h2>
+  </header>
+  <div class="body">
+    <article class="pillar reveal reveal-delay-1">
+      <p class="cap">1</p>
+      <h3>Build 1,160 more homes</h3>
+      <p>Nine sites, four of them ready to start this&nbsp;year.</p>
+      <p class="target"><span class="label">Target</span>290 completions a&nbsp;year</p>
+    </article>
+    <article class="pillar reveal reveal-delay-2">
+      <p class="cap">2</p>
+      <h3>Retrofit our oldest stock</h3>
+      <p>Insulation and heat pumps for every home built before&nbsp;2015.</p>
+      <p class="target"><span class="label">Target</span>All homes at EPC&nbsp;B by&nbsp;2029</p>
+    </article>
+    <article class="pillar reveal reveal-delay-3">
+      <p class="cap">3</p>
+      <h3>Place a second 40-year&nbsp;bond</h3>
+      <p>Offered to pension funds and to local savers&nbsp;alike.</p>
+      <p class="target"><span class="label">Target</span>£120m raised in&nbsp;2027</p>
+    </article>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-split" id="image-split">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Case study</p>
+    <h2 class="title">Harbour Quay turned a derelict dock into 96&nbsp;homes</h2>
+  </header>
+  <div class="body text reveal reveal-delay-1">
+    <p>The first phase opened in September, fourteen months after work began. Every tenancy is for life, at rents set to local&nbsp;wages.</p>
+    <p>The homes were built in a factory and arrived 85% complete. Phase two adds 114 more in&nbsp;2026.</p>
+    <ul class="facts">
+      <li><p class="figure">96</p><p class="label">Homes let</p></li>
+      <li><p class="figure">58%</p><p class="label">Of market rent</p></li>
+      <li><p class="figure">14</p><p class="label">Months to build</p></li>
+    </ul>
+  </div>
+  <figure class="visual reveal reveal-delay-2">
+    <div class="placeholder">
+      <svg viewBox="0 0 64 48" width="64" height="48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="1" y="1" width="62" height="46"/><circle cx="20" cy="16" r="5"/><path d="M1 39 L24 24 L38 33 L48 26 L63 37"/></svg>
+      <span>Image</span>
+    </div>
+    <figcaption>Harbour Quay, phase one, seen from the east&nbsp;basin.</figcaption>
+  </figure>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-image-full" id="image-full">
+  <figure class="visual">
+    <div class="placeholder">
+      <svg viewBox="0 0 64 48" width="96" height="72" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1" y="1" width="62" height="46"/><circle cx="20" cy="16" r="5"/><path d="M1 39 L24 24 L38 33 L48 26 L63 37"/></svg>
+      <span>Full-bleed image</span>
+    </div>
+  </figure>
+  <div class="band reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <h2>Ninety-six households moved in before&nbsp;winter</h2>
+    <p class="caption">Harbour Quay, September 2025. Photograph: Fernhill Housing&nbsp;Trust.</p>
+  </div>
+</section>
+
+<section class="slide layout-statement" id="statement">
+  <div class="rules" aria-hidden="true"></div>
+  <div class="say reveal">
+    <p class="eyebrow">Our founding principle</p>
+    <h2>A home is only affordable if it <em>stays</em> affordable.</h2>
+  </div>
+  <div class="after reveal reveal-delay-1">
+    <p class="label">Fernhill Housing Trust</p>
+    <p class="label">Articles of the Trust, 2011</p>
+  </div>
+</section>
+
+<section class="slide layout-big-stats" id="big-stats">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Performance</p>
+    <h2 class="title">We now house 1,840 households at under two-thirds of market&nbsp;rent</h2>
+  </header>
+  <div class="body">
+    <div class="stats reveal reveal-delay-1">
+      <div class="stat"><p class="value">1,840</p><p class="what">Homes in management</p><p class="label">+372 in 2025</p></div>
+      <div class="stat"><p class="value">62%</p><p class="what">Average rent as a share of market&nbsp;rent</p><p class="label">64% in 2024</p></div>
+      <div class="stat"><p class="value">97.9%</p><p class="what">Occupancy at year end</p><p class="label">Sector median 95.4%</p></div>
+      <div class="stat"><p class="value">£96m</p><p class="what">Invested in new homes</p><p class="label">Up 21% on 2024</p></div>
+    </div>
+    <div class="reading reveal reveal-delay-2">
+      <p class="label">Reading the numbers</p>
+      <p>Growth did not dilute the mission: the homes added in 2025 were let at a deeper discount than the portfolio&nbsp;average.</p>
+      <p>Occupancy stayed high because tenants stay. The average tenancy now runs to 7.4&nbsp;years.</p>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-bar-chart" id="bar-chart">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Performance</p>
+    <h2 class="title">Completions have more than doubled since 2021, and 2025 set a&nbsp;record</h2>
+  </header>
+  <div class="body exhibit">
+    <p class="sub">Homes completed per year, 2019–2025</p>
+    <div class="bars reveal reveal-delay-1">
+      <div class="bar"><p class="val">142</p><div class="fill" style="height: 31.6%"></div><p class="cat">2019</p></div>
+      <div class="bar"><p class="val">118</p><div class="fill" style="height: 26.2%"></div><p class="cat">2020</p></div>
+      <div class="bar"><p class="val">156</p><div class="fill" style="height: 34.7%"></div><p class="cat">2021</p></div>
+      <div class="bar"><p class="val">203</p><div class="fill" style="height: 45.1%"></div><p class="cat">2022</p></div>
+      <div class="bar"><p class="val">248</p><div class="fill" style="height: 55.1%"></div><p class="cat">2023</p></div>
+      <div class="bar"><p class="val">301</p><div class="fill" style="height: 66.9%"></div><p class="cat">2024</p></div>
+      <div class="bar key"><p class="val">372</p><div class="fill" style="height: 82.7%"></div><p class="cat">2025</p></div>
+      <div class="baseline" aria-hidden="true"></div>
+    </div>
+    <aside class="takeaway reveal reveal-delay-2">
+      <p class="label">The takeaway</p>
+      <p><strong>372 homes</strong> in 2025: 24% more than in 2024 and 2.4 times the 2021&nbsp;figure.</p>
+      <p>The dip in 2020 reflects eleven weeks of closed&nbsp;sites.</p>
+    </aside>
+    <p class="source">Source: Fernhill Housing Trust completions register, year ended 31&nbsp;December.</p>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-line-chart" id="line-chart">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Performance</p>
+    <h2 class="title">Our rents have risen more slowly than local wages, while market rents raced&nbsp;ahead</h2>
+  </header>
+  <div class="body exhibit">
+    <p class="sub">Rents and wages in our five districts, index (2019 = 100)</p>
+    <div class="plot reveal reveal-delay-1">
+      <svg viewBox="0 0 1300 440" width="1300" height="440" fill="none" aria-hidden="true">
+        <line x1="0" y1="44" x2="1260" y2="44" stroke="#d8d0c0" stroke-width="1"/>
+        <line x1="0" y1="220" x2="1260" y2="220" stroke="#d8d0c0" stroke-width="1"/>
+        <line x1="0" y1="396" x2="1260" y2="396" stroke="#1a1a1a" stroke-width="2"/>
+        <polyline points="40,396 240,378.4 440,352 640,316.8 840,281.6 1040,246.4 1240,211.2" stroke="#7a7468" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+        <polyline points="40,396 240,360.8 440,316.8 640,237.6 840,167.2 1040,105.6 1240,52.8" stroke="#1f3a5f" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+        <polyline points="40,396 240,378.4 440,360.8 640,334.4 840,308 1040,281.6 1240,255.2" stroke="#a4161a" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="1240" cy="211.2" r="6" fill="#7a7468"/>
+        <circle cx="1240" cy="52.8" r="6" fill="#1f3a5f"/>
+        <circle cx="1240" cy="255.2" r="9" fill="#a4161a"/>
+      </svg>
+      <p class="tick y" style="top: 30px">140</p>
+      <p class="tick y" style="top: 206px">120</p>
+      <p class="tick y" style="top: 382px">100</p>
+      <p class="tick x" style="left: 68px">2019</p>
+      <p class="tick x" style="left: 268px">2020</p>
+      <p class="tick x" style="left: 468px">2021</p>
+      <p class="tick x" style="left: 668px">2022</p>
+      <p class="tick x" style="left: 868px">2023</p>
+      <p class="tick x" style="left: 1068px">2024</p>
+      <p class="tick x" style="left: 1268px">2025</p>
+      <p class="end c2" style="top: 33px">Market rents 139</p>
+      <p class="end" style="top: 187px">Local wages 121</p>
+      <p class="end c1" style="top: 237px">Fernhill rents 116</p>
+      <p class="note">By 2025 the gap between a Fernhill rent and the market had widened to 23&nbsp;index&nbsp;points.</p>
+    </div>
+    <p class="source">Source: Fernhill rent roll; Regional Rental Survey 2025; district earnings data. Annual averages.</p>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-donut-chart" id="donut-chart">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Finance and funding</p>
+    <h2 class="title">Impact bonds are now our largest source of capital, ahead of public&nbsp;grant</h2>
+  </header>
+  <div class="body exhibit">
+    <p class="sub">Capital invested in new homes by source, 2025</p>
+    <div class="ring reveal reveal-delay-1">
+      <svg viewBox="0 0 42 42" width="440" height="440" fill="none" aria-hidden="true">
+        <g transform="rotate(-90 21 21)" stroke-width="5">
+          <circle cx="21" cy="21" r="15.9155" stroke="#a4161a" stroke-dasharray="37.5 62.5" stroke-dashoffset="0"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#1f3a5f" stroke-dasharray="26.5 73.5" stroke-dashoffset="-38"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#9a6a12" stroke-dasharray="17.5 82.5" stroke-dashoffset="-65"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#4a6b4f" stroke-dasharray="10.5 89.5" stroke-dashoffset="-83"/>
+          <circle cx="21" cy="21" r="15.9155" stroke="#7a7468" stroke-dasharray="5.5 94.5" stroke-dashoffset="-94"/>
+        </g>
+      </svg>
+      <div class="total"><p class="figure">£96m</p><p class="label">Invested in 2025</p></div>
+    </div>
+    <ul class="legend reveal reveal-delay-2">
+      <li><span class="swatch" style="background: var(--c1)" aria-hidden="true"></span><span>Social-impact bonds</span><span class="num">£36.5m</span><span class="num">38%</span></li>
+      <li><span class="swatch" style="background: var(--c2)" aria-hidden="true"></span><span>Public grant</span><span class="num">£25.9m</span><span class="num">27%</span></li>
+      <li><span class="swatch" style="background: var(--c3)" aria-hidden="true"></span><span>Reinvested rental surplus</span><span class="num">£17.3m</span><span class="num">18%</span></li>
+      <li><span class="swatch" style="background: var(--c4)" aria-hidden="true"></span><span>Philanthropy</span><span class="num">£10.6m</span><span class="num">11%</span></li>
+      <li><span class="swatch" style="background: var(--c5)" aria-hidden="true"></span><span>Other</span><span class="num">£5.7m</span><span class="num">6%</span></li>
+    </ul>
+    <aside class="takeaway reveal reveal-delay-3">
+      <p class="label">The takeaway</p>
+      <p>Public grant fell to <strong>27%</strong> of the programme, from 41% in&nbsp;2021.</p>
+      <p>Bonds and our own surplus now fund more than half of every&nbsp;home.</p>
+    </aside>
+    <p class="source">Source: Fernhill Housing Trust audited accounts 2025.</p>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-table" id="table">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Performance</p>
+    <h2 class="title">Harbour District pairs our deepest rent discount with near-full&nbsp;occupancy</h2>
+  </header>
+  <div class="body exhibit wide">
+    <p class="sub">Portfolio by district at 31 December 2025</p>
+    <table class="data reveal reveal-delay-1">
+      <thead>
+        <tr><th>District</th><th class="num">Homes in management</th><th class="num">Completed 2025</th><th class="num">Occupancy</th><th class="num">Rent, % of market</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Northern Valleys</td><td class="num">520</td><td class="num">112</td><td class="num">98.4%</td><td class="num">61%</td></tr>
+        <tr class="hl"><td>Harbour District</td><td class="num">430</td><td class="num">96</td><td class="num">97.9%</td><td class="num">58%</td></tr>
+        <tr><td>Eastfield</td><td class="num">365</td><td class="num">74</td><td class="num">98.8%</td><td class="num">64%</td></tr>
+        <tr><td>Marlow Heights</td><td class="num">290</td><td class="num">52</td><td class="num">96.2%</td><td class="num">66%</td></tr>
+        <tr><td>Riverside</td><td class="num">235</td><td class="num">38</td><td class="num">97.1%</td><td class="num">63%</td></tr>
+        <tr class="sum"><td>All districts</td><td class="num">1,840</td><td class="num">372</td><td class="num">97.9%</td><td class="num">62%</td></tr>
+      </tbody>
+    </table>
+    <p class="source">Source: Fernhill Housing Trust housing register; Regional Rental Survey 2025 for market rents.</p>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-comparison" id="comparison">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Finance and funding</p>
+    <h2 class="title">Building to hold costs 30% less per home than leasing, and the home is ours to&nbsp;keep</h2>
+  </header>
+  <div class="body exhibit wide">
+    <p class="sub">Two ways to provide one home for 30 years</p>
+    <table class="data reveal reveal-delay-1">
+      <thead>
+        <tr><th></th><th><span class="label">Option A</span>Lease and manage</th><th class="pick"><span class="label">Recommended</span>Build and hold</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Cost over 30 years</td><td>£412,000</td><td class="pick">£287,000</td></tr>
+        <tr><td>Control of rents</td><td>Reset by the landlord every five years</td><td class="pick">Set by the Trust, in perpetuity</td></tr>
+        <tr><td>Asset at year 30</td><td>None</td><td class="pick">A debt-free home</td></tr>
+        <tr><td>Tenant security</td><td>Ends with the lease</td><td class="pick">Lifetime tenancy</td></tr>
+        <tr><td>Time to first tenant</td><td>4 months</td><td class="pick">26 months</td></tr>
+      </tbody>
+    </table>
+    <p class="source">Source: Fernhill finance team modelling, 2025 prices, discounted at 3.2%.</p>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-timeline" id="timeline">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Strategy to 2030</p>
+    <h2 class="title">Five milestones take us to 3,000 homes by&nbsp;2030</h2>
+  </header>
+  <div class="body">
+    <div class="track reveal reveal-delay-1">
+      <div class="axis" aria-hidden="true"></div>
+      <div class="stop"><p class="date">2026</p><div class="dot" aria-hidden="true"></div><h3>Harbour Quay, phase&nbsp;two</h3><p class="note">114 homes complete the dockside scheme.</p></div>
+      <div class="stop"><p class="date">2027</p><div class="dot" aria-hidden="true"></div><h3>Second bond issued</h3><p class="note">£120m over 40 years, funding nine&nbsp;sites.</p></div>
+      <div class="stop"><p class="date">2028</p><div class="dot" aria-hidden="true"></div><h3>The 2,500th home</h3><p class="note">Eastfield Mill opens with 180&nbsp;homes.</p></div>
+      <div class="stop"><p class="date">2029</p><div class="dot" aria-hidden="true"></div><h3>Retrofit complete</h3><p class="note">Every pre-2015 home reaches EPC&nbsp;B.</p></div>
+      <div class="stop goal"><p class="date">2030</p><div class="dot" aria-hidden="true"></div><h3>3,000 homes reached</h3><p class="note">Net-zero operations across the&nbsp;estate.</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-process" id="process">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Our model</p>
+    <h2 class="title">Every scheme follows the same four steps, from bare land to a lifelong&nbsp;tenancy</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="steps">
+      <div class="step"><p class="cap">1</p><h3>Secure the land</h3><p>Long leases or freeholds from councils, below market&nbsp;cost.</p><p class="span"><span class="label">Typical time</span>8 months</p></div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="#1a1a1a" stroke-width="2"><path d="M0 12 H38 M28 2 L38 12 L28 22"/></svg></div>
+      <div class="step"><p class="cap">2</p><h3>Raise the capital</h3><p>Bonds and grant are committed before work&nbsp;starts.</p><p class="span"><span class="label">Typical time</span>4 months</p></div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="#1a1a1a" stroke-width="2"><path d="M0 12 H38 M28 2 L38 12 L28 22"/></svg></div>
+      <div class="step"><p class="cap">3</p><h3>Build to hold</h3><p>Factory-built homes, designed to last a hundred&nbsp;years.</p><p class="span"><span class="label">Typical time</span>14 months</p></div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="#1a1a1a" stroke-width="2"><path d="M0 12 H38 M28 2 L38 12 L28 22"/></svg></div>
+      <div class="step"><p class="cap">4</p><h3>Let and steward</h3><p>Lifetime tenancies, with rent rises capped at wage&nbsp;growth.</p><p class="span"><span class="label">Typical time</span>For good</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-matrix" id="matrix">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Strategy to 2030</p>
+    <h2 class="title">Of nine pipeline sites, four are ready to build where need is&nbsp;greatest</h2>
+  </header>
+  <div class="body">
+    <div class="quad reveal reveal-delay-1">
+      <p class="label ylab">Higher housing need</p>
+      <div class="cell top"><h3>Unblock</h3><p>Resolve leases and planning&nbsp;first.</p><p class="label">2 sites · 290 homes</p></div>
+      <div class="cell top right pick"><h3>Build now</h3><p>Funded, consented and&nbsp;urgent.</p><p class="label">4 sites · 610 homes</p></div>
+      <p class="label ylab">Lower housing need</p>
+      <div class="cell btm"><h3>Hold</h3><p>Review again in&nbsp;2027.</p><p class="label">1 site · 80 homes</p></div>
+      <div class="cell btm right"><h3>Sequence</h3><p>Start as build teams come&nbsp;free.</p><p class="label">2 sites · 180 homes</p></div>
+      <p class="label xlab" aria-hidden="true"></p>
+      <p class="label xlab">Not yet ready</p>
+      <p class="label xlab">Ready to build</p>
+    </div>
+    <aside class="reading reveal reveal-delay-2">
+      <p class="label">What this means</p>
+      <ul>
+        <li>The four ready sites deliver 610 homes, over half the&nbsp;pipeline.</li>
+        <li>Two stalled leases stand between us and 290&nbsp;more.</li>
+        <li>All nine together reach the 1,160 homes we&nbsp;need.</li>
+      </ul>
+    </aside>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-quote" id="quote">
+  <div class="rules" aria-hidden="true"></div>
+  <div class="pull reveal">
+    <p class="open" aria-hidden="true">“</p>
+    <blockquote>For the first time in eleven years, we unpacked every&nbsp;box.</blockquote>
+    <div class="by">
+      <div class="portrait" aria-hidden="true">MO</div>
+      <div><p class="name">Maren Oduya</p><p class="label">Resident, Harbour Quay</p></div>
+    </div>
+  </div>
+  <div class="after reveal reveal-delay-1">
+    <p class="label">Fernhill Housing Trust</p>
+    <p class="label">Tenant voices, 2025</p>
+  </div>
+</section>
+
+<section class="slide layout-team" id="team">
+  <header class="head reveal">
+    <div class="rules" aria-hidden="true"></div>
+    <p class="eyebrow">Leadership</p>
+    <h2 class="title">The team accountable for delivering the plan to&nbsp;2030</h2>
+  </header>
+  <div class="body reveal reveal-delay-1">
+    <div class="people">
+      <div class="person"><div class="portrait" aria-hidden="true">AW</div><h3>Ada Whitcombe</h3><p class="label">Chief Executive</p><p>Joined in 2016 and led the Trust’s first bond&nbsp;issue.</p></div>
+      <div class="person"><div class="portrait" aria-hidden="true">TR</div><h3>Tomas Ravel</h3><p class="label">Chair of Trustees</p><p>A Fernhill tenant for nine years before joining the&nbsp;board.</p></div>
+      <div class="person"><div class="portrait" aria-hidden="true">PN</div><h3>Priya Nandakumar</h3><p class="label">Director of Development</p><p>Brought modular building to Harbour&nbsp;Quay.</p></div>
+      <div class="person"><div class="portrait" aria-hidden="true">JE</div><h3>Jonas Ekwueme</h3><p class="label">Director of Finance</p><p>Structures the 40-year bonds behind every&nbsp;scheme.</p></div>
+    </div>
+  </div>
+  <footer class="foot"><span class="brand">Fernhill Housing Trust</span><span>Annual Review 2025</span><span class="page"></span></footer>
+</section>
+
+<section class="slide layout-closing" id="closing">
+  <div class="nameplate reveal">
+    <p class="logo"><span class="mark" aria-hidden="true">F</span>Fernhill Housing Trust</p>
+    <p class="label">Annual Review 2025</p>
+  </div>
+  <div class="rules" aria-hidden="true"></div>
+  <div class="dateline reveal">
+    <p class="label">No. 14</p>
+    <p class="label">Year ended 31 December 2025</p>
+    <p class="label">Annual General Meeting</p>
+  </div>
+  <div class="cover reveal reveal-delay-1">
+    <p class="eyebrow">In closing</p>
+    <h1>Thank <em>you</em></h1>
+    <p class="deck-line">To every tenant, trustee, builder and bondholder who made 2025 our best year&nbsp;yet.</p>
+  </div>
+  <div class="byline reveal reveal-delay-2">
+    <div><p class="label">Next step</p><p>Members vote to adopt the review&nbsp;today</p></div>
+    <div><p class="label">Read the full review</p><p>fernhill.example/review-2025</p></div>
+    <div><p class="label">Contact</p><p>ada.whitcombe@fernhill.example</p></div>
+  </div>
+</section>
+
+</main>
+</body>
+</html>

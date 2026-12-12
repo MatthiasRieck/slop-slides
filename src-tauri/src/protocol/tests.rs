@@ -262,8 +262,8 @@ fn splits_prefix_and_path() {
         Ok((".file".into(), "Users/me/talk/deck.html".into()))
     );
     assert_eq!(
-        split("/.template/swiss/assets/a.png"),
-        Ok((".template".into(), "swiss/assets/a.png".into()))
+        split("/.template/meridian/assets/a.png"),
+        Ok((".template".into(), "meridian/assets/a.png".into()))
     );
     assert_eq!(
         split(".session/x/1.png"),
@@ -669,7 +669,7 @@ fn serves_files_inside_sessions_only() {
 #[test]
 fn serves_a_template_with_its_runtime_and_a_tag() {
     let root = TempDir::new("proto");
-    let builtin = find_in_template(&root, "swiss", "deck.html").unwrap();
+    let builtin = find_in_template(&root, "meridian", "deck.html").unwrap();
     assert_eq!(builtin.mime, "text/html; charset=utf-8");
     assert!(builtin.tag.is_some());
     let answer = respond(builtin, Some("embed&slide=title&static"), &HeaderMap::new());
@@ -683,7 +683,7 @@ fn serves_a_template_with_its_runtime_and_a_tag() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        find_in_template(&root, "swiss", "assets/logo.svg").unwrap_err(),
+        find_in_template(&root, "meridian", "assets/logo.svg").unwrap_err(),
         StatusCode::NOT_FOUND
     );
 }

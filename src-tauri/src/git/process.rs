@@ -101,9 +101,22 @@ pub(super) fn current_branch(dir: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// Leaves other repositories checked out inside this one (submodules) out of a comparison: they
+/// are folders with a history of their own, not files to stage or put back.
+const SUBMODULES: &str = "--ignore-submodules=all";
+
 /// The files around `dir`, relative to it, that differ from the last commit.
 pub(super) fn changed_files(dir: &Path) -> Vec<String> {
-    let args = ["diff", "--name-only", "-z", "--relative", "HEAD", "--", "."];
+    let args = [
+        "diff",
+        "--name-only",
+        SUBMODULES,
+        "-z",
+        "--relative",
+        "HEAD",
+        "--",
+        ".",
+    ];
     paths(git(dir, &args))
 }
 
@@ -118,8 +131,36 @@ pub(super) fn paths(out: Option<Vec<u8>>) -> Vec<String> {
 
 /// The files around `dir`, relative to it, that differ from the index.
 pub(super) fn unstaged_files(dir: &Path) -> Vec<String> {
-    let args = ["diff", "--name-only", "-z", "--relative", "--", "."];
+    let args = [
+        "diff",
+        "--name-only",
+        SUBMODULES,
+        "-z",
+        "--relative",
+        "--",
+        ".",
+    ];
     paths(git(dir, &args))
+}
+
+/// The files around `dir`, relative to it, that the index has other than the last commit does,
+/// each with whether that commit has it. Before the first commit that is every file staged.
+pub(super) fn index_changes(dir: &Path) -> Vec<(String, bool)> {
+    let args = [
+        "diff",
+        "--cached",
+        "--name-status",
+        "--no-renames",
+        SUBMODULES,
+        "-z",
+        "--relative",
+        "--",
+        ".",
+    ];
+    let out = paths(git(dir, &args));
+    out.chunks_exact(2)
+        .map(|entry| (entry[1].clone(), entry[0] != "A"))
+        .collect()
 }
 
 /// What the next commit takes in: every file of it, and those around `dir`.
@@ -195,9 +236,12 @@ pub(super) fn in_work_tree(dir: &Path) -> bool {
     git(dir, &["rev-parse", "--is-inside-work-tree"]).is_some()
 }
 
-/// New files around `dir`, relative to it, that are not ignored.
+/// New files around `dir`, relative to it, that are not ignored. Another repository in a folder
+/// here, which git names as that folder (`nested/`), is not one of them.
 pub(super) fn untracked(dir: &Path) -> Vec<String> {
-    paths(git(dir, &["ls-files", "-o", "--exclude-standard", "-z"]))
+    let mut files = paths(git(dir, &["ls-files", "-o", "--exclude-standard", "-z"]));
+    files.retain(|path| !path.ends_with('/'));
+    files
 }
 
 #[cfg(test)]

@@ -172,3 +172,78 @@ describe("the browser preview's exports", () => {
     expect(await ask("abandon_exports")).toBeNull();
   });
 });
+
+describe("the browser preview's files around a deck", () => {
+  it("stages and unstages a file through the dev server, and leaves discarding to the app", async () => {
+    const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => true }));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      await ask("stage_file", { id: "/lib/talk/deck.html", path: "assets/a.png" });
+      await ask("unstage_file", { id: "/lib/talk/deck.html", path: "assets/a.png" });
+      const asked = fetched.mock.calls.map(([url]) => Object.fromEntries(new URL(url, "http://x").searchParams));
+      expect(fetched.mock.calls.every(([url]) => url.startsWith("/__api/stage-file?"))).toBe(true);
+      expect(asked).toEqual([
+        { id: "/lib/talk/deck.html", path: "assets/a.png", staged: "true" },
+        { id: "/lib/talk/deck.html", path: "assets/a.png", staged: "false" },
+      ]);
+      await expect(ask("discard_file", { id: "/lib/talk/deck.html", path: "assets/a.png" })).rejects.toThrow(
+        "not available in the browser preview",
+      );
+      expect(fetched).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("the browser preview's commit graph", () => {
+  it("reads the commits through the dev server", async () => {
+    const graph = { commits: [], uncommitted: false, hasMore: false };
+    const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => graph }));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      expect(await ask("commit_history", { id: "/lib/talk/deck.html" })).toEqual(graph);
+      await ask("commit_history", { id: "/lib/talk/deck.html", limit: 50 });
+      expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+        "/__api/history?id=%2Flib%2Ftalk%2Fdeck.html",
+        "/__api/history?id=%2Flib%2Ftalk%2Fdeck.html&limit=50",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("the browser preview's branches", () => {
+  it("lists, makes and switches them through the dev server", async () => {
+    const fetched = vi.fn(async (_url: string) => ({ ok: true, json: async () => true }));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      await ask("branches", { id: "/lib/talk/deck.html" });
+      await ask("create_branch", { id: "/lib/talk/deck.html", name: "q3" });
+      await ask("switch_branch", { id: "/lib/talk/deck.html", name: "main" });
+      expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+        "/__api/branches?id=%2Flib%2Ftalk%2Fdeck.html",
+        "/__api/create-branch?id=%2Flib%2Ftalk%2Fdeck.html&name=q3",
+        "/__api/switch-branch?id=%2Flib%2Ftalk%2Fdeck.html&name=main",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("fails with what git said", async () => {
+    const refused = { ok: false, status: 400, json: async () => ({ error: "A branch named q3 already exists." }) };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => refused),
+    );
+    try {
+      await expect(ask("create_branch", { id: "/lib/talk/deck.html", name: "q3" })).rejects.toThrow(
+        "A branch named q3 already exists.",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

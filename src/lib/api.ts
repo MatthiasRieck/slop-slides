@@ -487,6 +487,72 @@ export type Change =
   | { kind: "move"; id: string; oldId: string }
   | { kind: "styles" };
 
+/** How a file around the deck differs from the last commit: `added` when that commit does not have it. */
+export type FileStatus = "added" | "modified" | "deleted";
+
+/** A file in the deck's folder, other than the deck, that changed or is new (see src-tauri/src/git/files.rs). */
+export interface FileChange {
+  /** Where the file is, from the deck's folder, with `/` between its parts. */
+  path: string;
+  status: FileStatus;
+  /** The index has the file as it is on disk now, or as gone. */
+  staged: boolean;
+  /** The deck's source refers to the file. */
+  used: boolean;
+  /** The ids of the slides that refer to the file; none of a file that is `used` means what the slides share does. */
+  slides: string[];
+}
+
+/** A file of the deck's `assets/` folder that is as the last commit has it (see src-tauri/src/git/files.rs). */
+export interface Attachment {
+  /** Where the file is, from the deck's folder, with `/` between its parts. */
+  path: string;
+  /** The deck's source refers to the file. */
+  used: boolean;
+  /** The ids of the slides that refer to the file, as a `FileChange`'s. */
+  slides: string[];
+}
+
+/** A local branch of the deck's repository. */
+export interface Branch {
+  name: string;
+  /** It is the branch checked out, which the next commit goes to. */
+  current: boolean;
+}
+
+/** A name that points at a commit (see src-tauri/src/git/log.rs). */
+export interface GraphRef {
+  /** `head` is what is checked out: the current branch, or `HEAD` itself while a commit is. */
+  kind: "head" | "branch" | "remote" | "tag";
+  /** Without its `refs/…/` prefix: `main`, `origin/main`, `v1.0`. */
+  name: string;
+}
+
+/** A commit of the deck's repository. */
+export interface GraphCommit {
+  hash: string;
+  shortHash: string;
+  /** The full hashes of its parents, the first parent first; none for a root commit. */
+  parents: string[];
+  author: string;
+  /** When its author made it, in seconds since 1970. */
+  date: number;
+  subject: string;
+  refs: GraphRef[];
+  /** It is the commit checked out. */
+  head: boolean;
+}
+
+/** The commits the commit graph draws. */
+export interface CommitGraph {
+  /** Newest first, and every commit before its parents. */
+  commits: GraphCommit[];
+  /** The repository has changes that are not committed, new files included. */
+  uncommitted: boolean;
+  /** The repository has more commits than were asked for. */
+  hasMore: boolean;
+}
+
 /** The deck compared with the last commit. */
 export interface DeckChanges {
   tracking: "noRepository" | "notCommitted" | "committed";
@@ -510,6 +576,10 @@ export interface DeckChanges {
   stagedElsewhere: number;
   /** The deck or its folder has something the index does not. */
   hasUnstaged: boolean;
+  /** The other files in the deck's folder that changed or are new, such as its images. */
+  files: FileChange[];
+  /** The files of the deck's `assets/` folder that are as the last commit has them. */
+  attachments: Attachment[];
 }
 
 /** An attached screen (see src-tauri/src/screens.rs). */
@@ -730,6 +800,19 @@ export const api = {
   unstageAll: (id: string) => invoke<void>("unstage_all", { id }),
   /** Commits what is staged. */
   commitChanges: (id: string, message: string) => invoke<void>("commit_changes", { id, message }),
+  /** Stages one of the files around the deck, by its path from the deck's folder. */
+  stageFile: (id: string, path: string) => invoke<void>("stage_file", { id, path }),
+  unstageFile: (id: string, path: string) => invoke<void>("unstage_file", { id, path }),
+  /** Puts one of the files around the deck back as it was committed; fails for a new file, which stays. */
+  discardFile: (id: string, path: string) => invoke<void>("discard_file", { id, path }),
+  /** The local branches of the deck's repository, by name. */
+  branches: (id: string) => invoke<Branch[]>("branches", { id }),
+  /** Makes a branch where the repository is and goes to it, with everything not committed. */
+  createBranch: (id: string, name: string) => invoke<void>("create_branch", { id, name }),
+  /** Goes to a local branch; fails, in git's words, when changes not committed would be overwritten. */
+  switchBranch: (id: string, name: string) => invoke<void>("switch_branch", { id, name }),
+  /** The newest commits of the deck's repository (300 unless `limit` says), for the commit graph. */
+  commitHistory: (id: string, limit?: number) => invoke<CommitGraph>("commit_history", { id, limit }),
   lintDeck: (id: string) => invoke<LintIssue[]>("lint_deck", { id }),
   /**
    * Screenshots `rect` of the window; returns an absolute session image path. Both are in CSS

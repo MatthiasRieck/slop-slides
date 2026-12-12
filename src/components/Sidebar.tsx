@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Code2,
   Files,
+  GitGraph as GitGraphIcon,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -19,6 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { keepFocus } from "@/lib/focus";
+import { useChanges } from "../changesStore";
 import { scrollBehavior } from "../lib/motion";
 import { cn, isMac } from "../lib/utils";
 import { SIDEBAR_TABS, type SidebarTab, settleUnsavedEdits, useApp } from "../store";
@@ -29,7 +31,7 @@ import { AttentionMark } from "./AttentionMark";
 import { ChatPanel } from "./ChatPanel";
 import { MenuItem } from "./DeckActions";
 import { FileTree } from "./FileTree";
-import { CodePanel, SvgEditor } from "./lazy";
+import { CodePanel, GitGraph, SvgEditor } from "./lazy";
 import { NarrationPanel } from "./NarrationPanel";
 import { NotesPanel } from "./NotesPanel";
 import { SidebarToggle } from "./TopBar";
@@ -86,7 +88,23 @@ const TABS: Record<SidebarTab, TabKind> = {
     render: () => <SvgEditor />,
     close: () => void useSvgEditor.getState().close(),
   },
+  graph: {
+    label: "Graph",
+    hint: "The commits and branches of the deck's repository",
+    icon: GitGraphIcon,
+    render: () => <GitGraph />,
+  },
 };
+
+/**
+ * The surfaces a tab can open for, in their order: all of them, but the commit graph only for a
+ * deck in a git repository.
+ */
+function useOfferedTabs(): SidebarTab[] {
+  const deck = useApp((s) => s.deck?.id ?? null);
+  const inRepository = useChanges((s) => deck !== null && s.repository === deck);
+  return SIDEBAR_TABS.filter((id) => id !== "graph" || inRepository);
+}
 
 /**
  * Closes the HTML tab. With edits not saved to the deck file, the user first saves them, gives
@@ -324,7 +342,7 @@ function Tab({ id, active }: { id: SidebarTab; active: boolean }) {
 
 /** `+`: a menu of the surfaces not open in a tab yet. */
 function OpenTabMenu({ open: openTabs }: { open: SidebarTab[] }) {
-  const closed = SIDEBAR_TABS.filter((id) => !openTabs.includes(id));
+  const closed = useOfferedTabs().filter((id) => !openTabs.includes(id));
   const none = closed.length === 0;
   return (
     <DropdownMenu>
@@ -362,6 +380,7 @@ function OpenTabMenu({ open: openTabs }: { open: SidebarTab[] }) {
 
 /** Every tab is closed: what can open in one. */
 function NoTabs() {
+  const offered = useOfferedTabs();
   return (
     <Empty className="h-full">
       <EmptyHeader>
@@ -370,7 +389,7 @@ function NoTabs() {
         </EmptyTitle>
       </EmptyHeader>
       <EmptyContent className="max-w-56 items-stretch gap-0.5">
-        {SIDEBAR_TABS.map((id) => {
+        {offered.map((id) => {
           const { label, icon: Icon } = TABS[id];
           return (
             <Button

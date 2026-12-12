@@ -82,8 +82,26 @@ shorter tour with screenshots and clips; "How it works" below refers to
   temporary offset; **Tidy layout** then sends the agent a screenshot so it rebuilds the
   slide's layout around where you put things.
 - **Git:** for a deck in a git repository, the Git tab shows what changed since the last commit,
-  staged or not, and on which branch (or that a commit is checked out instead of one). Without
-  a repository, or without `git` installed, there is no Git tab. The
+  staged or not, and on which branch (or that a commit is checked out instead of one). The
+  branch over the commit message is a button: it lists the local branches, with a check at the
+  one you are on, and a click switches to another (your changes come along; when the other
+  branch would overwrite them, git refuses and nothing changes, and a branch without the deck
+  is refused too). The deck then shows as that branch has it. **New branch…** asks for a name
+  (spaces become dashes, Enter creates) and makes the branch where you are, also before the
+  first commit, taking everything staged and not staged along. With a commit checked out
+  instead of a branch, the new branch comes first: that is how the commits made there get onto
+  one. The commit button's tooltip says which branch it commits to. The **Graph** tab of the
+  sidebar (from its **+**, or the graph button in Git mode's bar) draws the repository's
+  newest 300 commits as a commit graph: a coloured lane per branch with a dot per commit,
+  curved where branches part and merge, a ring for the commit checked out and a row on top
+  for uncommitted changes; before each subject the branches, remotes and tags at that commit
+  (a branch and its remote at the same commit as one chip, `main | origin`), then, as far as
+  the sidebar's width goes, the commit's hash (a click copies it), date and author, which a
+  narrow sidebar keeps in the row's tooltip. Merges are muted, the commit checked out is
+  bold. Clicking a row changes nothing; another local branch's chip offers to switch to it.
+  The graph is read again after a commit, a new branch, a switch and on coming back to the
+  window. Without
+  a repository, or without `git` installed, there is no Git tab and no Graph. The
   slide list marks each slide with an icon in a corner of its thumbnail: a green plus for
   added, an orange pen for modified, a red trash can for removed and a blue arrow for moved
   (with the number it used to have). A slide that was edited and moved shows both, and removed
@@ -101,10 +119,21 @@ shorter tour with screenshots and clips; "How it works" below refers to
   so a slide's edit and its move go separately; a change to the deck's shared
   styles (CSS, fonts, anything outside the slides) gets a row of its own at the top of the list,
   and its buttons are above the slide too. Staging one slide leaves the others out of the next commit,
-  and brings along the images it shows. Putting a change back is undone with ⌘Z. The box above
+  and brings along the images it shows. **Files**, above the slides, lists the other files in the
+  deck's folder that changed, are new or are gone (images and other attachments), each with a
+  small picture, its mark, a check once it is staged and the slides that use it (click to go to
+  the first), or that the deck does not use it; the header counts them. Each has **Stage** or
+  **Unstage**, and a changed file **Discard changes…** (after asking, as nothing brings its
+  changes back) and a deleted one **Bring back**; a new file is never deleted. Other
+  repositories in the folder (submodules) are not files and are not listed. **Attachments**,
+  under them and folded until clicked, lists the committed files of the deck's `assets/` folder
+  that did not change, each with the slides that use it, and says how many the deck no longer
+  uses. A file counts as used when an attribute or a `url()` of the deck is its path, however
+  that is written (`my%20dot.png`, `./`, a query). Putting a
+  slide's change back is undone with ⌘Z. The box above
   the list commits what is staged, or with nothing staged everything (**Commit all**), and says
   which commit it made; **Stage all** and **Unstage all** take the whole deck (changes to
-  sections only go in that way), and **Discard all…** puts the whole deck back as committed,
+  sections only go in that way) with every file the Files list has, used by the deck or not, and **Discard all…** puts the whole deck back as committed,
   after asking. With nothing changed there is no commit box, just "No changes since" the last
   commit. Before a
   deck's first commit every slide is new; staging one puts the deck with just the staged slides in

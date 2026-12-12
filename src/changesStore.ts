@@ -1,8 +1,17 @@
 import { create } from "zustand";
 
-import { api, type Change, type DeckChanges, errorMessage, type RailEdit, type SlideChange } from "./lib/api";
+import {
+  api,
+  type Branch,
+  type Change,
+  type DeckChanges,
+  errorMessage,
+  type RailEdit,
+  type SlideChange,
+} from "./lib/api";
 import { DEFAULT_DIVIDER, type Divider } from "./lib/compare";
 import { showError, showSuccess, useApp } from "./store";
+import { adoptReview } from "./store/review";
 
 /** What the comparison shows of a slide that changed: both versions split by the divider, or one of them. */
 export type CompareView = "split" | "before" | "after";
@@ -21,8 +30,12 @@ interface ChangesState {
   loading: boolean;
   /** Why the changes of `deck` could not be read, when the last reading failed. */
   error: string | null;
+  /** The local branches of `deck`'s repository; null until they have been read. */
+  branches: Branch[] | null;
   /** The deck last found in a git repository, which is what offers Git mode. */
   repository: string | null;
+  /** The deck last asked about, once git answered: until then nothing is known of a deck's repository. */
+  repositoryChecked: string | null;
   picked: string | null;
   /** Leaves the slides that did not change out of the list. */
   onlyChanges: boolean;
@@ -46,10 +59,21 @@ interface ChangesState {
   restoreAll: (deck: string) => Promise<void>;
   stageAll: (deck: string) => Promise<void>;
   unstageAll: (deck: string) => Promise<void>;
+  /** Stages one of the files around the deck, by its path from the deck's folder. */
+  stageFile: (deck: string, path: string) => Promise<void>;
+  unstageFile: (deck: string, path: string) => Promise<void>;
+  /** Puts one of the files around the deck back as it was committed. */
+  discardFile: (deck: string, path: string) => Promise<void>;
   /** Commits what is staged and says which commit it made; false when that failed. */
   commit: (deck: string, message: string) => Promise<boolean>;
   /** Stages everything in the deck, then commits it; false when either failed. */
   commitAll: (deck: string, message: string) => Promise<boolean>;
+  /** Reads the local branches of `deck`'s repository. */
+  loadBranches: (deck: string) => Promise<void>;
+  /** Makes a branch where the repository is and goes to it, with every change; false when that failed. */
+  createBranch: (deck: string, name: string) => Promise<boolean>;
+  /** Goes to another branch and loads the deck as that branch has it; false when git refused. */
+  switchBranch: (deck: string, name: string) => Promise<boolean>;
   setView: (view: CompareView) => void;
   setDivider: (changes: Partial<Divider>) => void;
   resetDivider: () => void;
@@ -103,7 +127,9 @@ export const useChanges = create<ChangesState>((set, get) => {
     deck: null,
     loading: false,
     error: null,
+    branches: null,
     repository: null,
+    repositoryChecked: null,
     picked: null,
     onlyChanges: false,
     divider: DEFAULT_DIVIDER,
@@ -116,13 +142,13 @@ export const useChanges = create<ChangesState>((set, get) => {
       } catch {
         // A deck that cannot be checked just has no Git mode.
       }
-      if (useApp.getState().deck?.id === deck) set({ repository: found ? deck : null });
+      if (useApp.getState().deck?.id === deck) set({ repository: found ? deck : null, repositoryChecked: deck });
     },
 
     refresh: async (deck) => {
       const ticket = ++lastRefresh;
       // Another deck's changes are not this one's, not even while its own are read.
-      if (get().deck !== deck) set({ deck, changes: null, picked: null, error: null });
+      if (get().deck !== deck) set({ deck, changes: null, branches: null, picked: null, error: null });
       set({ loading: true });
       try {
         const changes = await api.deckChanges(deck);
@@ -166,6 +192,10 @@ export const useChanges = create<ChangesState>((set, get) => {
     stageAll: async (deck) => void (await run(deck, () => api.stageAll(deck))),
     unstageAll: async (deck) => void (await run(deck, () => api.unstageAll(deck))),
 
+    stageFile: async (deck, path) => void (await run(deck, () => api.stageFile(deck, path))),
+    unstageFile: async (deck, path) => void (await run(deck, () => api.unstageFile(deck, path))),
+    discardFile: async (deck, path) => void (await run(deck, () => api.discardFile(deck, path))),
+
     commit: async (deck, message) => {
       const done = await run(deck, () => api.commitChanges(deck, message));
       // The changes were read again: their commit is the one just made.
@@ -183,6 +213,42 @@ export const useChanges = create<ChangesState>((set, get) => {
         return false;
       }
       return get().commit(deck, message);
+    },
+
+    loadBranches: async (deck) => {
+      try {
+        const branches = await api.branches(deck);
+        if (get().deck === deck) set({ branches });
+      } catch (error) {
+        showError(error);
+      }
+    },
+
+    createBranch: async (deck, name) => {
+      const done = await run(deck, () => api.createBranch(deck, name));
+      if (done) showSuccess(`On new branch ${name}`);
+      await get().loadBranches(deck);
+      return done;
+    },
+
+    switchBranch: async (deck, name) => {
+      let done = true;
+      try {
+        await api.switchBranch(deck, name);
+        // The deck on disk is the other branch's now. The watcher says so too, a moment later.
+        const next = await api.loadDeck(deck);
+        if (useApp.getState().deck?.id === deck) {
+          useApp.getState().setDeck(next);
+          adoptReview(useApp, next);
+        }
+        showSuccess(`Switched to ${name}`);
+      } catch (error) {
+        showError(error);
+        done = false;
+      }
+      // With another deck open by now, what Git mode shows is that deck's.
+      if (useApp.getState().deck?.id === deck) await Promise.all([get().refresh(deck), get().loadBranches(deck)]);
+      return done;
     },
 
     setView: (view) => set({ view }),

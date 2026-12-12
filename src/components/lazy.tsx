@@ -12,6 +12,8 @@ export const CodePanel = lazyPart(() => import("./CodeView").then((m) => m.CodeP
 export const SvgEditor = lazyPart(() => import("./SvgEditor").then((m) => m.SvgEditor), panelPlaceholder);
 export const ChangesView = lazyPart(() => import("./ChangesView").then((m) => m.ChangesView), panelPlaceholder);
 export const ChangesRail = lazyPart(() => import("./ChangesView").then((m) => m.ChangesRail), panelPlaceholder);
+/** The sidebar's Graph tab: the repository's commits. */
+export const GitGraph = lazyPart(() => import("./changes/GitGraph").then((m) => m.GitGraph), panelPlaceholder);
 export const DeckSettings = lazyPart(() => import("./DeckSettings").then((m) => m.DeckSettings), panelPlaceholder);
 export const NarrationTimeline = lazyPart(() => import("./NarrationTimeline").then((m) => m.NarrationTimeline));
 export const Presenter = lazyPart(() => import("./Presenter").then((m) => m.Presenter));
@@ -26,6 +28,7 @@ const PARTS = [
   CodePanel,
   ChangesView,
   ChangesRail,
+  GitGraph,
   DeckSettings,
   ExportDialog,
   RewindDialog,

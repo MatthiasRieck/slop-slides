@@ -1,5 +1,5 @@
 // Dev-only: when the UI runs in a plain browser, fake the Tauri IPC with read-only data
-// served by dev/browserPreview.ts. Never loaded inside the desktop app.
+// served by dev/browserPreview.ts, which also stages and unstages the files around a deck, makes and switches branches and lists the commits. Never loaded inside the desktop app.
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
@@ -39,7 +39,11 @@ export function installBrowserMock() {
   /** The dev server's answer to `/__api/<route>?<query>`; a 404 is an error. */
   const fromServer = async (route: string, query: Record<string, string> = {}) => {
     const res = await fetch(`/__api/${route}?${new URLSearchParams(query)}`);
-    if (!res.ok) throw new Error(`not found: ${Object.values(query).join(" ") || route}`);
+    if (!res.ok) {
+      // What went wrong, when the server says so (git's own words, for a branch).
+      const said = res.status === 400 ? ((await res.json()) as { error?: string }).error : undefined;
+      throw new Error(said ?? `not found: ${Object.values(query).join(" ") || route}`);
+    }
     return res.json();
   };
   /** The app's settings, kept while the page is open: the preview has no file to keep them in. */
@@ -194,6 +198,25 @@ export function installBrowserMock() {
           return true;
         case "deck_changes":
           return fromServer("changes", { id: String(a.id) });
+        case "stage_file":
+        case "unstage_file":
+          return fromServer("stage-file", {
+            id: String(a.id),
+            path: String(a.path),
+            staged: String(cmd === "stage_file"),
+          });
+        case "branches":
+          return fromServer("branches", { id: String(a.id) });
+        case "create_branch":
+        case "switch_branch":
+          return fromServer(cmd === "create_branch" ? "create-branch" : "switch-branch", {
+            id: String(a.id),
+            name: String(a.name),
+          });
+        case "commit_history":
+          return fromServer("history", { id: String(a.id), ...(a.limit ? { limit: String(a.limit) } : {}) });
+        case "discard_file":
+          throw new Error("Discarding a file is not available in the browser preview.");
         case "save_deck_source":
           throw new Error("Saving is not available in the browser preview.");
         // Where an export is saved: the preview has no save dialog, and takes the name offered.

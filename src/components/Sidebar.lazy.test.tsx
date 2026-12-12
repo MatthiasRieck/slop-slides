@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
 
-const imported = vi.hoisted(() => ({ code: 0, svg: 0 }));
+const imported = vi.hoisted(() => ({ code: 0, svg: 0, graph: 0 }));
 vi.mock("./CodeView", () => {
   imported.code++;
   return { CodePanel: () => <div data-testid="code" /> };
@@ -16,6 +16,11 @@ vi.mock("./CodeView", () => {
 vi.mock("./SvgEditor", () => {
   imported.svg++;
   return { SvgEditor: () => <div data-testid="svg" /> };
+});
+
+vi.mock("./changes/GitGraph", () => {
+  imported.graph++;
+  return { GitGraph: () => <div data-testid="graph" /> };
 });
 
 import { useApp } from "../store";
@@ -30,7 +35,7 @@ beforeEach(() => {
     deck: deckFor(DECK_HTML),
     selected: "intro",
     sidebarOpen: true,
-    sidebarTabs: ["chat", "code", "svg"],
+    sidebarTabs: ["chat", "code", "svg", "graph"],
     sidebarTab: "chat",
     messages: [],
     running: false,
@@ -44,7 +49,7 @@ describe("the sidebar's lazy tabs", () => {
     expect(screen.getByRole("textbox")).toBeTruthy();
     // Past the first frames: nothing asks for them behind the chat either.
     await act(async () => {});
-    expect(imported).toEqual({ code: 0, svg: 0 });
+    expect(imported).toEqual({ code: 0, svg: 0, graph: 0 });
     expect(screen.queryByTestId("code")).toBeNull();
   });
 
@@ -52,6 +57,13 @@ describe("the sidebar's lazy tabs", () => {
     render(<Sidebar />);
     act(() => useApp.getState().setSidebarTab("code"));
     expect(await screen.findByTestId("code")).toBeTruthy();
-    expect(imported).toEqual({ code: 1, svg: 0 });
+    expect(imported).toEqual({ code: 1, svg: 0, graph: 0 });
+  });
+
+  it("imports the commit graph when the Graph tab first shows", async () => {
+    render(<Sidebar />);
+    act(() => useApp.getState().setSidebarTab("graph"));
+    expect(await screen.findByTestId("graph")).toBeTruthy();
+    expect(imported.graph).toBe(1);
   });
 });

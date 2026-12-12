@@ -44,6 +44,8 @@ const changes = (overrides: Partial<DeckChanges> = {}): DeckChanges => ({
   stagedFiles: 0,
   stagedElsewhere: 0,
   hasUnstaged: true,
+  files: [],
+  attachments: [],
   ...overrides,
 });
 
@@ -426,7 +428,7 @@ describe("committing", () => {
     expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "commit_changes")).toBe(false);
     fireEvent.change(message(), { target: { value: "Fix" } });
     expect(isOff(button())).toBe(false);
-    expect(tooltipOf(button())).toBe("Commit what is stagedCtrl+Enter");
+    expect(tooltipOf(button())).toBe("Commit what is staged to mainCtrl+Enter");
     cleanup();
     await show(changes({ stagedFiles: 1 }));
     expect(button().textContent).toBe("Commit 1 file");
@@ -438,7 +440,7 @@ describe("committing", () => {
     expect(isOff(button())).toBe(true);
     expect(tooltipOf(button())).toBe("Write a message to commit");
     fireEvent.change(message(), { target: { value: "Fix" } });
-    expect(tooltipOf(button())).toBe("Stage everything in this deck and commit itCtrl+Enter");
+    expect(tooltipOf(button())).toBe("Stage everything in this deck and its folder, and commit it to mainCtrl+Enter");
     await act(async () => {
       fireEvent.click(button());
     });
@@ -463,6 +465,8 @@ describe("committing", () => {
     const stageAll = screen.getByRole("button", { name: "Stage all" });
     const unstageAll = screen.getByRole("button", { name: "Unstage all" });
     expect(stageAll.textContent).toBe("Stage all");
+    // Every file the list has goes in, used by the deck or not.
+    expect(tooltipOf(stageAll)).toBe("Stage everything in this deck, and every changed file in its folder");
     expect(unstageAll.textContent).toBe("Unstage all");
     await act(async () => {
       fireEvent.click(stageAll);
@@ -560,7 +564,10 @@ describe("the branch", () => {
     await show(changes({ branch: "talks/q3" }));
     const shown = screen.getAllByTestId("branch");
     expect(shown.map((b) => b.textContent)).toEqual(["talks/q3", "talks/q3"]);
-    expect(shown[0]!.title).toBe("On branch talks/q3: commits go here");
+    // Over the message it is a button, to switch or make a branch; beside the commit it only says.
+    expect(shown[0]!.tagName).toBe("BUTTON");
+    expect(tooltipOf(shown[0]!)).toContain("On branch talks/q3: commits go here");
+    expect(shown[1]!.title).toBe("On branch talks/q3: commits go here");
     expect(shown[0]!.parentElement!.querySelector('[aria-label="Commit message"]')).toBeTruthy();
     expect(shown[1]!.parentElement!.textContent).toContain("Since abc123");
   });
@@ -570,7 +577,31 @@ describe("the branch", () => {
     const [first] = screen.getAllByTestId("branch");
     expect(first!.textContent).toBe("Detached HEAD");
     expect(first!.className).toContain("text-warning");
-    expect(first!.title).toContain("on no branch");
+    expect(tooltipOf(first!)).toContain("on no branch");
+  });
+
+  it("opens the branches from the rail, in the commit box and without changes", async () => {
+    const listed = [{ name: "talks/q3", current: true }];
+    const answer = (found: DeckChanges) =>
+      vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === "branches" ? listed : found));
+    await show(changes({ branch: "talks/q3" }));
+    answer(changes({ branch: "talks/q3" }));
+    await act(async () => fireEvent.click(screen.getAllByTestId("branch")[0]!));
+    expect(screen.getByRole("dialog", { name: "Branches" })).toBeTruthy();
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("branches", { id: useApp.getState().deck!.id });
+    cleanup();
+
+    const clean = changes({ slides: [row("unchanged", "intro")], hasUnstaged: false });
+    await show(clean);
+    answer(clean);
+    await act(async () => fireEvent.click(within(screen.getByTestId("no-changes")).getByTestId("branch")));
+    expect(within(screen.getByRole("dialog", { name: "Branches" })).getByText("talks/q3")).toBeTruthy();
+  });
+
+  it("says on the commit button that the commit is on no branch", async () => {
+    await show(changes({ branch: null, detached: true, stagedFiles: 1 }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), { target: { value: "Fix" } });
+    expect(tooltipOf(screen.getByRole("button", { name: /^Commit/ }))).toContain("Commit what is staged, on no branch");
   });
 
   it("shows nothing where there is none to name", async () => {
@@ -786,6 +817,17 @@ describe("ChangesView", () => {
     expect(useChanges.getState().picked).toBe("removed:gone");
     fireEvent.keyDown(window, { key: "ArrowUp" });
     expect(useChanges.getState().picked).toBe("intro");
+  });
+
+  it("opens the commit graph in the sidebar, and shows it when it is open behind another tab", async () => {
+    useApp.setState({ sidebarOpen: false, sidebarTabs: ["chat"], sidebarTab: "chat" });
+    await show();
+    const button = screen.getByRole("button", { name: "Show the commit graph" });
+    fireEvent.click(button);
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTabs: ["chat", "graph"], sidebarTab: "graph" });
+    useApp.getState().setSidebarTab("chat");
+    fireEvent.click(button);
+    expect(useApp.getState()).toMatchObject({ sidebarTabs: ["chat", "graph"], sidebarTab: "graph" });
   });
 
   it("compares again when the deck changes, when asked, and on coming back to the window", async () => {

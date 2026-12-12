@@ -1,6 +1,6 @@
 //! Commands for the git repository a deck is in. Off the main thread: they run git.
 
-use super::changing;
+use super::{changing, reading};
 use crate::deck::{self, RailEdit};
 use crate::error::Result;
 use crate::git;
@@ -75,4 +75,47 @@ pub fn unstage_all(id: String) -> Result<()> {
 #[tauri::command(async)]
 pub fn commit_changes(id: String, message: String) -> Result<()> {
     git::commit(&deck::deck_file(&id)?, &message)
+}
+
+/// Stages one of the files around the deck, by its path from the deck's folder.
+#[tauri::command(async)]
+pub fn stage_file(id: String, path: String) -> Result<()> {
+    git::stage_file(&deck::deck_file(&id)?, &path)
+}
+
+#[tauri::command(async)]
+pub fn unstage_file(id: String, path: String) -> Result<()> {
+    git::unstage_file(&deck::deck_file(&id)?, &path)
+}
+
+/// Puts one of the files around the deck back as it was committed; a new file stays.
+#[tauri::command(async)]
+pub fn discard_file(id: String, path: String) -> Result<()> {
+    git::discard_file(&deck::deck_file(&id)?, &path)
+}
+
+/// The local branches of the deck's repository, with the one checked out marked.
+#[tauri::command(async)]
+pub fn branches(id: String) -> Result<Vec<git::Branch>> {
+    git::branches(&deck::deck_file(&id)?)
+}
+
+/// Makes a branch where the repository is and goes to it; the deck and what is staged stay.
+#[tauri::command(async)]
+pub fn create_branch(id: String, name: String) -> Result<()> {
+    git::create_branch(&deck::deck_file(&id)?, &name)
+}
+
+/// Goes to another branch, once no change to the deck is under way. The deck on disk may be
+/// another one after it: the frontend loads it again, as after any change from outside.
+#[tauri::command(async)]
+pub fn switch_branch(id: String, name: String) -> Result<()> {
+    reading(&id, |file| git::switch_branch(file, &name))
+}
+
+/// The newest commits of the deck's repository, with their parents and the names that point at
+/// them, for the commit graph; `limit` is how many at most (300 unless said).
+#[tauri::command(async)]
+pub fn commit_history(id: String, limit: Option<usize>) -> Result<git::CommitGraph> {
+    git::commit_history(&deck::deck_file(&id)?, limit)
 }

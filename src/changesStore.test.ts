@@ -32,6 +32,8 @@ const changes = (...slides: SlideChange[]): DeckChanges => ({
   stagedFiles: 0,
   stagedElsewhere: 0,
   hasUnstaged: true,
+  files: [],
+  attachments: [],
 });
 
 const answer = (value: DeckChanges) => vi.mocked(invoke).mockResolvedValue(value);
@@ -49,6 +51,7 @@ beforeEach(() => {
     view: "split",
     loading: false,
     error: null,
+    branches: null,
   });
   useApp.setState({ toasts: [] });
 });
@@ -184,12 +187,19 @@ describe("checkRepository", () => {
   const found = (value: Promise<boolean>) => vi.mocked(invoke).mockReturnValue(value);
 
   it("remembers a deck in a repository, and forgets it when that is gone", async () => {
-    found(Promise.resolve(true));
-    await useChanges.getState().checkRepository(DECK);
+    useChanges.setState({ repositoryChecked: null });
+    let answer!: (found: boolean) => void;
+    found(new Promise((resolve) => (answer = resolve)));
+    const checking = useChanges.getState().checkRepository(DECK);
+    expect(useChanges.getState().repositoryChecked, "nothing is known until git answers").toBeNull();
+    answer(true);
+    await checking;
     expect(useChanges.getState().repository).toBe(DECK);
+    expect(useChanges.getState().repositoryChecked).toBe(DECK);
     found(Promise.resolve(false));
     await useChanges.getState().checkRepository(DECK);
     expect(useChanges.getState().repository).toBeNull();
+    expect(useChanges.getState().repositoryChecked, "found in none is an answer too").toBe(DECK);
   });
 
   it("counts a failed check as no repository, without an error", async () => {
@@ -226,6 +236,27 @@ describe("changing the repository", () => {
     });
     await useChanges.getState().unstage(DECK, STYLES);
     expect(lastError(useApp.getState())).toContain("index.lock exists");
+    expect(called()).toContain("deck_changes");
+  });
+
+  it.each([
+    ["stageFile", "stage_file"],
+    ["unstageFile", "unstage_file"],
+    ["discardFile", "discard_file"],
+  ] as const)("%s names the file, then reads the changes again", async (action, command) => {
+    answer(changes());
+    await useChanges.getState()[action](DECK, "assets/a.png");
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual([command, { id: DECK, path: "assets/a.png" }]);
+    expect(called()).toEqual([command, "deck_changes"]);
+  });
+
+  it("says why a file could not be discarded", async () => {
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd === "discard_file") throw "notes.txt is new";
+      return changes();
+    });
+    await useChanges.getState().discardFile(DECK, "notes.txt");
+    expect(lastError(useApp.getState())).toContain("notes.txt is new");
     expect(called()).toContain("deck_changes");
   });
 
@@ -279,6 +310,112 @@ describe("changing the repository", () => {
     expect(called().filter((cmd) => cmd === "restore_all_changes")).toHaveLength(1);
     expect(called()).toContain("deck_changes");
     expect(useApp.getState().selected).toBe("intro");
+  });
+});
+
+describe("branches", () => {
+  const LISTED = [
+    { name: "draft", current: false },
+    { name: "main", current: true },
+  ];
+  const called = () => vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
+  /** Answers each command by name; the changes and the branches unless told otherwise. */
+  const answers = (more: Record<string, () => unknown> = {}) =>
+    vi.mocked(invoke).mockImplementation(async (cmd) => {
+      if (cmd in more) return more[cmd]!();
+      return cmd === "branches" ? LISTED : changes();
+    });
+
+  it("reads the branches of the deck shown", async () => {
+    answers();
+    await useChanges.getState().refresh(DECK);
+    await useChanges.getState().loadBranches(DECK);
+    expect(useChanges.getState().branches).toEqual(LISTED);
+    // Another deck's branches are not this one's.
+    await useChanges.getState().loadBranches("/decks/other/deck.html");
+    expect(vi.mocked(invoke)).toHaveBeenLastCalledWith("branches", { id: "/decks/other/deck.html" });
+    expect(useChanges.getState().branches).toEqual(LISTED);
+    await useChanges.getState().refresh("/decks/other/deck.html");
+    expect(useChanges.getState().branches).toBeNull();
+  });
+
+  it("says why the branches could not be read", async () => {
+    answers({
+      branches: () => {
+        throw "git is gone";
+      },
+    });
+    await useChanges.getState().loadBranches(DECK);
+    expect(lastError(useApp.getState())).toContain("git is gone");
+  });
+
+  it("makes a branch, says so, and reads the changes and the branches again", async () => {
+    answers();
+    expect(await useChanges.getState().createBranch(DECK, "talks/q3")).toBe(true);
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual(["create_branch", { id: DECK, name: "talks/q3" }]);
+    expect(called()).toEqual(["create_branch", "deck_changes", "branches"]);
+    expect(toastTexts(useApp.getState(), "success")).toEqual(["On new branch talks/q3"]);
+    expect(useChanges.getState().branches).toEqual(LISTED);
+  });
+
+  it("says why a branch could not be made", async () => {
+    answers({
+      create_branch: () => {
+        throw "A branch named main already exists.";
+      },
+    });
+    expect(await useChanges.getState().createBranch(DECK, "main")).toBe(false);
+    expect(lastError(useApp.getState())).toContain("A branch named main already exists.");
+    expect(toastTexts(useApp.getState(), "success")).toEqual([]);
+    expect(called()).toContain("deck_changes");
+  });
+
+  it("switches, loads the deck of the other branch, and reads the changes again", async () => {
+    const open = useApp.getState().deck!;
+    const other = { ...deckFor(DECK_HTML.replace('id="intro"', 'id="hello"'), "2"), id: open.id };
+    answers({ load_deck: () => other });
+    await useChanges.getState().refresh(open.id);
+    vi.mocked(invoke).mockClear();
+
+    expect(await useChanges.getState().switchBranch(open.id, "draft")).toBe(true);
+    expect(called().slice(0, 2)).toEqual(["switch_branch", "load_deck"]);
+    expect(vi.mocked(invoke).mock.calls[0]).toEqual(["switch_branch", { id: open.id, name: "draft" }]);
+    expect(called()).toEqual(expect.arrayContaining(["deck_changes", "branches"]));
+    expect(useApp.getState().deck!.slides.map((slide) => slide.id)).toContain("hello");
+    expect(toastTexts(useApp.getState(), "success")).toEqual(["Switched to draft"]);
+  });
+
+  it("leaves what Git mode shows alone when another deck was opened while git switched", async () => {
+    const first = useApp.getState().deck!;
+    const other = { ...first, id: "/decks/other/deck.html" };
+    let switched!: () => void;
+    answers({ switch_branch: () => new Promise<void>((resolve) => (switched = resolve)), load_deck: () => first });
+    const switching = useChanges.getState().switchBranch(first.id, "draft");
+    // The other deck opens, and Git mode reads its changes.
+    useApp.setState({ deck: other });
+    await useChanges.getState().refresh(other.id);
+    vi.mocked(invoke).mockClear();
+    switched();
+    expect(await switching).toBe(true);
+    expect(called()).toEqual(["load_deck"]);
+    expect(useChanges.getState().deck).toBe(other.id);
+    expect(useChanges.getState().changes).not.toBeNull();
+    expect(useApp.getState().deck).toBe(other);
+  });
+
+  it("passes on why git refused to switch, and keeps the deck", async () => {
+    const open = useApp.getState().deck!;
+    answers({
+      switch_branch: () => {
+        throw "error: Your local changes to the following files would be overwritten by checkout";
+      },
+    });
+    expect(await useChanges.getState().switchBranch(open.id, "draft")).toBe(false);
+    expect(lastError(useApp.getState())).toContain("would be overwritten");
+    expect(called()).not.toContain("load_deck");
+    expect(called()).toContain("deck_changes");
+    expect(useApp.getState().deck).toBe(open);
+    expect(toastTexts(useApp.getState(), "success")).toEqual([]);
   });
 });
 

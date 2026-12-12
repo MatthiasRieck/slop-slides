@@ -3,6 +3,7 @@ import {
   Check,
   GitBranch,
   GitCompare,
+  GitGraph,
   ListFilter,
   Minus,
   Plus,
@@ -45,6 +46,8 @@ import { scrollBehavior } from "../lib/motion";
 import { pixelsOf } from "../lib/slideSize";
 import { cn, headSlideUrl, plural } from "../lib/utils";
 import { lintKey, useApp } from "../store";
+import { BranchMenu } from "./changes/BranchMenu";
+import { commitTitle } from "./changes/branches";
 import {
   actionsOf,
   branchLabel,
@@ -65,6 +68,9 @@ import {
   stageTitle,
   stylesActions,
 } from "./changes/changeRows";
+import { AttachmentsSection, FilesSection } from "./changes/FilesSection";
+import { FILES } from "./changes/fileRows";
+import { MarkBadge, StagedDot } from "./changes/marks";
 import { SlideComparison } from "./SlideComparison";
 import { SlideFrame, useSlideVersion } from "./SlideFrame";
 import { SECTION_HEADING } from "./styles";
@@ -84,7 +90,7 @@ function CountBadge(props: { mark: Mark; title: string; count?: number }) {
   );
 }
 
-/** Where the next commit goes: the branch checked out, or a warning that none is. */
+/** Where the next commit goes, to read: the branch checked out, or a warning that none is. */
 function Branch({ changes, className }: { changes: DeckChanges; className?: string }) {
   const label = branchLabel(changes);
   if (!label) return null;
@@ -119,6 +125,7 @@ export function ChangesRail() {
   const rows = visibleRows({ changes, onlyChanges });
   const counts = changeCounts(slides);
   const stylesChanged = !!changes?.stylesChanged;
+  const files = changes?.files.length ?? 0;
   const canStage = !!changes && changes.tracking !== "noRepository";
   const clean = !!changes && isClean(changes);
 
@@ -126,12 +133,17 @@ export function ChangesRail() {
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-3">
         <div className="flex min-w-0 items-center gap-1">
-          {counts.length === 0 && !stylesChanged && <span className={cn("truncate", SECTION_HEADING)}>Changes</span>}
+          {counts.length === 0 && !stylesChanged && files === 0 && (
+            <span className={cn("truncate", SECTION_HEADING)}>Changes</span>
+          )}
           {stylesChanged && <CountBadge mark={STYLES} title="The shared styles changed" />}
           {counts.map(({ status, count }) => {
             const mark = MARKS[status];
             return <CountBadge key={status} mark={mark} title={`${count} ${mark.label.toLowerCase()}`} count={count} />;
           })}
+          {files > 0 && (
+            <CountBadge mark={FILES} title={`${plural(files, "file")} around the deck changed`} count={files} />
+          )}
         </div>
         <Button
           variant="tool"
@@ -158,7 +170,7 @@ export function ChangesRail() {
               No changes since <code>{changes.commit?.hash}</code>
             </span>
           </p>
-          <Branch changes={changes} />
+          <BranchMenu deck={deck.id} changes={changes} />
         </div>
       )}
       {changes && !clean && changes.tracking !== "noRepository" && <CommitBox deck={deck} changes={changes} />}
@@ -171,6 +183,8 @@ export function ChangesRail() {
             </li>
           ))}
         {changes && stylesChanged && <StylesRow deck={deck.id} changes={changes} canStage={canStage} />}
+        {changes && <FilesSection deck={deck.id} changes={changes} canStage={canStage} />}
+        {changes && <AttachmentsSection deck={deck.id} changes={changes} />}
         {rows.map((row) => (
           <ChangeRow
             key={row.key}
@@ -183,7 +197,11 @@ export function ChangesRail() {
         ))}
         {changes && rows.length === 0 && slides.length > 0 && (
           <li className="px-1 pt-2 text-xs leading-relaxed text-muted-foreground">
-            {stylesChanged ? "No slide changed, only the shared styles." : "No slide changed."}
+            {stylesChanged
+              ? "No slide changed, only the shared styles."
+              : files > 0
+                ? "No slide changed, only files around the deck."
+                : "No slide changed."}
           </li>
         )}
       </ol>
@@ -192,9 +210,10 @@ export function ChangesRail() {
 }
 
 /**
- * The message of the next commit and the button that makes it, on which branch, and everything
- * at once: staging, unstaging and discarding. With nothing staged the button commits all there
- * is; while it cannot commit, its tooltip says what it waits for.
+ * The message of the next commit and the button that makes it, on which branch (a button to
+ * switch or make one), and everything at once: staging, unstaging and discarding. With nothing
+ * staged the button commits all there is; while it cannot commit, its tooltip says what it
+ * waits for.
  */
 function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
   const [message, setMessage] = useState("");
@@ -221,7 +240,7 @@ function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b px-3 pb-3">
-      <Branch changes={changes} className="text-2xs" />
+      <BranchMenu deck={deck.id} changes={changes} className="text-2xs" />
       <Textarea
         aria-label="Commit message"
         placeholder="Commit message"
@@ -237,7 +256,7 @@ function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
         size="xs"
         disabled={waitsFor !== null || committing}
         aria-busy={committing || undefined}
-        tooltip={waitsFor ?? (all ? "Stage everything in this deck and commit it" : "Commit what is staged")}
+        tooltip={waitsFor ?? commitTitle(all, changes)}
         shortcut={waitsFor ? undefined : "mod+enter"}
         onClick={() => void commit()}
         className="w-full"
@@ -251,7 +270,7 @@ function CommitBox({ deck, changes }: { deck: Deck; changes: DeckChanges }) {
         <Button
           variant="outline"
           size="xs"
-          tooltip="Stage everything in this deck"
+          tooltip="Stage everything in this deck, and every changed file in its folder"
           disabled={!hasUnstaged}
           onClick={() => void useChanges.getState().stageAll(deck.id)}
         >
@@ -431,19 +450,6 @@ function MoveRow(props: { row: SlideChange; number?: number; deck: string; actio
   );
 }
 
-/** The check beside the name of what is staged, in a row of its own. */
-function StagedDot() {
-  return (
-    <span
-      data-testid="staged-mark"
-      title="Staged"
-      className="shrink-0 rounded-full bg-overlay p-0.5 text-overlay-foreground"
-    >
-      <Check className="size-2.5" />
-    </span>
-  );
-}
-
 /** The check in the corner of what is staged. */
 function StagedMark() {
   return (
@@ -481,25 +487,6 @@ function StylesRow({ deck, changes, canStage }: { deck: string; changes: DeckCha
         )}
       </Item>
     </li>
-  );
-}
-
-/** The round icon of a kind of change. */
-function MarkBadge({ mark, small, className }: { mark: Mark; small?: boolean; className?: string }) {
-  const { label, icon: Icon, color } = mark;
-  return (
-    <span
-      data-testid="change-mark"
-      title={label}
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-full shadow-md",
-        small ? "size-4" : "size-6",
-        color,
-        className,
-      )}
-    >
-      <Icon className={small ? "size-2.5" : "size-3.5"} />
-    </span>
   );
 }
 
@@ -681,7 +668,8 @@ const VIEWS: { id: CompareView; label: string; title: string }[] = [
 
 /**
  * What is compared with and on which branch, how the two versions show (split, or one of them),
- * and the divider's settings behind a button of their own.
+ * the divider's settings behind a button of their own, and a button for the commit graph, which
+ * opens in the sidebar.
  */
 function ComparisonBar({ changes, deck, enabled }: { changes: DeckChanges; deck: string; enabled: boolean }) {
   const view = useChanges((s) => s.view);
@@ -725,6 +713,14 @@ function ComparisonBar({ changes, deck, enabled }: { changes: DeckChanges; deck:
         <TooltipContent>This slide has one version to show</TooltipContent>
       </Tooltip>
       <DividerSettings enabled={enabled && view === "split"} />
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        tooltip="Show the commit graph"
+        onClick={() => useApp.getState().setSidebarTab("graph")}
+      >
+        <GitGraph />
+      </Button>
       <Button variant="ghost" size="icon-xs" tooltip="Refresh" onClick={() => void useChanges.getState().refresh(deck)}>
         <RefreshCw className={cn(loading && "animate-spin")} />
       </Button>

@@ -1,6 +1,6 @@
 // Dev-only Vite plugin: lets the UI run in a plain browser (no Tauri) against the real deck
-// library as its only workspace, read-only. Used for visual checks; the desktop app uses the
-// `slop://` protocol.
+// library as its only workspace, read-only but for staging the files around a deck in its git
+// repository. Used for visual checks; the desktop app uses the `slop://` protocol.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -230,12 +230,199 @@ const slidesOf = (html: string) =>
     markup: m[0],
   }));
 
+/** The NUL-separated paths `git <args>` prints in `dir`; none when it fails. */
+function gitPaths(dir: string, args: string[]): string[] {
+  try {
+    const out = execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] });
+    return out.toString("utf8").split("\0").filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Like `changed` in src-tauri/src/git/files.rs: the files around the deck `file` that differ from
+ * the last commit or are new, with whether the index has them as they are and where the deck
+ * refers to them.
+ */
+export function changedFiles(file: string) {
+  const dir = path.dirname(file);
+  const html = fs.readFileSync(file, "utf8");
+  const slides = slidesOf(html);
+  const status = gitPaths(dir, ["diff", "--cached", "--name-status", "--no-renames", "-z", "--relative", "--", "."]);
+  const committed = new Map<string, boolean>();
+  for (let at = 0; at + 1 < status.length; at += 2) committed.set(status[at + 1]!, status[at] !== "A");
+  const tracked = gitPaths(dir, ["diff", "--name-only", "-z", "--relative", "--", "."]);
+  const fresh = gitPaths(dir, ["ls-files", "-o", "--exclude-standard", "-z"]);
+  for (const name of tracked) if (!committed.has(name)) committed.set(name, true);
+  for (const name of fresh) if (!committed.has(name)) committed.set(name, false);
+  const unstaged = new Set([...tracked, ...fresh]);
+  return [...committed]
+    .filter(([name]) => name !== path.basename(file))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([name, inCommit]) => ({
+      path: name,
+      status: !fs.existsSync(path.join(dir, name)) ? "deleted" : inCommit ? "modified" : "added",
+      staged: !unstaged.has(name),
+      used: html.includes(name),
+      slides: slides.filter((slide) => slide.markup.includes(name)).map((slide) => slide.id),
+    }));
+}
+
+/**
+ * Like `unchanged` in src-tauri/src/git/files.rs: the files of the `assets/` folder around the
+ * deck `file` that the repository has and that did not change, with where the deck refers to them.
+ */
+export function attachments(file: string) {
+  const dir = path.dirname(file);
+  const html = fs.readFileSync(file, "utf8");
+  const slides = slidesOf(html);
+  const changed = new Set(changedFiles(file).map((change) => change.path));
+  // Relative to the deck's folder, as `--relative` gives the changed ones.
+  const tracked = gitPaths(dir, ["ls-files", "-z", "--", "assets"]);
+  return [...new Set(tracked)]
+    .filter((name) => !changed.has(name))
+    .sort()
+    .map((name) => ({
+      path: name,
+      used: html.includes(name),
+      slides: slides.filter((slide) => slide.markup.includes(name)).map((slide) => slide.id),
+    }));
+}
+
+/**
+ * Like `stage_file` and `unstage_file` in src-tauri/src/git/files.rs: stages the file `name`
+ * around the deck `file`, or takes it out of the index again. An error for the deck itself and
+ * for a path that leads out of its folder.
+ */
+export function stageFile(file: string, name: string, staged: boolean) {
+  const dir = path.dirname(file);
+  const parts = name.split("/");
+  const inside =
+    !path.isAbsolute(name) && !/[\\:]/.test(name) && parts.every((part) => part && part !== "." && part !== "..");
+  if (!inside || name === path.basename(file)) throw new Error(`${name} is not in this deck's folder`);
+  const args = staged ? ["add", "-A"] : ["reset", "-q"];
+  execFileSync("git", ["--literal-pathspecs", ...args, "--", name], { cwd: dir, stdio: "ignore" });
+}
+
+/** What `git <args>` prints in `dir`, trimmed; null when it fails. */
+function gitLine(dir: string, args: string[]): string | null {
+  try {
+    return execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "ignore"] })
+      .toString("utf8")
+      .trim();
+  } catch {
+    return null;
+  }
+}
+
+/** `git <args>` in `dir`, which changes the repository; an error with what git said when it fails. */
+function gitWrite(dir: string, args: string[]) {
+  try {
+    execFileSync("git", args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    const said = String((error as { stderr?: Buffer }).stderr ?? "").trim();
+    throw new Error(said || "git failed");
+  }
+}
+
+/** Like `current_branch` in src-tauri/src/git/process.rs: null while a commit is checked out instead. */
+const currentBranch = (dir: string) => gitLine(dir, ["symbolic-ref", "--short", "-q", "HEAD"]) || null;
+
+const hasBranch = (dir: string, name: string) =>
+  name !== "" && gitLine(dir, ["show-ref", "--verify", "--quiet", `refs/heads/${name}`]) !== null;
+
+/** Like `branches` in src-tauri/src/git/branches.rs: the local branches around the deck `file`. */
+export function branches(file: string) {
+  const dir = path.dirname(file);
+  const current = currentBranch(dir);
+  const listed = gitLine(dir, ["for-each-ref", "--format=%(refname)", "refs/heads/"]) ?? "";
+  const names = listed
+    .split("\n")
+    .filter((name) => name.startsWith("refs/heads/"))
+    .map((name) => name.slice("refs/heads/".length));
+  if (current && !names.includes(current)) names.push(current);
+  return names.sort().map((name) => ({ name, current: name === current }));
+}
+
+/** Like `create_branch` in src-tauri/src/git/branches.rs: a new branch where the repository is, checked out. */
+export function createBranch(file: string, typed: string) {
+  const dir = path.dirname(file);
+  const name = typed.trim();
+  if (gitLine(dir, ["check-ref-format", "--branch", name]) !== name) {
+    throw new Error("That is not a name a branch can have.");
+  }
+  if (hasBranch(dir, name) || currentBranch(dir) === name) throw new Error(`A branch named ${name} already exists.`);
+  gitWrite(dir, ["switch", "-q", "-c", name]);
+}
+
+/** Like `switch_branch` in src-tauri/src/git/branches.rs: goes to a local branch that has the deck. */
+export function switchBranch(file: string, name: string) {
+  const dir = path.dirname(file);
+  if (!hasBranch(dir, name)) throw new Error(`There is no branch named ${name}.`);
+  const has = (rev: string) => gitLine(dir, ["cat-file", "-e", `${rev}:./${path.basename(file)}`]) !== null;
+  if (has("HEAD") && !has(`refs/heads/${name}`)) throw new Error(`The branch ${name} does not have this deck.`);
+  gitWrite(dir, ["switch", "-q", "--no-guess", name]);
+}
+
+/** A name of `%D` with full ref names, as `parse_refs` in src-tauri/src/git/log.rs reads it; null for one left out. */
+function graphRef(entry: string) {
+  if (entry === "HEAD") return { kind: "head", name: "HEAD" };
+  const kinds = [
+    ["HEAD -> refs/heads/", "head"],
+    ["tag: refs/tags/", "tag"],
+    ["refs/heads/", "branch"],
+    ["refs/remotes/", "remote"],
+  ] as const;
+  const found = kinds.find(([prefix]) => entry.startsWith(prefix));
+  if (!found || (found[1] === "remote" && entry.endsWith("/HEAD"))) return null;
+  return { kind: found[1], name: entry.slice(found[0].length) };
+}
+
+const REF_ORDER = ["head", "branch", "remote", "tag"];
+
+/** Like `history` in src-tauri/src/git/log.rs: the newest commits of the repository around the deck `file`. */
+export function commitHistory(file: string, limit = 300) {
+  const dir = path.dirname(file);
+  const head = gitLine(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]) || null;
+  const most = Math.max(1, limit);
+  const format = ["%H", "%h", "%P", "%an", "%at", "%D", "%s"].join("%x1f");
+  const args = ["log", "--date-order", "--decorate=full", "--decorate-refs-exclude=refs/stash", "-z"];
+  args.push(`--max-count=${most + 1}`, `--format=${format}`, "--branches", "--tags", "--remotes");
+  if (head) args.push("HEAD");
+  const commits = gitPaths(dir, [...args, "--"]).map((record) => {
+    const [hash = "", shortHash = "", parents = "", author = "", date = "", refs = "", ...subject] =
+      record.split("\x1f");
+    return {
+      hash,
+      shortHash,
+      parents: parents.split(" ").filter(Boolean),
+      author,
+      date: Number(date) || 0,
+      subject: subject.join("\x1f"),
+      refs: refs
+        .split(", ")
+        .map(graphRef)
+        .filter((ref) => ref !== null)
+        .sort((a, b) => REF_ORDER.indexOf(a.kind) - REF_ORDER.indexOf(b.kind)),
+      head: hash === head,
+    };
+  });
+  return {
+    commits: commits.slice(0, most),
+    uncommitted: gitPaths(dir, ["status", "--porcelain", "-z"]).length > 0,
+    hasMore: commits.length > most,
+  };
+}
+
 /** Roughly src-tauri/src/git.rs: the slides by id, the removed ones after the slide they followed. */
 function deckChanges(file: string) {
   const committed = atHead(file)?.toString("utf8");
-  const none = {
-    branch: null,
-    detached: false,
+  const dir = path.dirname(file);
+  const branch = currentBranch(dir);
+  const unknown = {
+    branch,
+    detached: branch === null && gitLine(dir, ["rev-parse", "--verify", "--quiet", "HEAD"]) !== null,
     commit: null,
     stylesChanged: false,
     oldSize: null,
@@ -256,6 +443,7 @@ function deckChanges(file: string) {
     staged: false,
     moveStaged: false,
   });
+  const none = { ...unknown, files: changedFiles(file), attachments: attachments(file) };
   if (committed === undefined) {
     return { ...none, tracking: "notCommitted", slides: now.map((s) => row("added", s.id, null)) };
   }
@@ -354,6 +542,37 @@ export function browserPreview(): Plugin {
         if (url.pathname === "/__api/changes") {
           const file = url.searchParams.get("id") ?? "";
           return json(file.startsWith(library + path.sep) && fs.existsSync(file) ? deckChanges(file) : null);
+        }
+        // Staging one file around a deck, or unstaging it; discarding stays with the app.
+        if (url.pathname === "/__api/stage-file") {
+          const file = url.searchParams.get("id") ?? "";
+          if (!file.startsWith(library + path.sep) || !fs.existsSync(file)) return json(null);
+          try {
+            stageFile(file, rel, url.searchParams.get("staged") === "true");
+            return json(true);
+          } catch {
+            return json(null);
+          }
+        }
+        // Branches really are made and switched in the library's repository; git's refusal is the answer.
+        if (["/__api/branches", "/__api/create-branch", "/__api/switch-branch"].includes(url.pathname)) {
+          const file = url.searchParams.get("id") ?? "";
+          if (!file.startsWith(library + path.sep) || !fs.existsSync(file)) return json(null);
+          const name = url.searchParams.get("name") ?? "";
+          try {
+            if (url.pathname === "/__api/branches") return json(branches(file));
+            if (url.pathname === "/__api/create-branch") createBranch(file, name);
+            else switchBranch(file, name);
+            return json(true);
+          } catch (error) {
+            res.statusCode = 400;
+            return json({ error: (error as Error).message });
+          }
+        }
+        if (url.pathname === "/__api/history") {
+          const file = url.searchParams.get("id") ?? "";
+          const limit = Number(url.searchParams.get("limit")) || undefined;
+          return json(file.startsWith(library + path.sep) && fs.existsSync(file) ? commitHistory(file, limit) : null);
         }
         if (url.pathname === "/__api/templates") return json(listTemplates());
         if (!url.pathname.startsWith("/__deck/")) return next();

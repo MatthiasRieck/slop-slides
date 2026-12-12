@@ -4,7 +4,7 @@ import { type DeckMode, deckMode } from "./editing";
 import type { Slice } from "./types";
 
 /** What the right sidebar can show, each in a tab of its own, in menu order (see components/Sidebar.tsx). */
-export const SIDEBAR_TABS = ["chat", "files", "narration", "notes", "code", "svg"] as const;
+export const SIDEBAR_TABS = ["chat", "files", "narration", "notes", "code", "svg", "graph"] as const;
 export type SidebarTab = (typeof SIDEBAR_TABS)[number];
 const isSidebarTab = (value: unknown): value is SidebarTab => SIDEBAR_TABS.includes(value as SidebarTab);
 /** The sections of the app's settings, in the order the dialog lists them (see components/settings/SettingsDialog.tsx). */

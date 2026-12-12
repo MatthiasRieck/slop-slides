@@ -10,12 +10,18 @@
 //! way: the deck on disk, and the index, take the slide from the commit.
 //!
 //! The parts: [`process`] runs git and reads what it gives back, [`diff`] compares two versions
-//! of a deck slide by slide, and [`merge`] makes one version with a slide (or the styles) of
-//! another; this module stages, restores and commits with them.
+//! of a deck slide by slide, [`merge`] makes one version with a slide (or the styles) of
+//! another, [`files`] is about the files around the deck, [`refs`] tells which of them markup
+//! refers to, [`branches`] lists, makes and switches branches, and [`log`] lists the commits for
+//! the commit graph; this module stages, restores and commits with them.
 
+mod branches;
 mod diff;
+mod files;
+mod log;
 mod merge;
 mod process;
+mod refs;
 
 #[cfg(test)]
 mod fixtures;
@@ -31,13 +37,17 @@ use crate::html;
 use crate::review;
 use crate::size::SizeInfo;
 
+pub use branches::{branches, create_branch, switch_branch, Branch};
 use diff::{compare, mark_staged, same_slides, shell, slide_of, snapshots, strip_slides};
+pub use files::{discard_file, stage_file, unstage_file, Attachment, FileChange};
+pub use log::{history as commit_history, CommitGraph};
 use merge::{adopt_slide, empty_deck, move_slide, with_slides_of};
 use process::{
-    changed_files, current_branch, git, git_write, head_commit, in_work_tree, matching_endings,
-    paths, read_index, split, staged_files, unstaged_files, untracked, write_index,
+    changed_files, current_branch, git_write, head_commit, in_work_tree, matching_endings,
+    read_index, split, staged_files, unstaged_files, untracked, write_index,
 };
 pub use process::{existing_folder, head_oid, read_at_head};
+use refs::References;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +125,10 @@ pub struct DeckChanges {
     pub staged_elsewhere: usize,
     /// The deck or its folder has something the index does not.
     pub has_unstaged: bool,
+    /// The other files in the deck's folder that changed or are new, such as its images.
+    pub files: Vec<FileChange>,
+    /// The files of the deck's `assets/` folder that are as the last commit has them.
+    pub attachments: Vec<Attachment>,
 }
 
 /// A change to stage or restore, by the ids the list has for it.
@@ -185,37 +199,53 @@ fn update_index(file: &Path, v: &Versions, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Adds the changed, new or deleted files around the deck that `wanted` picks, as they are on
+/// disk.
+fn stage_files(file: &Path, wanted: impl Fn(&str) -> bool) -> Result<()> {
+    let (dir, name) = split(file)?;
+    let mut files = unstaged_files(dir);
+    files.extend(untracked(dir));
+    let picked: Vec<&str> = files
+        .iter()
+        .map(String::as_str)
+        .filter(|path| *path != name && wanted(path))
+        .collect();
+    if picked.is_empty() {
+        return Ok(());
+    }
+    let args = ["--literal-pathspecs", "add", "-A", "--"];
+    git_write(dir, &[args.as_slice(), picked.as_slice()].concat(), b"")?;
+    Ok(())
+}
+
 /// Adds the changed or new files around the deck that `text` refers to, so that a commit of it
 /// does not point at images it does not have.
 fn stage_assets(file: &Path, text: &str) -> Result<()> {
-    let (dir, name) = split(file)?;
-    let args = ["ls-files", "-m", "-o", "-d", "--exclude-standard", "-z"];
-    let files = paths(git(dir, &args));
-    let used: Vec<&str> = files
-        .iter()
-        .map(String::as_str)
-        .filter(|path| *path != name && text.contains(path))
-        .collect();
-    if used.is_empty() {
-        return Ok(());
-    }
-    git_write(dir, &[&["add", "-A", "--"], used.as_slice()].concat(), b"")?;
-    Ok(())
+    let refs = References::of(text);
+    stage_files(file, |path| refs.names(path))
 }
 
 /// Puts the changed files around the deck that `text` refers to back as they were committed.
 fn restore_assets(file: &Path, text: &str) -> Result<()> {
     let (dir, name) = split(file)?;
     let files = changed_files(dir);
+    let refs = References::of(text);
     let used: Vec<&str> = files
         .iter()
         .map(String::as_str)
-        .filter(|path| *path != name && text.contains(path))
+        .filter(|path| *path != name && refs.names(path))
         .collect();
     if used.is_empty() {
         return Ok(());
     }
-    let args = ["restore", "--source=HEAD", "--staged", "--worktree", "--"];
+    let args = [
+        "--literal-pathspecs",
+        "restore",
+        "--source=HEAD",
+        "--staged",
+        "--worktree",
+        "--",
+    ];
     git_write(dir, &[args.as_slice(), used.as_slice()].concat(), b"")?;
     Ok(())
 }
@@ -321,11 +351,13 @@ pub fn finish_restore_all(file: &Path, before: &str) -> Result<()> {
     restore_assets(file, &format!("{}\n{before}", v.head))
 }
 
-/// Stages the whole deck and every changed file it refers to.
+/// Stages the whole deck and every file around it that changed, is new or is gone, whether the
+/// deck refers to it or not: all that the list of [`changes`] has, so that nothing of it is
+/// left for a commit of everything.
 pub fn stage_all(file: &Path) -> Result<()> {
     let (dir, name) = split(file)?;
-    git_write(dir, &["add", "--", name], b"")?;
-    stage_assets(file, &deck::read_html(file)?)
+    git_write(dir, &["--literal-pathspecs", "add", "--", name], b"")?;
+    stage_files(file, |_| true)
 }
 
 /// Unstages everything around the deck.
@@ -381,8 +413,10 @@ pub fn changes(file: &Path) -> Result<DeckChanges> {
     let old = snapshots(&committed);
     let staged = snapshots(&index);
     let unstaged = others(unstaged_files(dir));
-    let styles_changed = shell(&committed) != shell(&source)
-        || assets.iter().any(|a| strip_slides(&source).contains(a));
+    // What the slides share, read for the files it refers to.
+    let shared = References::of(&strip_slides(&source));
+    let styles_changed =
+        shell(&committed) != shell(&source) || assets.iter().any(|a| shared.names(a));
     let mut list = compare(&old, &slides, &assets);
     mark_staged(
         &mut list,
@@ -391,6 +425,8 @@ pub fn changes(file: &Path) -> Result<DeckChanges> {
         &committed,
     );
     let (staged_files, staged_here) = staged_files(dir);
+    let usage = files::Usage::of(&source, &slides);
+    let files = files::changed(dir, name, &usage);
     Ok(DeckChanges {
         tracking: match commit {
             Some(_) => Tracking::Committed,
@@ -404,10 +440,12 @@ pub fn changes(file: &Path) -> Result<DeckChanges> {
         slides: list,
         styles_staged: styles_changed
             && shell(&index) == shell(&source)
-            && !unstaged.iter().any(|a| strip_slides(&source).contains(a)),
+            && !unstaged.iter().any(|a| shared.names(a)),
         staged_files,
         staged_elsewhere: staged_files - staged_here,
         has_unstaged: index != source || !unstaged.is_empty() || !others(untracked(dir)).is_empty(),
+        attachments: files::unchanged(dir, &files, &usage),
+        files,
     })
 }
 
@@ -424,62 +462,19 @@ fn no_repository() -> DeckChanges {
         staged_files: 0,
         staged_elsewhere: 0,
         has_unstaged: false,
+        files: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::process::{git, paths};
     use super::*;
     use crate::git::fixtures::*;
     use crate::test_support::TempDir;
     use std::fs;
-    use std::path::PathBuf;
-    use std::process::Command;
     use SlideStatus::{Added, Modified, Removed, Unchanged};
-
-    /// A folder with a git repository in it, with the repository's commits made by a fixed person.
-    struct Repo(TempDir);
-
-    impl Repo {
-        fn new() -> Self {
-            let root = TempDir::new("git");
-            fs::create_dir_all(root.join("talk/assets")).unwrap();
-            let repo = Self(root);
-            repo.run(&["init", "-q"]);
-            // `commit` goes by the repository's identity, and CI machines have none of their own.
-            repo.run(&["config", "user.name", "Test"]);
-            repo.run(&["config", "user.email", "test@example.com"]);
-            repo
-        }
-
-        fn run(&self, args: &[&str]) {
-            let base = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-            let out = Command::new("git")
-                .args(base)
-                .args(args)
-                .current_dir(&self.0)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        }
-
-        fn commit(&self, subject: &str) {
-            self.run(&["add", "-A"]);
-            self.run(&["commit", "-q", "-m", subject]);
-        }
-
-        fn write(&self, path: &str, text: &str) {
-            fs::write(self.0.join(path), text).unwrap();
-        }
-
-        fn deck(&self) -> PathBuf {
-            self.0.join("talk/deck.html")
-        }
-    }
 
     #[test]
     fn a_deck_outside_a_repository_has_nothing_to_compare() {

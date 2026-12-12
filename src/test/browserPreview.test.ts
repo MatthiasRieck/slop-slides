@@ -3,12 +3,27 @@
  * The scripts the dev-only browser preview (dev/browserPreview.ts) adds to a deck page, which
  * mirror src-tauri/src/protocol.rs.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { libraryFolder, pageFor, scriptTags, singleSlide, stageScriptAt, stageScripts } from "../../dev/browserPreview";
+import {
+  attachments,
+  branches,
+  changedFiles,
+  commitHistory,
+  createBranch,
+  libraryFolder,
+  pageFor,
+  scriptTags,
+  singleSlide,
+  stageFile,
+  stageScriptAt,
+  stageScripts,
+  switchBranch,
+} from "../../dev/browserPreview";
 import OVERFLOW from "../../src-tauri/assets/overflow.js?raw";
 import PASTEBOARD from "../../src-tauri/assets/pasteboard.js?raw";
 import RUNTIME from "../../src-tauri/assets/runtime.js?raw";
@@ -128,6 +143,172 @@ describe("browser preview: the library", () => {
       expect(libraryFolder(documents)).toBe(join(documents, "SlopSlides"));
     } finally {
       rmSync(documents, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("browser preview: the files around a deck", () => {
+  /** A repository whose last commit has a deck in `talk/` that shows `assets/a.png` on its slide `a`. */
+  function repository() {
+    const root = mkdtempSync(join(tmpdir(), "slopslides-files-"));
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: root });
+    const write = (name: string, text: string) => writeFileSync(join(root, name), text);
+    mkdirSync(join(root, "talk/assets"), { recursive: true });
+    git("init", "-q");
+    write("talk/deck.html", `<section class="slide" id="a"><img src="assets/a.png"></section>`);
+    write("talk/assets/a.png", "old");
+    git("add", "-A");
+    git("commit", "-q", "-m", "First");
+    return { root, deck: join(root, "talk/deck.html"), write };
+  }
+
+  it("lists what changed or is new, as the app does, and stages one file at a time", () => {
+    const { root, deck, write } = repository();
+    try {
+      expect(changedFiles(deck)).toEqual([]);
+      write(
+        "talk/deck.html",
+        `<section class="slide" id="a"><img src="assets/a.png"></section><section class="slide" id="b"><img src="assets/new.png"></section>`,
+      );
+      write("talk/assets/a.png", "new");
+      write("talk/assets/new.png", "new");
+      write("talk/notes.txt", "x");
+      write("elsewhere.txt", "x");
+      const unstaged = [
+        { path: "assets/a.png", status: "modified", staged: false, used: true, slides: ["a"] },
+        { path: "assets/new.png", status: "added", staged: false, used: true, slides: ["b"] },
+        { path: "notes.txt", status: "added", staged: false, used: false, slides: [] },
+      ];
+      expect(changedFiles(deck)).toEqual(unstaged);
+
+      stageFile(deck, "assets/new.png", true);
+      expect(changedFiles(deck).map((file) => file.staged)).toEqual([false, true, false]);
+      stageFile(deck, "assets/new.png", false);
+      expect(changedFiles(deck)).toEqual(unstaged);
+
+      rmSync(join(root, "talk/assets/a.png"));
+      expect(changedFiles(deck)[0]).toMatchObject({ path: "assets/a.png", status: "deleted" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("lists the committed files of assets/ that did not change, as the app does", () => {
+    const { root, deck, write } = repository();
+    try {
+      expect(attachments(deck)).toEqual([{ path: "assets/a.png", used: true, slides: ["a"] }]);
+      write("talk/assets/new.png", "new");
+      write("talk/notes.txt", "x");
+      expect(attachments(deck), "new files are changes, and only assets/ is listed").toHaveLength(1);
+      write("talk/deck.html", `<section class="slide" id="a"></section>`);
+      expect(attachments(deck)).toEqual([{ path: "assets/a.png", used: false, slides: [] }]);
+      write("talk/assets/a.png", "new");
+      expect(attachments(deck), "a changed file is among the changes instead").toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("lists the commits with their parents and the names that point at them", () => {
+    const { root, deck, write } = repository();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd: root })
+        .toString()
+        .trim();
+    try {
+      const branch = git("symbolic-ref", "--short", "HEAD");
+      const first = git("rev-parse", "HEAD");
+      git("tag", "v1");
+      git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+      write("talk/deck.html", "second");
+      git("commit", "-qam", "Second, with\x1fa field mark");
+      const second = git("rev-parse", "HEAD");
+
+      const graph = commitHistory(deck);
+      expect(graph).toMatchObject({ uncommitted: false, hasMore: false });
+      expect(graph.commits).toMatchObject([
+        {
+          hash: second,
+          parents: [first],
+          author: "Test",
+          subject: "Second, with\x1fa field mark",
+          refs: [{ kind: "head", name: branch }],
+          head: true,
+        },
+        {
+          hash: first,
+          parents: [],
+          subject: "First",
+          refs: [
+            { kind: "remote", name: `origin/${branch}` },
+            { kind: "tag", name: "v1" },
+          ],
+          head: false,
+        },
+      ]);
+      expect(second.startsWith(graph.commits[0]!.shortHash)).toBe(true);
+      expect(graph.commits[0]!.date).toBeGreaterThan(1_600_000_000);
+
+      write("talk/assets/new.png", "new");
+      const limited = commitHistory(deck, 1);
+      expect(limited.commits.map((commit) => commit.subject)).toEqual(["Second, with\x1fa field mark"]);
+      expect(limited).toMatchObject({ uncommitted: true, hasMore: true });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("makes a branch with what is not committed, and switches when nothing would be overwritten", () => {
+    const { root, deck, write } = repository();
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root }).toString().trim();
+    try {
+      const first = git("symbolic-ref", "--short", "HEAD");
+      expect(branches(deck)).toEqual([{ name: first, current: true }]);
+      const edited = `<section class="slide" id="a"><img src="assets/a.png"></section><section class="slide" id="b"></section>`;
+      write("talk/deck.html", edited);
+
+      createBranch(deck, " talks/q3 ");
+      expect(branches(deck).find((branch) => branch.current)?.name).toBe("talks/q3");
+      expect(readFileSync(deck, "utf8")).toBe(edited);
+      expect(() => createBranch(deck, "talks/q3")).toThrow("A branch named talks/q3 already exists.");
+      for (const name of ["", "two words", "-x", "@{-1}"]) {
+        expect(() => createBranch(deck, name), name).toThrow("That is not a name a branch can have.");
+      }
+
+      git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qam", "Second");
+      write("talk/deck.html", "mine");
+      expect(() => switchBranch(deck, first)).toThrow("would be overwritten");
+      expect(readFileSync(deck, "utf8")).toBe("mine");
+      expect(() => switchBranch(deck, "nowhere")).toThrow("There is no branch named nowhere.");
+
+      write("talk/deck.html", edited);
+      switchBranch(deck, first);
+      expect(readFileSync(deck, "utf8")).not.toBe(edited);
+      expect(branches(deck).find((branch) => branch.current)?.name).toBe(first);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("stages nothing outside the deck's folder, nor the deck", () => {
+    const { root, deck, write } = repository();
+    try {
+      write("elsewhere.txt", "x");
+      for (const name of [
+        "../elsewhere.txt",
+        "assets/../../elsewhere.txt",
+        join(root, "elsewhere.txt"),
+        "",
+        "deck.html",
+      ]) {
+        expect(() => stageFile(deck, name, true), name).toThrow("not in this deck's folder");
+      }
+      expect(readFileSync(join(root, "elsewhere.txt"), "utf8")).toBe("x");
+      const staged = execFileSync("git", ["diff", "--cached", "--name-only"], { cwd: root }).toString();
+      expect(staged).toBe("");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

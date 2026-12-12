@@ -46,6 +46,8 @@ const changes = (overrides: Partial<DeckChanges> = {}): DeckChanges => ({
   stagedFiles: 0,
   stagedElsewhere: 0,
   hasUnstaged: true,
+  files: [],
+  attachments: [],
   ...overrides,
 });
 
@@ -158,6 +160,8 @@ describe("the deck as a whole", () => {
     expect(isClean(changes({ ...clean, stylesChanged: true }))).toBe(false);
     expect(isClean(changes({ ...clean, stagedFiles: 1 }))).toBe(false);
     expect(isClean(changes({ ...clean, hasUnstaged: true }))).toBe(false);
+    const image = { path: "assets/a.png", status: "added" as const, staged: false, used: true, slides: [] };
+    expect(isClean(changes({ ...clean, files: [image] }))).toBe(false);
     expect(isClean(changes({ ...clean, slides: [row("modified", "a")] }))).toBe(false);
     expect(isClean(changes({ ...clean, slides: [row("unchanged", "a", { moved: true })] }))).toBe(false);
     expect(isClean(changes({ ...clean, tracking: "notCommitted" }))).toBe(false);

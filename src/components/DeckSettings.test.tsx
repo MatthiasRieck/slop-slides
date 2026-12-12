@@ -10,11 +10,13 @@ import { DeckSettings } from "./DeckSettings";
 const applyStyle = vi.fn<() => Promise<DesignChange | null>>(async () => null);
 const resizeSlides = vi.fn<() => Promise<DesignChange | null>>(async () => null);
 const renameDeck = vi.fn(async (_title: string) => true);
+const setDeckInstructions = vi.fn(async (_instructions: string, _id?: string) => true);
 
 beforeEach(() => {
   applyStyle.mockClear();
   resizeSlides.mockClear();
   renameDeck.mockReset().mockResolvedValue(true);
+  setDeckInstructions.mockReset().mockResolvedValue(true);
   useApp.setState({
     deck: { ...deckFor(DECK_HTML), template: "swiss" },
     running: false,
@@ -25,10 +27,14 @@ beforeEach(() => {
     applyStyle,
     resizeSlides,
     renameDeck,
+    setDeckInstructions,
   });
 });
 
 const title = () => screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement;
+
+/** The settings as the app shows them: only while the deck's mode is its settings. */
+const Shown = () => (useApp((s) => deckMode(s)) === "settings" ? <DeckSettings /> : null);
 
 describe("DeckSettings", () => {
   it("changes the slide size, for a new aspect ratio", () => {
@@ -102,6 +108,55 @@ describe("DeckSettings", () => {
       useApp.setState({ slideMode: "git" });
       fireEvent.keyDown(document.body, { key: "Escape" });
       expect(deckMode(useApp.getState())).toBe("git");
+    });
+  });
+
+  describe("the instructions for the agent", () => {
+    const field = () => screen.getByRole("textbox", { name: "Instructions for the agent" }) as HTMLTextAreaElement;
+
+    it("come after the slide size, empty for a deck without any", () => {
+      render(<DeckSettings />);
+      expect(field().value).toBe("");
+      expect(field().placeholder).toContain("formal tone");
+      const cards = screen.getByRole("region", { name: "Deck settings" }).querySelectorAll(".rounded-xl");
+      expect(cards[2]!.contains(field())).toBe(true);
+      expect(cards[2]!.textContent).toContain("win where the two disagree");
+      expect(field().getAttribute("aria-describedby")).toBe(
+        screen.getByText(/What the agent should keep to in this deck/).id,
+      );
+    });
+
+    it("show the deck's, and keep what is typed on leaving the field", async () => {
+      useApp.setState({ deck: { ...deckFor(DECK_HTML), instructions: "Formal tone.\nNo emoji." } });
+      render(<DeckSettings />);
+      expect(field().value).toBe("Formal tone.\nNo emoji.");
+      fireEvent.change(field(), { target: { value: "Formal tone.\nNo emoji.\nNumbers on every slide. " } });
+      await act(async () => fireEvent.blur(field()));
+      expect(setDeckInstructions).toHaveBeenCalledWith(
+        "Formal tone.\nNo emoji.\nNumbers on every slide.",
+        "/decks/talk/deck.html",
+      );
+      expect(screen.getByRole("status").textContent).toBe("Saved");
+    });
+
+    it("are saved when Escape leaves the settings mid-typing", async () => {
+      render(<Shown />);
+      fireEvent.change(field(), { target: { value: "Short sentences." } });
+      await act(async () => fireEvent.keyDown(field(), { key: "Escape" }));
+      expect(deckMode(useApp.getState())).toBe("view");
+      expect(screen.queryByRole("region", { name: "Deck settings" })).toBeNull();
+      expect(setDeckInstructions).toHaveBeenCalledWith("Short sentences.", "/decks/talk/deck.html");
+    });
+
+    it("are another deck's own field: nothing typed for one goes to the other", async () => {
+      render(<DeckSettings />);
+      fireEvent.change(field(), { target: { value: "For the first deck." } });
+      await act(async () =>
+        useApp.setState({ deck: { ...deckFor(DECK_HTML), id: "/decks/other/deck.html", instructions: "Other's." } }),
+      );
+      expect(field().value).toBe("Other's.");
+      // What was typed is saved to the deck it was typed for, though another is open by then.
+      expect(setDeckInstructions.mock.calls).toEqual([["For the first deck.", "/decks/talk/deck.html"]]);
     });
   });
 

@@ -623,6 +623,7 @@ mod tests {
             &review::write(&html::ensure_runtime(MINE), &marks),
             Some("swiss"),
         );
+        let source = html::set_instructions(&source, Some("Two colours.\nNo stock photos."));
         fs::write(deck.0.join(DECK_FILE), &source).unwrap();
         fs::create_dir_all(deck.0.join("assets/icons")).unwrap();
         fs::write(deck.0.join("assets/icons/a.svg"), "<svg/>").unwrap();
@@ -643,6 +644,13 @@ mod tests {
         assert!(!html.contains(comments::START), "comments are dropped");
         assert_eq!(html::template(&html), None);
         assert!(html.contains(html::JS_START), "the runtime stays");
+        assert_eq!(
+            html::instructions(&html).as_deref(),
+            Some("Two colours.\nNo stock photos."),
+            "the deck's instructions become the template's"
+        );
+        let made = deck_shell(&html, &created.id, "From it");
+        assert!(html::instructions(&made).is_some(), "and go to its decks");
         assert_eq!(
             fs::read_to_string(dir.join("assets/icons/a.svg")).unwrap(),
             "<svg/>"

@@ -197,6 +197,16 @@ export interface Deck {
   size?: SizeInfo;
   /** The voice and language its narration is said in (its `slopslide-narration-*` metas). */
   narration?: NarrationSettings;
+  /**
+   * What the user asks of the agent for this deck alone (its `slopslide-instructions` meta), on
+   * top of the settings' instructions; missing or null without any.
+   */
+  instructions?: string | null;
+  /**
+   * Changes when the instructions' tag in the file does. They are no part of `shellHash`, so that
+   * typing them reloads no slide; what reads the file's text (the HTML view, the lint) counts this in.
+   */
+  instructionsRev?: string;
 }
 
 export interface NarrationSettings {
@@ -661,6 +671,9 @@ export const api = {
   saveComments: (id: string, comments: Record<string, SlideComment[]>) =>
     invoke<void>("save_comments", { id, comments }),
   renameDeck: (id: string, title: string) => invoke<Deck>("rename_deck", { id, title }),
+  /** Keeps the deck's instructions for the agent in the deck file; blank text removes them. */
+  setDeckInstructions: (id: string, instructions: string) =>
+    invoke<Deck>("set_deck_instructions", { id, instructions }),
   /** `slides` lists every slide id and section key (see `sectionKey`) in the new order. */
   reorderSlides: (id: string, slides: string[]) => invoke<RailEdit>("reorder_slides", { id, slides }),
   addSlide: (id: string, after: string | null) => invoke<CreatedSlide>("add_slide", { id, after }),

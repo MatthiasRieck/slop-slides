@@ -35,6 +35,23 @@ describe("the folder for new decks", () => {
   });
 });
 
+describe("the custom instructions", () => {
+  it("are none unless the settings hold some, tidied as the backend keeps them", () => {
+    expect(defaultSettings().instructions).toBe("");
+    expect(readSettings({ instructions: " Be brief.\r\n- No emoji \n" }).instructions).toBe("Be brief.\n- No emoji");
+    for (const none of [null, 7, ["Be brief."], "  ", "x".repeat(20_001)]) {
+      expect(readSettings({ instructions: none }).instructions).toBe("");
+    }
+  });
+
+  it("change only when a patch names them, and are cleared by blank text", () => {
+    const set = patchSettings(defaultSettings(), { instructions: "\n British spelling. \n" });
+    expect(set.instructions).toBe("British spelling.");
+    expect(patchSettings(set, { rewind: "deck" }).instructions).toBe("British spelling.");
+    expect(patchSettings(set, { instructions: " " }).instructions).toBe("");
+  });
+});
+
 describe("patchSettings", () => {
   it("changes only what the patch names", () => {
     const settings = defaultSettings();
@@ -44,6 +61,7 @@ describe("patchSettings", () => {
       rewind: "deck",
       providers: { claude: { enabled: true }, codex: { enabled: false }, copilot: { enabled: true } },
       libraryFolder: null,
+      instructions: "",
     });
     // The folder for new decks: left alone, changed, and put back to the default with null.
     const moved = patchSettings(settings, { libraryFolder: "/Volumes/work/decks" });

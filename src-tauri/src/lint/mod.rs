@@ -15,9 +15,9 @@ use serde::Serialize;
 use crate::html;
 
 use deck::{
-    check_assets, check_comments, check_document, check_links, check_locked, check_morphs,
-    check_narration, check_narration_settings, check_review, check_sections, check_slide_size,
-    check_slides, check_stuck_lines, check_template,
+    check_assets, check_comments, check_document, check_instructions, check_links, check_locked,
+    check_morphs, check_narration, check_narration_settings, check_review, check_sections,
+    check_slide_size, check_slides, check_stuck_lines, check_template,
 };
 use markup::check_markup;
 use styles::{
@@ -243,6 +243,7 @@ pub fn lint_parsed(
     check_review(&mut l);
     check_comments(&mut l);
     check_template(&mut l);
+    check_instructions(&mut l);
     check_slide_size(&mut l);
     check_narration_settings(&mut l);
     check_entrances(&mut l);

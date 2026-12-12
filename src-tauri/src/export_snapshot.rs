@@ -306,8 +306,8 @@ impl Snapshot {
     }
 
     /// The export's slides as one HTML file that stands on its own, its assets inlined. A list
-    /// leaves exactly its slides in the file, each showing, and none of the app's comments or
-    /// review marks, which are the author's own; the whole deck is the source as it is. Without
+    /// leaves exactly its slides in the file, each showing, and none of the app's comments,
+    /// review marks or instructions for the agent, which are the author's own; the whole deck is the source as it is. Without
     /// `notes`, the slides lose their speaker notes and narration scripts.
     pub fn standalone(&self, notes: bool) -> String {
         let source = html::ensure_runtime(&self.standalone_source(notes));
@@ -326,7 +326,7 @@ impl Snapshot {
         let mut out = match self.kind {
             Kind::Listed => {
                 let kept = html::keep_slides(&self.source, &self.indexes);
-                without_marks(&html::show_all(&kept))
+                html::set_instructions(&without_marks(&html::show_all(&kept)), None)
             }
             Kind::Shown | Kind::Whole => self.source.clone(),
         };
@@ -752,6 +752,25 @@ pub(crate) mod tests {
     }
 
     const MARKED: &str = "<html><body>\n  <main class=\"deck\">\n    <section class=\"slide\" id=\"a\">A<aside class=\"notes\">Note A</aside></section>\n    <section class=\"slide\" id=\"b\">B</section>\n    <section class=\"slide\" id=\"i\">I</section>\n  </main>\n  <!-- slopslide:review (managed by SlopSlide, do not edit) -->\n  <script type=\"application/json\" id=\"slopslide-review\">{\"i\":[{\"tool\":\"pen\",\"color\":\"#ff0000\",\"points\":[[0.1,0.2]]}]}</script>\n  <!-- /slopslide:review -->\n  <!-- slopslide:comments (managed by SlopSlide, do not edit) -->\n  <script type=\"application/json\" id=\"slopslide-comments\">{\"i\":[{\"id\":\"c1\",\"text\":\"Do not show the client\"}],\"b\":[{\"id\":\"c2\",\"text\":\"Check the number\"}]}</script>\n  <!-- /slopslide:comments -->\n</body></html>";
+
+    #[test]
+    fn a_listed_export_leaves_the_instructions_for_the_agent_out() {
+        let source = html::set_instructions(
+            &MARKED.replace("<html><body>", "<html><head><title>T</title></head><body>"),
+            Some("Never mention the pricing dispute."),
+        );
+        let deck = parsed(&source);
+        let listed = snapshot(&source, Pick::Listed(&chosen(&deck, &[0, 1, 2]))).standalone(true);
+        assert!(!listed.contains("pricing dispute"), "{listed}");
+        assert!(!listed.contains(html::INSTRUCTIONS_META));
+        assert!(listed.contains("<title>T</title>"));
+        // The whole deck is the source as it is, its instructions with it.
+        let whole = snapshot(&source, Pick::Whole).standalone(true);
+        assert_eq!(
+            html::instructions(&whole).as_deref(),
+            Some("Never mention the pricing dispute.")
+        );
+    }
 
     #[test]
     fn a_listed_export_has_no_comments_or_review_marks() {

@@ -33,6 +33,8 @@ const COMPACT: &str = "/compact";
 /// agent's lint tool server (`mcp.rs`), which lints the deck in its working directory, which
 /// Claude Code sets to its own (the workspace).
 const MCP_CONFIG: &str = "mcp.json";
+/// The system prompt's file in the chat's session.
+const SYSTEM_PROMPT_FILE: &str = "system-prompt.md";
 /// Where the session's generated Claude Code plugins go (see
 /// [`crate::extensions::Extensions::claude_skills_plugin`]).
 const PLUGINS: &str = "claude-plugins";
@@ -56,8 +58,9 @@ pub async fn run_turn(
 ) -> Result<Outcome> {
     let session = args.session;
     let cut = args.rewind.cut;
-    // A file rather than an argument: the prompt outgrows Windows command lines.
-    let system_prompt = args.app_home.join("system-prompt.md");
+    // A file rather than an argument: the prompt outgrows Windows command lines. The chat's
+    // own, as it ends on the instructions of the chat's deck.
+    let system_prompt = args.session_dir.join(SYSTEM_PROMPT_FILE);
     write_if_changed(
         &system_prompt,
         &args.extensions.system_prompt(SYSTEM_PROMPT),

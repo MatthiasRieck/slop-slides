@@ -54,13 +54,14 @@ pub use content::{slide_content, SlideContent};
 pub(crate) use edit::{end_of_deck, indent_before, remove, with_indent};
 pub(crate) use entities::escape;
 pub use locked::{changed_locked, changed_locked_in, locked_slides, restore_locked, LockedSlide};
-pub(crate) use meta::app_meta_content;
 #[cfg(test)]
 pub use meta::template;
+pub(crate) use meta::{app_meta_content, instructions_range};
 pub use meta::{
-    narration_provider, narration_voice, set_narration_language, set_narration_provider,
-    set_narration_voice, set_slide_size, set_template, set_title, slide_size, title, AppMetas,
-    NARRATION_LANGUAGE_META, NARRATION_PROVIDER_META, NARRATION_VOICE_META, TEMPLATE_META,
+    instructions, narration_provider, narration_voice, set_instructions, set_narration_language,
+    set_narration_provider, set_narration_voice, set_slide_size, set_template, set_title,
+    slide_size, title, AppMetas, INSTRUCTIONS_META, NARRATION_LANGUAGE_META,
+    NARRATION_PROVIDER_META, NARRATION_VOICE_META, TEMPLATE_META,
 };
 pub use placeholder::with_placeholder_text;
 #[cfg(test)]

@@ -99,6 +99,9 @@ pub struct AppSettings {
     /// The library, where new decks from the start screen go: an absolute path, or None for
     /// `SlopSlides` in the user's documents (see [`files::library_root`]).
     pub library_folder: Option<String>,
+    /// What the user asks of the agent in every deck, in plain text; empty for nothing. It
+    /// goes with the app's instructions (see [`crate::extensions::Extensions::system_prompt`]).
+    pub instructions: String,
 }
 
 impl AppSettings {
@@ -112,6 +115,8 @@ impl AppSettings {
         self.library_folder = self
             .library_folder
             .and_then(|folder| library_folder(&folder).ok().flatten());
+        // Too long to be meant, or not as the app writes them: as good as none, tidied up.
+        self.instructions = instructions(&self.instructions).unwrap_or_default();
         self
     }
 }
@@ -126,6 +131,7 @@ pub struct SettingsPatch {
     /// `null` goes back to the default folder, which leaving it out does not.
     #[serde(deserialize_with = "present")]
     library_folder: Option<Option<String>>,
+    instructions: Option<String>,
 }
 
 /// A field that is there, `null` included: only one left out is None.
@@ -150,6 +156,23 @@ fn library_folder(folder: &str) -> Result<Option<String>> {
         )));
     }
     Ok(Some(folder.to_string()))
+}
+
+/// Longest instructions the settings keep, in characters: they go to the agent with every
+/// message.
+pub const MAX_INSTRUCTIONS: usize = 20_000;
+
+/// `text` as the settings keep the user's instructions: with plain line ends and no blank
+/// around it; an error when it is longer than [`MAX_INSTRUCTIONS`].
+pub(crate) fn instructions(text: &str) -> Result<String> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim();
+    if text.chars().count() > MAX_INSTRUCTIONS {
+        return Err(Error::msg(format!(
+            "Instructions can be at most {MAX_INSTRUCTIONS} characters long."
+        )));
+    }
+    Ok(text.to_string())
 }
 
 /// The providers a [`SettingsPatch`] changes.
@@ -184,6 +207,9 @@ fn patched(
             Some(folder) => library_folder(folder)?,
             None => None,
         };
+    }
+    if let Some(text) = &patch.instructions {
+        next.instructions = instructions(text)?;
     }
     if let Some(appearance) = patch.appearance {
         next.appearance = appearance;
@@ -376,8 +402,66 @@ mod tests {
                     "copilot": { "enabled": true },
                 },
                 "libraryFolder": null,
+                "instructions": "",
             })
         );
+    }
+
+    #[test]
+    fn the_instructions_are_kept_tidied_and_can_be_cleared() {
+        let home = TempDir::new("settings");
+        let settings = Settings::load(&home);
+        assert_eq!(settings.get().instructions, "");
+        let next = settings
+            .update(
+                &patch(json!({ "instructions": "\n Use British spelling.\r\n\r\n- Sources on every slide \n" })),
+                &[],
+                |_| {},
+            )
+            .unwrap();
+        let text = "Use British spelling.\n\n- Sources on every slide";
+        assert_eq!(next.instructions, text);
+        assert_eq!(saved(&home)["instructions"], json!(text));
+        assert_eq!(Settings::load(&home).get().instructions, text);
+        // Another change leaves them alone; blank text clears them.
+        let next = settings
+            .update(&patch(json!({ "appearance": "dark" })), &[], |_| {})
+            .unwrap();
+        assert_eq!(next.instructions, text);
+        let next = settings
+            .update(&patch(json!({ "instructions": " \n" })), &[], |_| {})
+            .unwrap();
+        assert_eq!(next.instructions, "");
+        assert_eq!(saved(&home)["instructions"], json!(""));
+    }
+
+    #[test]
+    fn instructions_that_are_too_long_are_refused() {
+        let home = TempDir::new("settings");
+        let settings = Settings::load(&home);
+        let fits = "é".repeat(MAX_INSTRUCTIONS);
+        let next = settings
+            .update(&patch(json!({ "instructions": fits })), &[], |_| {})
+            .unwrap();
+        assert_eq!(next.instructions.chars().count(), MAX_INSTRUCTIONS);
+        let error = settings
+            .update(
+                &patch(json!({ "instructions": format!("{fits}x") })),
+                &[],
+                |_| {},
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("20000 characters"), "{error}");
+        assert_eq!(settings.get().instructions, fits, "the old ones stay");
+        // A file edited by hand to hold more reads as none, and untidy ones are tidied.
+        fs::write(
+            home.join(FILE),
+            serde_json::to_string(&json!({ "instructions": format!("{fits}x") })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(Settings::load(&home).get().instructions, "");
+        fs::write(home.join(FILE), r#"{"instructions": " Be brief.\r\n"}"#).unwrap();
+        assert_eq!(Settings::load(&home).get().instructions, "Be brief.");
     }
 
     #[test]
@@ -519,6 +603,7 @@ mod tests {
                     "copilot": { "enabled": false },
                 },
                 "libraryFolder": null,
+                "instructions": "",
             })
         );
         // Written whole, through a temporary file that is gone again.
@@ -718,6 +803,9 @@ mod tests {
         let empty = patch(json!({}));
         assert!(empty.appearance.is_none() && empty.rewind.is_none() && empty.providers.is_none());
         assert!(empty.library_folder.is_none(), "left out is not null");
+        assert!(empty.instructions.is_none());
+        let typed = patch(json!({ "instructions": "" }));
+        assert_eq!(typed.instructions.as_deref(), Some(""));
         let reset = patch(json!({ "libraryFolder": null }));
         assert_eq!(reset.library_folder, Some(None));
         let nulls = patch(json!({ "appearance": null, "providers": { "claude": null } }));

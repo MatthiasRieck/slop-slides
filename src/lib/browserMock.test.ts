@@ -29,6 +29,7 @@ describe("the browser preview's settings", () => {
       rewind: "ask",
       providers: { claude: { enabled: true }, codex: { enabled: false }, copilot: { enabled: true } },
       libraryFolder: null,
+      instructions: "",
     });
     expect(await ask("get_settings")).toEqual(changed);
     expect(emit).toHaveBeenCalledWith(SETTINGS_CHANGED, changed);
@@ -41,6 +42,35 @@ describe("the browser preview's settings", () => {
       SETTINGS_CHANGED,
       expect.objectContaining({ libraryFolder: "/Volumes/work/decks" }),
     );
+  });
+
+  it("keep the custom instructions, tidied as the app keeps them", async () => {
+    const changed = await ask("update_settings", { patch: { instructions: " British spelling.\r\nNo emoji.\n" } });
+    expect(changed).toEqual({ ...defaultSettings(), instructions: "British spelling.\nNo emoji." });
+    expect(await ask("get_settings")).toEqual(changed);
+  });
+
+  it("keep a deck's instructions while the page is open, for the deck they were typed for", async () => {
+    const served = { id: "/lib/talk/deck.html", title: "Talk", slides: [] };
+    const fetched = vi.fn(async (url: string) => {
+      const id = new URL(url, "http://localhost").searchParams.get("id");
+      return new Response(JSON.stringify({ ...served, id }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetched);
+    try {
+      expect(await ask("load_deck", { id: served.id })).toEqual(served);
+      const saved = await ask("set_deck_instructions", { id: served.id, instructions: " Formal tone.\r\n" });
+      expect(saved).toEqual({ ...served, instructions: "Formal tone." });
+      expect(await ask("open_deck", { id: served.id })).toEqual(saved);
+      expect(await ask("load_deck", { id: "/lib/other/deck.html" })).toEqual({ ...served, id: "/lib/other/deck.html" });
+      // Blank text takes them away again.
+      expect(await ask("set_deck_instructions", { id: served.id, instructions: " " })).toEqual({
+        ...served,
+        instructions: null,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("refuse to turn the last provider off, as the app does", async () => {

@@ -13,11 +13,14 @@ export function useDeckFile(deck: Deck | null, active: boolean) {
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const deckId = deck?.id;
-  // Any change to the document's markup changes one of these. Section markers are not part of
-  // the shell or slide hashes (so renaming one does not reload previews); they count here.
+  // Any change to the document's markup changes one of these. Section markers and the deck's
+  // instructions for the agent are not part of the shell or slide hashes (so changing one does
+  // not reload previews); they count here.
   const version = useMemo(
     () =>
-      deck ? `${deck.shellHash}.${deck.slides.map((s) => s.hash).join(".")}.${JSON.stringify(deck.sections)}` : "",
+      deck
+        ? `${deck.shellHash}.${deck.instructionsRev ?? ""}.${deck.slides.map((s) => s.hash).join(".")}.${JSON.stringify(deck.sections)}`
+        : "",
     [deck],
   );
   /** The file and version last read, or being read: showing the tab again does not read it twice. */

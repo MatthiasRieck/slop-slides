@@ -143,10 +143,12 @@ describe("lint", () => {
   it("knows what of a deck the check reads, worked out once per deck", async () => {
     const deck = deckFor(DECK_HTML);
     const read = vi.spyOn(deck.slides, "map");
-    expect(lintKey(deck)).toBe("/decks/talk/deck.html|shell-1|intro:intro-1|#2:#2-1|outro:outro-1");
+    expect(lintKey(deck)).toBe("/decks/talk/deck.html|shell-1:|intro:intro-1|#2:#2-1|outro:outro-1");
     expect(lintKey(deck)).toBe(lintKey(deck));
     expect(read).toHaveBeenCalledTimes(1);
     expect(lintKey(deckFor(DECK_HTML, "2"))).not.toBe(lintKey(deck));
+    // The instructions' tag is in the file the lint reads, though no part of the shell hash.
+    expect(lintKey({ ...deck, instructionsRev: "a1" })).toContain("|shell-1:a1|");
     expect(lintKey(null)).toBe("");
   });
 

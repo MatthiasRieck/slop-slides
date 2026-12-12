@@ -36,7 +36,9 @@ export function lintKey(deck: Deck | null): string {
   if (!deck) return "";
   let key = contentKeys.get(deck);
   if (key === undefined) {
-    key = [deck.id, deck.shellHash, ...deck.slides.map((slide) => `${slide.id}:${slide.hash}`)].join("|");
+    // The instructions' tag is no part of the shell hash, and the lint reads it too.
+    const shell = `${deck.shellHash}:${deck.instructionsRev ?? ""}`;
+    key = [deck.id, shell, ...deck.slides.map((slide) => `${slide.id}:${slide.hash}`)].join("|");
     contentKeys.set(deck, key);
   }
   return key;

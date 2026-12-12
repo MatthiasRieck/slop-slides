@@ -10,7 +10,6 @@ fn args(dir: &Path) -> TurnArgs<'_> {
     TurnArgs {
         bin: dir,
         dir,
-        app_home: dir,
         session_dir: dir,
         lint_server: dir,
         chat: "deck-1",
@@ -514,13 +513,20 @@ fn policies_are_explicit_and_custom_resets_resumed_threads() {
     let ext = Extensions {
         instructions: Some("Be brief.".into()),
         ..Default::default()
-    };
+    }
+    .with_instructions("Short sentences.", Some("Dark slides only."));
     a.extensions = &ext;
     let p = thread_params(&a, PermissionMode::Ask, &json!({}));
     assert_eq!(
         p["developerInstructions"],
         ext.system_prompt(SYSTEM_PROMPT),
         "the user's AGENTS.md follows the app's instructions"
+    );
+    let sent = p["developerInstructions"].as_str().unwrap();
+    assert!(sent.contains("\n\nShort sentences.\n\nBe brief.\n\n# This deck's"));
+    assert!(
+        sent.ends_with("\n\nDark slides only."),
+        "the deck's come last"
     );
     let p = thread_params(&a, PermissionMode::Custom, &json!({}));
     assert_eq!(p["sandbox"], "read-only");

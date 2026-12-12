@@ -1,6 +1,7 @@
 // The app's settings, for every deck and every window: what ~/.slopslides/settings.json holds. The
 // backend owns the file; it hands each window the settings before the page loads (see
 // `INJECTED`), takes changes through `api.updateSettings`, and tells every window of each one.
+import { instructionsLength, MAX_INSTRUCTIONS, tidyInstructions } from "./instructions";
 import { PROVIDER_IDS, type Provider } from "./models";
 
 /** The appearances to choose from, in the order the settings offer them. */
@@ -22,6 +23,11 @@ export interface AppSettings {
    * `SlopSlides` in the user's documents. `api.libraryFolder` gives where that is.
    */
   libraryFolder: string | null;
+  /**
+   * What the user asks of the agent in every deck (Settings › General › Custom instructions), in
+   * plain text; empty for nothing. A deck adds its own in its settings (see `Deck.instructions`).
+   */
+  instructions: string;
 }
 
 /** A change to the settings: only what it names changes. */
@@ -31,6 +37,7 @@ export interface SettingsPatch {
   providers?: Partial<Record<Provider, { enabled: boolean }>>;
   /** Null goes back to the default folder. */
   libraryFolder?: string | null;
+  instructions?: string;
 }
 
 /** One thing the agents need from the computer, and whether it is there (see `api.checkEnvironment`). */
@@ -54,6 +61,7 @@ export function defaultSettings(): AppSettings {
     rewind: "ask",
     providers: { claude: { enabled: true }, codex: { enabled: true }, copilot: { enabled: true } },
     libraryFolder: null,
+    instructions: "",
   };
 }
 
@@ -71,6 +79,9 @@ export function readSettings(value: unknown): AppSettings {
   if (typeof value.libraryFolder === "string" && value.libraryFolder.trim()) {
     settings.libraryFolder = value.libraryFolder.trim();
   }
+  if (typeof value.instructions === "string" && instructionsLength(value.instructions) <= MAX_INSTRUCTIONS) {
+    settings.instructions = tidyInstructions(value.instructions);
+  }
   const providers = isRecord(value.providers) ? value.providers : {};
   for (const id of PROVIDER_IDS) {
     const saved = providers[id];
@@ -87,6 +98,7 @@ export function patchSettings(settings: AppSettings, patch: SettingsPatch): AppS
     rewind: patch.rewind ?? settings.rewind,
     providers: { ...settings.providers, ...patch.providers },
     libraryFolder: patch.libraryFolder === undefined ? settings.libraryFolder : patch.libraryFolder,
+    instructions: patch.instructions === undefined ? settings.instructions : tidyInstructions(patch.instructions),
   };
 }
 

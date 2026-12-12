@@ -54,6 +54,14 @@ stats, quote, closing) in one style, with its own entrance animation. 32 come wi
 add your own as folders in `~/.slopslides/templates/<name>/deck.html`. Pick a style when
 creating a deck or in the deck's settings, where **Save deck as template** is too.
 
+### Custom instructions
+
+Tell the agent once what it should always keep to. **Settings › General › Custom
+instructions** hold for every deck (your language, tone, brand, do's and don'ts);
+**Deck settings › Instructions for the agent** hold for one deck, on top of those, and win
+where the two disagree. A deck's instructions are kept in its file, so a template saved from
+it brings them to every deck made from it. Both apply from the next message on.
+
 <a href="docs/media/styles-tour.mp4"><img src="docs/media/styles-tour.gif" alt="A scroll through the built-in styles in the deck's settings"></a>
 
 [All 32 styles in one picture](docs/media/style-gallery.png)
@@ -369,8 +377,8 @@ src-tauri/src/
   questions.rs          the agent's questions to the user (`ask_user`), from the MCP server to the
                         chat and back through the session folder
   agent.rs              manages turns; normalizes provider events for the UI
-  extensions.rs         the user's MCP servers, skills, plugins and AGENTS.md, passed to
-                        every provider (see below)
+  extensions.rs         the user's MCP servers, skills, plugins, AGENTS.md and custom
+                        instructions, passed to every provider (see below)
   codex.rs              Codex app-server transport, permissions, and approval responses
   protocol.rs           `slop://` scheme serving deck files to the slide iframes;
                         adds the slide editor (assets/editor/) for edit mode
@@ -394,6 +402,8 @@ deck.html        the whole presentation: <section class="slide" id="…"> per sl
                  optional <div class="deck-section" data-title="…"> markers between them
                  that start a section, shared styles, the embedded player runtime, and
                  optionally <meta name="slopslide-template" content="…"> naming its template
+                 and <meta name="slopslide-instructions" content="…"> with the deck's
+                 instructions for the agent
 assets/          attached images and media (inlined on export)
 ```
 
@@ -407,10 +417,11 @@ history/<key>/             one deck's undo history: journal.json and each versio
 sessions/<session id>/     one chat about a deck, or about a folder: meta.json (the
                            deck file or the folder), chat.json, each provider's session id,
                            rewind.json, sketches/, templates staged for the agent,
-                           and Claude Code's generated mcp.json and claude-plugins/
+                           and Claude Code's generated system-prompt.md, mcp.json
+                           and claude-plugins/
 recent-workspaces.json     the folders opened last, for the start screen
 recent-decks.json          the decks opened last, each with the folder it was open in
-system-prompt.md           the system prompt file Claude Code reads
+settings.json              the app's settings, your custom instructions among them
 mcp.json                   your MCP servers, for every agent (see Extensions)
 skills/<name>/SKILL.md     your skills
 plugins/<name>/            your plugins
@@ -418,7 +429,7 @@ AGENTS.md                  your instructions, appended to the system prompt
 ```
 
 A deck's newest session is its current chat (a folder's, the chat with no deck open); New chat
-starts another and keeps the old one. `system-prompt.md` and the session's Claude Code files are rewritten by the app when
+starts another and keeps the old one. The session's Claude Code files are rewritten by the app when
 they change.
 
 ### Extensions
@@ -444,9 +455,12 @@ them its own way:
 | MCP servers | session `mcp.json`, with plugins' servers | `-c mcp_servers.<name>=…` | `mcpServers` |
 | skills | a generated `slopslides` plugin | `skills/extraRoots/set` (finds `.agents/skills` itself) | `skillDirectories` |
 | plugins | `--plugin-dir` | skills and MCP servers only | `pluginDirectories` |
-| `~/.slopslides/AGENTS.md` | appended to the system prompt | `developerInstructions` | `systemMessage` |
+| instructions | appended to the system prompt | `developerInstructions` | `systemMessage` |
 
-Every agent reads the workspace's `AGENTS.md` itself. MCP tools other than the app's ask
+The instructions are, in this order, after the app's own: the custom instructions of the
+settings, `~/.slopslides/AGENTS.md`, and the instructions of the deck the chat is about (its
+`slopslide-instructions` meta). They are read anew for every message. Every agent reads the
+workspace's `AGENTS.md` itself. MCP tools other than the app's ask
 for approval as the permission mode says; loading a skill never asks. The agents' own setup
 (`~/.claude`, `~/.codex`, `~/.copilot`) is mostly left out: Copilot loads none of it,
 Claude Code none of its MCP servers, but Claude Code and Codex still load their own skills

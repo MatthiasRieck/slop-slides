@@ -268,7 +268,7 @@ fn reads_session_from_init() {
 
 #[test]
 fn builds_cli_arguments() {
-    let prompt = Path::new("/home/.slopslides/system-prompt.md");
+    let prompt = Path::new("/home/.slopslides/sessions/1-ab/system-prompt.md");
     let mcp = Path::new("/home/.slopslides/sessions/1-ab/mcp.json");
     let session = Path::new("/home/.slopslides/sessions/1-ab");
     let base = build_args(prompt, mcp, session, None, None, None, PermissionMode::Ask);
@@ -311,7 +311,7 @@ fn builds_cli_arguments() {
     );
     assert_eq!(
         after(&base, "--append-system-prompt-file").as_deref(),
-        Some("/home/.slopslides/system-prompt.md")
+        Some("/home/.slopslides/sessions/1-ab/system-prompt.md")
     );
     assert_eq!(
         after(&base, "--add-dir").as_deref(),

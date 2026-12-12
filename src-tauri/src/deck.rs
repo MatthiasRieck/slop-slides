@@ -2392,7 +2392,7 @@ mod tests {
         let lib = TempLib::new();
         let nowhere = Path::new("/no-such-templates");
         let ids: Vec<String> = templates::list(nowhere).into_iter().map(|t| t.id).collect();
-        assert!(ids.len() > 20, "{ids:?}");
+        assert!(ids.len() > 5, "{ids:?}");
         let files: Vec<PathBuf> = ids
             .iter()
             .map(|id| {

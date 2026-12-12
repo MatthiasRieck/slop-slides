@@ -2222,18 +2222,18 @@ mod tests {
     #[test]
     fn creates_decks_from_a_template() {
         let lib = TempLib::new();
-        let source = include_str!("../templates/swiss.html");
+        let source = include_str!("../templates/meridian.html");
         let deck = create(
             &lib.0,
             "Board update",
             Some(TemplateSource {
-                id: "swiss",
+                id: "meridian",
                 html: source,
             }),
         )
         .unwrap();
         assert_eq!(deck.title, "Board update");
-        assert_eq!(deck.template.as_deref(), Some("swiss"));
+        assert_eq!(deck.template.as_deref(), Some("meridian"));
         assert!(deck.slides.is_empty());
         let html = fs::read_to_string(PathBuf::from(&deck.id)).unwrap();
         assert!(
@@ -2249,15 +2249,15 @@ mod tests {
         let lib = TempLib::new();
         let deck = create(&lib.0, "Pitch", None).unwrap();
         let dir = PathBuf::from(&deck.id);
-        let source = include_str!("../templates/synthwave.html");
+        let source = include_str!("../templates/obsidian.html");
         let template = || TemplateSource {
-            id: "synthwave",
+            id: "obsidian",
             html: source,
         };
         let styled = apply_template(&dir, template(), |_| None).unwrap();
-        assert_eq!(styled.template.as_deref(), Some("synthwave"));
+        assert_eq!(styled.template.as_deref(), Some("obsidian"));
         assert_eq!(styled.title, "Pitch", "keeps the deck's title");
-        assert!(read_html(&dir).unwrap().contains("Audiowide"));
+        assert!(read_html(&dir).unwrap().contains("Geist"));
 
         let (with_slide, _) = add_blank(&dir, None).unwrap();
         assert_eq!(with_slide.slides.len(), 1);
@@ -2354,29 +2354,29 @@ mod tests {
     fn a_template_gives_its_instructions_to_decks_without_their_own() {
         let lib = TempLib::new();
         let guided = html::set_instructions(
-            include_str!("../templates/swiss.html"),
-            Some("Black, white and one red.\nNo more than six words a headline."),
+            include_str!("../templates/meridian.html"),
+            Some("White, ink and one blue.\nNo more than six words a headline."),
         );
         let template = || TemplateSource {
-            id: "swiss",
+            id: "meridian",
             html: &guided,
         };
         // A new deck from the template starts with the template's.
         let made = create(&lib.0, "Guided", Some(template())).unwrap();
         assert_eq!(
             made.instructions.as_deref(),
-            Some("Black, white and one red.\nNo more than six words a headline.")
+            Some("White, ink and one blue.\nNo more than six words a headline.")
         );
         assert_eq!(lint(Path::new(&made.id), None).unwrap(), vec![]);
 
         // So does an empty deck that takes its style, unless it has its own.
         let plain = create(&lib.0, "Plain", None).unwrap();
         let styled = apply_template(Path::new(&plain.id), template(), |_| None).unwrap();
-        assert!(styled.instructions.unwrap().starts_with("Black, white"));
+        assert!(styled.instructions.unwrap().starts_with("White, ink"));
         let own = create(&lib.0, "Own", None).unwrap();
         set_instructions(Path::new(&own.id), "Mine & only mine.").unwrap();
         let styled = apply_template(Path::new(&own.id), template(), |_| None).unwrap();
-        assert_eq!(styled.template.as_deref(), Some("swiss"));
+        assert_eq!(styled.template.as_deref(), Some("meridian"));
         assert_eq!(styled.instructions.as_deref(), Some("Mine & only mine."));
         let html = read_html(Path::new(&own.id)).unwrap();
         assert_eq!(html.matches("slopslide-instructions").count(), 1);
@@ -2384,8 +2384,8 @@ mod tests {
 
         // A template without any leaves a deck's own alone, and adds none.
         let bare = || TemplateSource {
-            id: "swiss",
-            html: include_str!("../templates/swiss.html"),
+            id: "meridian",
+            html: include_str!("../templates/meridian.html"),
         };
         let kept = apply_template(Path::new(&own.id), bare(), |_| None).unwrap();
         assert_eq!(kept.instructions.as_deref(), Some("Mine & only mine."));
@@ -2396,66 +2396,66 @@ mod tests {
     #[test]
     fn a_new_style_replaces_the_instructions_of_the_one_before() {
         let lib = TempLib::new();
-        let swiss = html::set_instructions(
-            include_str!("../templates/swiss.html"),
-            Some("Black, white and one red."),
+        let meridian = html::set_instructions(
+            include_str!("../templates/meridian.html"),
+            Some("White, ink and one blue."),
         );
-        let synth = html::set_instructions(
-            include_str!("../templates/synthwave.html"),
-            Some("Neon on black."),
+        let obsidian_guided = html::set_instructions(
+            include_str!("../templates/obsidian.html"),
+            Some("Blue on black."),
         );
         // What each template has, as the app looks it up by the deck's template id.
         let instructions_of = |id: &str| match id {
-            "swiss" => html::instructions(&swiss),
-            "synthwave" => html::instructions(&synth),
+            "meridian" => html::instructions(&meridian),
+            "obsidian" => html::instructions(&obsidian_guided),
             _ => None,
         };
         let made = create(
             &lib.0,
             "Restyled",
             Some(TemplateSource {
-                id: "swiss",
-                html: &swiss,
+                id: "meridian",
+                html: &meridian,
             }),
         )
         .unwrap();
         let file = PathBuf::from(&made.id);
         assert_eq!(
             made.instructions.as_deref(),
-            Some("Black, white and one red.")
+            Some("White, ink and one blue.")
         );
-        // Swiss's instructions were never the deck's own: Synthwave's take their place.
-        let synthwave = || TemplateSource {
-            id: "synthwave",
-            html: &synth,
+        // Meridian's instructions were never the deck's own: Obsidian's take their place.
+        let obsidian = || TemplateSource {
+            id: "obsidian",
+            html: &obsidian_guided,
         };
-        let styled = apply_template(&file, synthwave(), instructions_of).unwrap();
-        assert_eq!(styled.template.as_deref(), Some("synthwave"));
-        assert_eq!(styled.instructions.as_deref(), Some("Neon on black."));
+        let styled = apply_template(&file, obsidian(), instructions_of).unwrap();
+        assert_eq!(styled.template.as_deref(), Some("obsidian"));
+        assert_eq!(styled.instructions.as_deref(), Some("Blue on black."));
         // Once the user changed them they are the deck's, and stay.
-        set_instructions(&file, "Neon on black.\nNo more than five slides.").unwrap();
+        set_instructions(&file, "Blue on black.\nNo more than five slides.").unwrap();
         let back = TemplateSource {
-            id: "swiss",
-            html: &swiss,
+            id: "meridian",
+            html: &meridian,
         };
         let styled = apply_template(&file, back, instructions_of).unwrap();
         assert_eq!(
             styled.instructions.as_deref(),
-            Some("Neon on black.\nNo more than five slides.")
+            Some("Blue on black.\nNo more than five slides.")
         );
         // A template without any takes the inherited ones away with the style.
         let made = create(
             &lib.0,
             "Plainer",
             Some(TemplateSource {
-                id: "swiss",
-                html: &swiss,
+                id: "meridian",
+                html: &meridian,
             }),
         )
         .unwrap();
         let bare = TemplateSource {
-            id: "synthwave",
-            html: include_str!("../templates/synthwave.html"),
+            id: "obsidian",
+            html: include_str!("../templates/obsidian.html"),
         };
         let styled = apply_template(Path::new(&made.id), bare, instructions_of).unwrap();
         assert_eq!(styled.instructions, None);
@@ -2518,9 +2518,9 @@ mod tests {
     #[test]
     fn applying_a_template_keeps_a_chosen_slide_size() {
         let lib = TempLib::new();
-        let source = include_str!("../templates/swiss.html");
+        let source = include_str!("../templates/meridian.html");
         let template = || TemplateSource {
-            id: "swiss",
+            id: "meridian",
             html: source,
         };
         let deck = create(&lib.0, "Square", None).unwrap();
@@ -2528,7 +2528,7 @@ mod tests {
         let square = SlideSize::parse("1080x1080").unwrap();
         set_slide_size(&dir, square).unwrap();
         let styled = apply_template(&dir, template(), |_| None).unwrap();
-        assert_eq!(styled.template.as_deref(), Some("swiss"));
+        assert_eq!(styled.template.as_deref(), Some("meridian"));
         assert_eq!(styled.size.size, square);
         assert!(read_html(&dir).unwrap().contains("--slop-h: 1080px;"));
         assert!(read_html(&dir).unwrap().contains("--slop-w: 1080px;"));
@@ -2540,7 +2540,7 @@ mod tests {
         let styled = apply_template(
             Path::new(&plain.id),
             TemplateSource {
-                id: "swiss",
+                id: "meridian",
                 html: &portrait,
             },
             |_| None,
@@ -2555,7 +2555,7 @@ mod tests {
     #[test]
     fn adds_slides_from_a_template() {
         let deck = TempDeck::new(THREE);
-        let source = include_str!("../templates/editorial.html");
+        let source = include_str!("../templates/broadsheet.html");
         let (after_a, id) =
             add_template_slide(&deck.file(), Some("a".into()), source, "quote").unwrap();
         assert_eq!(id, "quote");
@@ -2644,7 +2644,7 @@ mod tests {
     #[test]
     fn the_deck_parsed_once_is_the_deck_each_question_by_itself_gives() {
         let source = html::fixtures::big_deck(4)
-            .replace("<title>Big deck</title>", "<title>Big deck</title>\n  <meta name=\"slopslide-template\" content=\"swiss\">\n  <meta name=\"slopslide-narration-language\" content=\"de\">")
+            .replace("<title>Big deck</title>", "<title>Big deck</title>\n  <meta name=\"slopslide-template\" content=\"meridian\">\n  <meta name=\"slopslide-narration-language\" content=\"de\">")
             .replace("id=\"slide-1\"", "id=\"slide-1\" data-hidden data-locked data-duration=\"4.5\" data-narration-start=\"-1\"")
             .replace("<h1 class=\"title\">Slide 2", "<h1 class=\"title\" data-moved>Slide 2");
         let deck = TempDeck::new(&source);
@@ -2667,7 +2667,7 @@ mod tests {
         );
         assert!(loaded.slides[2].moved);
         assert_eq!(loaded.title, "Big deck");
-        assert_eq!(loaded.template.as_deref(), Some("swiss"));
+        assert_eq!(loaded.template.as_deref(), Some("meridian"));
         assert_eq!(loaded.narration, narration::Settings::of(&source));
         assert_eq!(loaded.narration.language, "de");
         assert_eq!(

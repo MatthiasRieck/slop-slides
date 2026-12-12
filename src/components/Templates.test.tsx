@@ -67,6 +67,15 @@ describe("LayoutPicker", () => {
     expect(invoke).toHaveBeenCalledWith("list_templates");
   });
 
+  it("offers the first style's layouts to a deck whose style no longer comes with the app", () => {
+    localStorage.removeItem("slopslide.layoutTemplate");
+    useApp.setState({ deck: { ...DECK, template: "synthwave" } });
+    render(<LayoutPicker mode="add" onDone={() => {}} />);
+    expect(layoutNames()).toEqual(["Cover layout", "Pricing tiers layout"]);
+    render(<StylePicker />);
+    expect(screen.queryAllByRole("button", { pressed: true })).toEqual([]);
+  });
+
   it("starts on the deck's template without a style switcher when adding", () => {
     useApp.setState({ deck: { ...DECK, template: "swiss" } });
     render(<LayoutPicker mode="add" onDone={() => {}} />);

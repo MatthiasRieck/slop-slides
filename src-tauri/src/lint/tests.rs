@@ -1150,6 +1150,26 @@ fn checks_the_text_body_of_text_boxes_and_shapes() {
 }
 
 #[test]
+fn checks_the_frames_of_cropped_images() {
+    let fine = "<section class=\"slide\" id=\"a\">\n<div class=\"photo\" data-crop=\"\" style=\"position: absolute; width: 400px; height: 200px; overflow: hidden\">\n  <img src=\"assets/a.png\" alt=\"A\" style=\"position: absolute; left: -10%; top: 0%; width: 120%; height: 100%\">\n</div>\n</section>";
+    let found = lint(&deck(fine), |_| true, &[]);
+    assert!(found.iter().all(|i| i.rule != "image-crop"), "{found:?}");
+    let found = lint(
+        &deck(
+            "<section class=\"slide\" id=\"a\">\n<div data-crop=\"\"></div>\n<div data-crop=\"\"><img src=\"assets/a.png\" alt=\"A\"><p>Caption</p></div>\n<img data-crop=\"\" src=\"assets/a.png\" alt=\"A\">\n<div data-crop=\"\">Text <img src=\"assets/a.png\" alt=\"A\"></div>\n</section>",
+        ),
+        |_| true,
+        &[],
+    );
+    let found: Vec<_> = found
+        .iter()
+        .filter(|i| i.rule == "image-crop")
+        .map(|i| i.line)
+        .collect();
+    assert_eq!(found, [11, 12, 13, 14]);
+}
+
+#[test]
 fn curved_lines_need_no_rules_of_their_own() {
     // A line the user bent is a drawing like a straight one: one path, the arrow's head in it.
     let found = lint(

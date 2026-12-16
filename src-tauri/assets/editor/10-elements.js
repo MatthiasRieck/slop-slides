@@ -133,6 +133,8 @@
     var svg = el.closest("svg");
     while (svg && svg.parentElement && svg.parentElement.closest("svg")) svg = svg.parentElement.closest("svg");
     if (svg && slide.contains(svg)) el = svg;
+    // A cropped image is picked whole, by its frame.
+    if (pictureOf(el.parentElement)) el = el.parentElement;
     // A text box or shape is one text: nothing in it is picked on its own.
     var body = el.closest("[" + BODY_ATTR + "]");
     if (body && body.parentElement && body.parentElement !== slide && slide.contains(body)) el = body.parentElement;
@@ -360,7 +362,7 @@
     }
     var style = getComputedStyle(el);
     var tag = el.tagName.toLowerCase();
-    var kind = el.getAttribute(ADDED) || (/^(img|svg|video|canvas|picture|iframe|object|embed)$/.test(tag) ? "media" : "element");
+    var kind = el.getAttribute(ADDED) || (/^(img|svg|video|canvas|picture|iframe|object|embed)$/.test(tag) || isImage(el) ? "media" : "element");
     var vectors = vectorsOf(el);
     var first = vectors[0];
     var borderWidth = style.borderTopStyle && style.borderTopStyle !== "none" ? parseFloat(style.borderTopWidth) || 0 : 0;
@@ -732,7 +734,8 @@
     mark(ui, "data-locked", !!selected && isLocked(selected));
     placeFrames();
     placeSvgButton();
-    if (placePoints() || !selected || editing || extras.length || !slide.contains(selected)) {
+    layCrop();
+    if (placePoints() || !selected || editing || crop || extras.length || !slide.contains(selected)) {
       ui.style.display = "none";
       return;
     }

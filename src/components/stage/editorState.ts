@@ -37,6 +37,8 @@ interface EditorState {
   sizeMode: SizeMode;
   /** Resizes keep the aspect ratio. */
   keepRatio: boolean;
+  /** The selected image is being cropped. */
+  cropping: boolean;
 }
 
 const NO_REPORT: SlideReport = { selection: null, geometry: null, layers: [], overflow: [] };
@@ -50,6 +52,7 @@ const NOTHING: EditorState = {
   menu: null,
   sizeMode: "resize",
   keepRatio: false,
+  cropping: false,
 };
 
 /**
@@ -87,12 +90,12 @@ export function reportDeckLook(look: { fonts?: FontChoice[]; colors?: DeckColor[
   });
 }
 
-/** A fresh editor has nothing selected and no menu open; it reports a selection it restores itself. */
+/** A fresh editor has nothing selected, no image being cropped and no menu open; it reports a selection it restores itself. */
 export function editorRestarted() {
   useEditorState.setState((s) => {
     const { selection, geometry } = s.report;
-    if (!selection && !geometry && !s.menu) return s;
-    return { report: { ...s.report, selection: null, geometry: null }, menu: null };
+    if (!selection && !geometry && !s.menu && !s.cropping) return s;
+    return { report: { ...s.report, selection: null, geometry: null }, menu: null, cropping: false };
   });
 }
 

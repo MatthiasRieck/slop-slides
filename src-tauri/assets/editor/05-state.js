@@ -13,7 +13,7 @@
   var nameOf = overflow.nameOf;
 
   // Attributes the editor adds while it works; stripped from the markup it saves.
-  var EDITOR_ATTRS = ["contenteditable", "spellcheck", "data-slop-selected", "data-slop-hover", "data-slop-editing", "data-slop-typing"];
+  var EDITOR_ATTRS = ["contenteditable", "spellcheck", "data-slop-selected", "data-slop-hover", "data-slop-editing", "data-slop-typing", "data-slop-cropping"];
   var MOVED = "data-moved";
   var PLACEHOLDER = overflow.PLACEHOLDER;
   var DELETED = overflow.DELETED;
@@ -407,6 +407,8 @@
   // A group the user made (see "Groups, locks and layers"), and an element they locked.
   var GROUP_ATTR = "data-group";
   var LOCK_ATTR = "data-lock";
+  // The frame of a cropped image, which holds its picture (see "Cropping").
+  var CROP_ATTR = overflow.CROP;
   // A figure's text keeps at least this far from its box.
   var FIGURE_PADDING = 8;
   // The `clip-path` cut-outs earlier versions made, which the editor redraws as figures when it changes one.
@@ -588,7 +590,7 @@
   // painted, or just before the first thing that could change the slide (see keepSaved).
   var saved = null;
   // The app's messages that only set how the editor works or what is selected, never the slide.
-  var SETTINGS = /^slop:edit-(select|tool|snap|size-mode|keep-ratio)$/;
+  var SETTINGS = /^slop:edit-(select|tool|snap|size-mode|keep-ratio|crop-scale)$/;
   var selected = null;
   var hovered = null;
   var editing = null;

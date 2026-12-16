@@ -2,6 +2,11 @@
   // selected text, and the body a box's text sits in.
 
   function startEditing(el, x, y) {
+    // An image has no text: it is cropped instead.
+    if (!editing && isImage(el)) {
+      startCrop(el);
+      return;
+    }
     if (!el || editing || /^(img|svg|video|canvas|iframe|hr|br)$/i.test(el.tagName) || isGroup(el) || isLocked(el)) return;
     if (!el.textContent.trim() && !/^(text|shape)$/.test(el.getAttribute(ADDED) || "")) return;
     select(el);

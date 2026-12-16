@@ -7,6 +7,10 @@
     function (event) {
       var mod = event.metaKey || event.ctrlKey;
       var letter = String(event.key).toLowerCase();
+      if (crop && cropKey(event)) {
+        event.stopImmediatePropagation();
+        return;
+      }
       if (editing) {
         var item = event.key === "Enter" || event.key === "Tab" ? caretItem() : null;
         if (mod && !event.altKey && !event.shiftKey && TOGGLES[letter]) {
@@ -132,12 +136,18 @@
     if (arrangeMessage(data) || groupMessage(data) || commandMessage(data)) return;
     if (data.type === "slop:edit-select") {
       finishEditing();
+      finishCrop(true);
       select(atPath(data.path));
       if (Array.isArray(data.also)) selectMany([selected].concat(data.also.map(atPath)));
       // Clearing the selection for a screenshot hides the wires too, until the next interaction.
       if (data.quiet) mark(wires, "data-quiet", true);
     } else if (data.type === "slop:edit-open-svg") {
       openSvg(selected);
+    } else if (data.type === "slop:edit-crop") {
+      if (data.on === false) finishCrop(true);
+      else startCrop(selected);
+    } else if (data.type === "slop:edit-crop-scale") {
+      sizeCropTools(Number(data.scale));
     } else if (data.type === "slop:edit-keep-ratio") {
       keepRatio = !!data.on;
       ui.querySelectorAll('[data-handle="scale"]').forEach(function (handle) {
@@ -158,6 +168,7 @@
       if (data.tool !== tool) {
         cancelCreating();
         finishEditing();
+        finishCrop(true);
         useTool(String(data.tool));
       }
     } else if (data.type === "slop:edit-style" && data.style && typeof data.style === "object") {

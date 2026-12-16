@@ -13,6 +13,9 @@
     var shaped = !!figure || !!cutOutKind(el);
     var blur = (style.getPropertyValue(svg ? "filter" : "box-shadow") || "").match(SHADOW_LENGTHS);
     var image = isImage(el);
+    var shown = image && pictureOf(el) !== el ? getComputedStyle(pictureOf(el)) : style;
+    // A part picked in crop mode is no fit of the whole picture.
+    var fitted = image && !hasCrop(el);
     var flips = el.style.transform || "";
     return {
       opacity: Math.round((parseFloat(style.opacity === "" ? "1" : style.opacity) || 0) * 100) / 100,
@@ -20,9 +23,9 @@
       radius: svg || clipped || shaped ? null : Math.round(radius),
       clipped: clipped,
       image: image,
-      fit: image ? style.getPropertyValue("object-fit") || "fill" : null,
-      fitPosition: image ? style.getPropertyValue("object-position") || "50% 50%" : null,
-      alt: image ? el.getAttribute("alt") || "" : null,
+      fit: fitted ? shown.getPropertyValue("object-fit") || "fill" : null,
+      fitPosition: fitted ? shown.getPropertyValue("object-position") || "50% 50%" : null,
+      alt: image ? pictureOf(el).getAttribute("alt") || "" : null,
       flippable: flippable(el),
       flipX: figure ? figure.flipX : /scaleX\(-1\)/.test(flips),
       flipY: figure ? figure.flipY : /scaleY\(-1\)/.test(flips),
@@ -108,22 +111,30 @@
       }
     }
     if (!isImage(el)) return;
-    if (has("fit") && /^(contain|cover|fill)$/.test(changes.fit)) {
-      pinSize(el);
-      el.style.setProperty("object-fit", changes.fit);
+    var img = pictureOf(el);
+    var fits = has("fit") && /^(contain|cover|fill)$/.test(changes.fit);
+    var places = has("fitPosition") && /^\d+% \d+%$/.test(changes.fitPosition);
+    // Fitting a cropped image's picture to its frame takes the place of the crop.
+    if ((fits || places) && hasCrop(el)) fillFrame(el);
+    if (fits) {
+      if (img === el) pinSize(el);
+      img.style.setProperty("object-fit", changes.fit);
     }
-    if (has("fitPosition") && /^\d+% \d+%$/.test(changes.fitPosition)) el.style.setProperty("object-position", changes.fitPosition);
-    if (has("alt") && typeof changes.alt === "string") el.setAttribute("alt", changes.alt);
+    if (places) img.style.setProperty("object-position", changes.fitPosition);
+    if (has("alt") && typeof changes.alt === "string") img.setAttribute("alt", changes.alt);
   }
 
   /** Puts another `assets/…` file in the selected image, whose box stays as it is. */
   function replaceImage(src) {
     var el = selected;
     if (!isImage(el) || !slide.contains(el) || !/^assets\//.test(src)) return;
-    pinSize(el);
-    if (!el.style.getPropertyValue("object-fit")) el.style.setProperty("object-fit", "cover");
-    el.removeAttribute("srcset");
-    el.setAttribute("src", src);
+    var img = pictureOf(el);
+    if (img === el) pinSize(el);
+    // A crop was of the picture before: the new one fills the frame.
+    else if (hasCrop(el)) fillFrame(el);
+    if (!img.style.getPropertyValue("object-fit")) img.style.setProperty("object-fit", "cover");
+    img.removeAttribute("srcset");
+    img.setAttribute("src", src);
     placeHandles();
     report();
     commit();

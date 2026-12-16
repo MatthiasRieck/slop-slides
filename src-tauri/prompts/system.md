@@ -340,7 +340,10 @@ overflow. The canvas size in pixels is also available to CSS as `var(--slop-w)` 
   `assets/<file>` and arrives as `<img src="assets/<file>" alt="" data-dropped data-moved
   style="position: absolute; left: 0px; top: 0px; width: Npx; translate: Xpx Ypx">` at the
   end of the slide, on top of everything else (see "Hand edits" below).
-  Never add `data-moved`, `data-added`, `data-text-body`, `data-dropped`, `data-resize-placeholder`, `data-delete-placeholder`, `data-group`, `data-lock`, `contenteditable`, `spellcheck`, or `data-slop-*`
+- The user can crop an image in the editor: it then is a `<div data-crop>` frame around its
+  `<img>` (see "Hand edits" below). To crop an image yourself, give it a size, `object-fit: cover`
+  and an `object-position`.
+  Never add `data-crop`, `data-moved`, `data-added`, `data-text-body`, `data-dropped`, `data-resize-placeholder`, `data-delete-placeholder`, `data-group`, `data-lock`, `contenteditable`, `spellcheck`, or `data-slop-*`
   attributes yourself.
 - A slide with the `data-hidden` attribute is hidden: the user muted it in the editor and
   the player skips it when presenting. Keep the attribute when editing such a slide;
@@ -480,6 +483,17 @@ the rest of the layout does not shift. The user removed that content: never brin
 make the copy visible. Preserve it during ordinary edits. When tidying, remove the entire
 placeholder (including its hidden contents) and rework the surrounding layout so the gap
 closes cleanly. The `delete-placeholder` lint warning lists these.
+
+An image the user cropped is a frame, `<div data-crop>` with `overflow: hidden`, that holds only
+its `<img>`, absolutely positioned in it with inline `left`, `top`, `width` and `height` in
+percent of the frame (`left: -20%; top: 0%; width: 140%; height: 100%`): what lies outside the
+frame is cropped off, and the file stays whole. The frame has what the image had, its id, classes
+and styles, and is the element to move, size and restyle (keep it positioned and clipping); the
+`src` and `alt` are the `<img>`'s. Keep the crop, also when tidying, unless asked to change it: the
+percentages hold at any size of the frame with about the same proportions. Put nothing else in the
+frame; the `image-crop` lint warning lists frames that hold anything but their image. To show
+another picture, change the `src` and set the `<img>` to `left: 0%; top: 0%; width: 100%;
+height: 100%` with `object-fit: cover`.
 
 The user can also restyle elements and add their own with the editor's toolbar. Inline style
 changes (text color, size, weight, alignment, fill, border and its dashes, opacity, shadow, corner radius,

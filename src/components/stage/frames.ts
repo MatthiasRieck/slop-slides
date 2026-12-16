@@ -1,5 +1,5 @@
 /** How many app pixels one of the preview's own pixels takes: the preview is scaled down to fit. */
-function scaleOf(frame: HTMLIFrameElement, rect: DOMRect) {
+export function scaleOf(frame: HTMLIFrameElement, rect = frame.getBoundingClientRect()) {
   return frame.clientWidth ? rect.width / frame.clientWidth : 1;
 }
 

@@ -2312,6 +2312,35 @@ describe("Stage", () => {
           expect(isOff(button("Image options"))).toBe(false);
         });
 
+        it("crops the image, and ends that with the same button", () => {
+          const { frame, post } = enter();
+          select(frame);
+          expect(isOff(button("Crop"))).toBe(true);
+          select(frame, IMAGE);
+          fireEvent.click(button("Crop"));
+          expect(post).toHaveBeenCalledWith({ type: "slop:edit-crop", on: true }, "*");
+          expect(button("Crop").getAttribute("aria-pressed")).toBe("false");
+          const slide = useApp.getState().selected;
+          fromFrame(frame, { type: "slop:edit-crop", slide, on: true });
+          expect(button("Crop").getAttribute("aria-pressed")).toBe("true");
+          // The editor is told how small the app shows it, for the crop's bar to be readable.
+          expect(post).toHaveBeenCalledWith({ type: "slop:edit-crop-scale", scale: expect.any(Number) }, "*");
+          fireEvent.click(button("Crop"));
+          expect(post).toHaveBeenCalledWith({ type: "slop:edit-crop", on: false }, "*");
+          fromFrame(frame, { type: "slop:edit-crop", slide, on: false });
+          expect(button("Crop").getAttribute("aria-pressed")).toBe("false");
+        });
+
+        it("says when a crop takes the place of a fit, and still offers the fits", () => {
+          const { frame, post } = enter();
+          select(frame, { ...IMAGE, fit: null, fitPosition: null });
+          fireEvent.click(button("Image options"));
+          const fit = screen.getByLabelText("Fit") as HTMLSelectElement;
+          expect(fit.selectedOptions[0]!.text).toBe("Cropped");
+          fireEvent.change(fit, { target: { value: "cover" } });
+          expect(post).toHaveBeenCalledWith({ type: "slop:edit-style", style: { fit: "cover" } }, "*");
+        });
+
         it("replaces, fits and positions the image", async () => {
           const { frame, post } = enter();
           select(frame, IMAGE);

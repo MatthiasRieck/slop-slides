@@ -7,6 +7,7 @@
     wires.removeAttribute("data-quiet");
     if (editing && editing.contains(event.target)) return;
     finishEditing();
+    finishCrop(true);
     saveNudges();
     // The handles are where a press reads them, and what was hovered is picked anew after it.
     flushHandles();
@@ -131,8 +132,11 @@
     // On macOS, Control-click starts out as a primary press.
     endDrag();
     finishEditing();
+    // What was under the crop is the image, once it is over.
+    var cropped = crop && cropUi.contains(event.target);
+    finishCrop(true);
     saveNudges();
-    var el = pickable(event.target, event.clientX, event.clientY) || lockedAt(event.target, event.clientX, event.clientY);
+    var el = cropped ? selected : pickable(event.target, event.clientX, event.clientY) || lockedAt(event.target, event.clientX, event.clientY);
     // A member of a multi-selection, or what is inside the selection (it may be a parent, picked
     // with Escape), leaves it selected.
     if (!isSelected(el) && (!selected || !el || !selected.contains(el))) select(el);
@@ -157,6 +161,10 @@
 
   document.addEventListener("pointermove", function (event) {
     pointer = { x: event.clientX, y: event.clientY };
+    if (crop) {
+      if (crop.drag) dragCrop(event);
+      return;
+    }
     if (create) {
       createTo(event);
       return;
@@ -193,6 +201,10 @@
 
   /** The pointer let go (or was taken away): whatever it was in the middle of ends. */
   function endDrag() {
+    if (crop) {
+      crop.drag = null;
+      mark(cropUi, "data-dragging", false);
+    }
     if (create) finishCreating();
     if (marquee) finishMarquee();
     if (drag) finishDrag();
@@ -269,7 +281,7 @@
     true,
   );
   document.addEventListener("dblclick", function (event) {
-    if (tool !== "select") return;
+    if (tool !== "select" || crop) return;
     var el = pickable(event.target, event.clientX, event.clientY);
     if (el && !editing) startEditing(el, event.clientX, event.clientY);
   });

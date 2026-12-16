@@ -70,6 +70,21 @@ describe("EditContextMenu", () => {
     expect(screen.getAllByRole("group")).toHaveLength(7);
   });
 
+  it("offers to crop an image, also one that is cropped already", () => {
+    const image = (markup: string) => ({ path: "#a > img", markup, name: "<img>", added: false });
+    for (const markup of [
+      '<img src="assets/a.png">',
+      '<div class="photo" data-crop=""><img src="assets/a.png"></div>',
+    ]) {
+      const { onAction, unmount } = menu({ element: image(markup) });
+      fireEvent.click(item(/^Crop/));
+      expect(onAction, markup).toHaveBeenCalledWith("crop");
+      unmount();
+    }
+    menu({ element: image("<div data-cropper><p>Text</p></div>") });
+    expect(items().some((name) => name?.startsWith("Crop"))).toBe(false);
+  });
+
   it("offers an empty spot pasting, selecting all, unlocking, the slide's background and a screenshot", () => {
     menu({ element: null, unlockable: true });
     expect(screen.getByRole("menu", { name: "Slide" })).toBeTruthy();

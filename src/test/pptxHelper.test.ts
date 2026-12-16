@@ -604,6 +604,33 @@ describe("PowerPoint helper", () => {
     ]);
   });
 
+  it("keeps an image cropped in the editor as a cropped picture, turned and flipped with its frame", async () => {
+    const picture =
+      '<img data-box="9 9 9 9" src="assets/photo.png" alt="Photo" style="left: -50%; top: -25%; width: 200%; height: 125%; object-fit: cover">';
+    const h = helper(
+      SLIDE(
+        `<div data-crop="" data-box="100 100 400 320" style="overflow: hidden; border-top-left-radius: 12px; border-top-right-radius: 12px; border-bottom-right-radius: 12px; border-bottom-left-radius: 12px">${picture}</div>
+         <div data-crop="" data-box="100 100 400 320" style="overflow: hidden; border: 10px solid rgb(255, 255, 255); rotate: 10deg; transform: matrix(-1, 0, 0, 1, 0, 0)">${picture}</div>`,
+      ),
+    );
+    for (const img of h.doc.querySelectorAll("img")) {
+      Object.defineProperty(img, "naturalWidth", { value: 800 });
+      Object.defineProperty(img, "naturalHeight", { value: 400 });
+    }
+    const items = at((await h.scan()).slides, 0).items;
+    expect(items).toHaveLength(2);
+    expect(at(items, 0)).toMatchObject({ kind: "image", src: "assets/photo.png", alt: "Photo", radius: 12 });
+    expect(at(items, 0)).toMatchObject({ x: 100, y: 100, w: 400, h: 320, rotation: 0 });
+    const crop = (at(items, 0) as unknown as { crop: Record<string, number> }).crop;
+    expect(crop.l).toBeCloseTo(0.25);
+    expect(crop.r).toBeCloseTo(0.25);
+    expect(crop.t).toBeCloseTo(0.2);
+    expect(crop.b).toBeCloseTo(0);
+    expect(at(items, 1)).toMatchObject({ kind: "image", flipH: true, x: 105, y: 105, w: 390, h: 310 });
+    // The border is none of the picture: 380 x 300 of it shows.
+    expect((at(items, 1) as unknown as { crop: Record<string, number> }).crop.t).toBeCloseTo(0.2, 1);
+  });
+
   it("reads rotation and pictures skewed elements", async () => {
     const { slides } = await helper(
       SLIDE(

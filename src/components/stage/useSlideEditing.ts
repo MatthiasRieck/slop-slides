@@ -42,7 +42,7 @@ import {
   slideReport,
   useEditorState,
 } from "./editorState";
-import { toAppPoint, toFramePoint } from "./frames";
+import { scaleOf, toAppPoint, toFramePoint } from "./frames";
 import { importImages, measureImages } from "./images";
 import type { FrameHandler, FrameMessages } from "./messages";
 import { keyForRail } from "./useSlideKeyboard";
@@ -349,6 +349,12 @@ export function useSlideEditing(
       "slop:edit-tool": aboutSlide((data) => {
         if (typeof data.tool === "string" && isEditTool(data.tool)) useApp.getState().setEditTool(data.tool);
       }),
+      "slop:edit-crop": aboutSlide((data) => {
+        const cropping = data.on === true;
+        useEditorState.setState({ cropping });
+        // The crop's bar has text to read and controls to hit: it makes up for the preview's scale.
+        if (cropping && frame.current) post({ type: "slop:edit-crop-scale", scale: scaleOf(frame.current) });
+      }),
       "slop:edit-fonts": aboutSlide((data) => reportDeckLook({ fonts: parseFonts(data.fonts) })),
       "slop:edit-colors": aboutSlide((data) => reportDeckLook({ colors: parseDeckColors(data.colors) })),
       "slop:edit-background": aboutSlide((data) => reportDeckLook({ background: parseHexColor(data.color) })),
@@ -489,6 +495,7 @@ export function useSlideEditing(
         else if (action === "screenshot") void useApp.getState().copySlideScreenshot();
         else if (action === "duplicate") post({ type: "slop:edit-duplicate" });
         else if (action === "delete") post({ type: "slop:edit-delete" });
+        else if (action === "crop") post({ type: "slop:edit-crop", on: true });
         else if (action === "svg") post({ type: "slop:edit-open-svg" });
         else if (action === "group" || action === "ungroup") post({ type: `slop:edit-${action}` });
         else if (action === "lock" || action === "unlock") post({ type: "slop:edit-lock", locked: action === "lock" });

@@ -51,6 +51,13 @@ shorter tour with screenshots and clips; "How it works" below refers to
   Lines and arrows have a point at each end instead of a box: drag one to move that end,
   drag the small handle on the line to add a point that curves it, and double-click a point
   in between to remove it.
+  Double-click an image (or press Enter, or Crop in the ribbon or the right-click menu) to crop
+  it: the whole picture shows, dimmed outside the frame of what is kept. Drag the frame's sides
+  and corners (Shift keeps the proportions), drag the picture or use the arrow keys to move it
+  under the frame, and in the bar below it pick proportions (1:1, 4:3, 16:9, …), zoom the picture,
+  or Reset to all of it. Enter, Done or a click elsewhere crops, Escape leaves the image as it was.
+  The image file stays whole, so a crop can be changed or taken back at any time, and a PowerPoint
+  export keeps it as a crop there.
   The edit ribbon above the slide groups its tools in sections (Insert, Text, Paragraph, Style,
   Slide, Arrange), which collapse to an icon that opens them when the window gets narrow. A
   control that waits for a selection says in its tooltip what to select, and tooltips name the

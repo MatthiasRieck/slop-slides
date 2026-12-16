@@ -224,7 +224,8 @@
     return el.namespaceURI === SVG_NS && el.tagName.toLowerCase() === "svg";
   }
 
+  /** An <img>, or the frame of a cropped one (see "Cropping"). */
   function isImage(el) {
-    return !!el && /^img$/i.test(el.tagName);
+    return !!pictureOf(el);
   }
 

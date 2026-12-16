@@ -48,6 +48,7 @@ mod size;
 mod sound;
 mod stamp;
 mod templates;
+mod terminal;
 #[cfg(test)]
 mod test_support;
 mod video;
@@ -102,6 +103,7 @@ pub fn run() {
         .manage(WorkspaceWatcher::default())
         .manage(OpenWorkspace::default())
         .manage(windows::PendingFolders::default())
+        .manage(terminal::Terminals::default())
         .manage(screens::ShowShapes::default())
         .manage(voice::Voice::default())
         .manage(narration::Narration::default())
@@ -241,6 +243,12 @@ pub fn run() {
             commands::templates::apply_template,
             commands::templates::add_template_slide,
             commands::templates::create_template,
+            commands::terminal::open_terminal,
+            commands::terminal::write_terminal,
+            commands::terminal::resize_terminal,
+            commands::terminal::ack_terminal,
+            commands::terminal::busy_terminals,
+            commands::terminal::close_terminal,
             commands::voice::voice_status,
             commands::voice::download_voice_model,
             commands::voice::follow_speech,

@@ -11,6 +11,7 @@ pub mod history;
 pub mod narration;
 pub mod settings;
 pub mod templates;
+pub mod terminal;
 pub mod voice;
 pub mod workspace;
 
@@ -115,6 +116,7 @@ mod command_thread_tests {
             include_str!("narration.rs"),
             include_str!("settings.rs"),
             include_str!("templates.rs"),
+            include_str!("terminal.rs"),
             include_str!("voice.rs"),
             include_str!("workspace.rs"),
         ];
@@ -169,6 +171,18 @@ mod command_thread_tests {
         ] {
             assert_eq!(command_attribute(name), "#[tauri::command]", "{name}");
         }
+    }
+
+    #[test]
+    fn what_is_typed_into_a_terminal_keeps_its_order() {
+        for name in ["write_terminal", "resize_terminal", "close_terminal"] {
+            assert_eq!(command_attribute(name), "#[tauri::command]", "{name}");
+        }
+        // Waits for the shell's environment, which can take seconds after the app starts.
+        assert_eq!(
+            command_attribute("open_terminal"),
+            "#[tauri::command(async)]"
+        );
     }
 
     #[test]

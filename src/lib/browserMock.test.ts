@@ -18,6 +18,21 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
+it("gives the preview's terminals a pretended shell each", async () => {
+  const onmessage = vi.fn();
+  const id = await ask<string>("open_terminal", { cols: 80, rows: 24, onEvent: { onmessage } });
+  const other = await ask<string>("open_terminal", { cols: 80, rows: 24, onEvent: { onmessage: vi.fn() } });
+  expect(other).not.toBe(id);
+  onmessage.mockClear();
+  await ask("write_terminal", { id, text: "exit\r" });
+  expect(onmessage).toHaveBeenLastCalledWith({ exit: 0 });
+  onmessage.mockClear();
+  await ask("close_terminal", { id });
+  await ask("write_terminal", { id, text: "exit\r" });
+  expect(onmessage).not.toHaveBeenCalled();
+  expect(await ask("busy_terminals")).toEqual([]);
+});
+
 describe("the browser preview's settings", () => {
   it("start on the defaults and keep a change while the page is open, telling the window", async () => {
     expect(await ask("get_settings")).toEqual(defaultSettings());

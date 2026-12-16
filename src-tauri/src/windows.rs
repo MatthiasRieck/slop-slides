@@ -21,6 +21,7 @@ use tauri::{
 use crate::agent::AgentManager;
 use crate::error::{Error, Result};
 use crate::settings::{Appearance, Settings};
+use crate::terminal::Terminals;
 use crate::watcher::WorkspaceWatcher;
 use crate::workspace::OpenWorkspace;
 
@@ -284,8 +285,8 @@ fn cascaded_position(app: &AppHandle) -> Option<LogicalPosition<f64>> {
     Some(LogicalPosition::new(at.x + CASCADE, at.y + CASCADE))
 }
 
-/// A closed window lets go of its workspace: its folder is no longer served or watched, and
-/// an agent still working there stops.
+/// A closed window lets go of its workspace: its folder is no longer served or watched, an agent
+/// still working there stops, and its terminals end.
 pub fn closed(window: &Window) {
     let label = window.label();
     let open = window.state::<OpenWorkspace>();
@@ -296,6 +297,7 @@ pub fn closed(window: &Window) {
     }
     open.set(label, None);
     window.state::<WorkspaceWatcher>().stop(label);
+    window.state::<Terminals>().close_all(label);
     window.state::<PendingFolders>().take(label);
 }
 

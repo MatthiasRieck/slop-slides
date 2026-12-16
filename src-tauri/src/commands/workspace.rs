@@ -179,3 +179,12 @@ pub fn list_dir(window: Window, path: String) -> Result<Vec<workspace::Entry>> {
 pub fn open_file(window: Window, path: String) -> Result<workspace::OpenedFile> {
     workspace::open_file(&workspace_root(&window)?, &path)
 }
+
+/// Opens a file of the open workspace in the app the system has for it. Off the main thread: it
+/// waits for the system to find that app.
+#[tauri::command(async)]
+pub fn open_externally(window: Window, path: String) -> Result<()> {
+    let file = workspace::external_file(&workspace_root(&window)?, &path)?;
+    tauri_plugin_opener::open_path(&file, None::<&str>)
+        .map_err(|_| error::Error::msg("no app could open it"))
+}

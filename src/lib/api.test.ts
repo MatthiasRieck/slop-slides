@@ -24,6 +24,7 @@ const CASES = [
   ["libraryFolder", () => api.libraryFolder(), "library_folder", { create: false }],
   ["listDir", () => api.listDir("talks"), "list_dir", { path: "talks" }],
   ["openFile", () => api.openFile("talks/q3.html"), "open_file", { path: "talks/q3.html" }],
+  ["openExternally", () => api.openExternally("talks/q3.pdf"), "open_externally", { path: "talks/q3.pdf" }],
   ["createDeck", () => api.createDeck("Talk"), "create_deck", { title: "Talk", template: null }],
   ["openDeck", () => api.openDeck("talk"), "open_deck", { id: "talk", keepChat: false, quiet: false }],
   ["closeDeck", () => api.closeDeck(), "close_deck", undefined],

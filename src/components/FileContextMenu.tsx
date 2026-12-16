@@ -1,9 +1,18 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ChevronsDownUp, ChevronsUpDown, Copy, FileUp, FolderSearch, SquareArrowOutUpRight } from "lucide-react";
+import {
+  AppWindow,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Copy,
+  FileUp,
+  FolderSearch,
+  SquareArrowOutUpRight,
+} from "lucide-react";
 import { useMemo } from "react";
 
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
-import type { WorkspaceEntry } from "../lib/api";
+import { api, type WorkspaceEntry } from "../lib/api";
+import { plainPath } from "../lib/fileTree";
 import { isPowerPoint } from "../lib/opening";
 import { revealLabel } from "../lib/utils";
 import { reportingErrors, showSuccess, useApp } from "../store";
@@ -11,10 +20,11 @@ import { MenuItem } from "./DeckActions";
 
 /**
  * The menu for a row of the file tree, at the pointer (or under the row, opened with the keys):
- * open the file (or open or close the folder), reveal it in the file manager, copy its path, and
- * for a PowerPoint file, import it as a deck. A menu with no button of its own: it opens at the
- * point it is given, stays inside the window, takes the focus (the arrows go through its
- * choices), and closes on a choice, Escape or a press outside.
+ * open the file (or open or close the folder), open the file in the app the system has for it,
+ * reveal it in the file manager, copy its path, and for a PowerPoint file, import it as a deck.
+ * A menu with no button of its own: it opens at the point it is given, stays inside the window,
+ * takes the focus (the arrows go through its choices), and closes on a choice, Escape or a press
+ * outside.
  */
 export function FileContextMenu(props: {
   x: number;
@@ -33,9 +43,12 @@ export function FileContextMenu(props: {
 
   const copyPath = () =>
     void reportingErrors(async () => {
-      await navigator.clipboard.writeText(absolute);
+      await navigator.clipboard.writeText(plainPath(absolute));
       showSuccess("Path copied.");
     }, "Could not copy the path: ");
+
+  const openExternally = () =>
+    void reportingErrors(() => api.openExternally(entry.path), `Could not open ${entry.name}: `);
 
   const folder = entry.kind === "directory";
   return (
@@ -49,10 +62,11 @@ export function FileContextMenu(props: {
         className="w-52"
       >
         <MenuItem
-          icon={folder ? (props.expanded ? ChevronsDownUp : ChevronsUpDown) : SquareArrowOutUpRight}
+          icon={folder ? (props.expanded ? ChevronsDownUp : ChevronsUpDown) : AppWindow}
           label={folder ? (props.expanded ? "Collapse" : "Expand") : "Open"}
           onClick={props.onOpen}
         />
+        {!folder && <MenuItem icon={SquareArrowOutUpRight} label="Open externally" onClick={openExternally} />}
         {isPowerPoint(entry.path) && (
           <MenuItem
             icon={FileUp}

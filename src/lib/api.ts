@@ -651,6 +651,8 @@ export const api = {
   listDir: (path: string) => invoke<WorkspaceEntry[]>("list_dir", { path }),
   /** A file of the open workspace, with the viewer it opens in. */
   openFile: (path: string) => invoke<OpenedFile>("open_file", { path }),
+  /** Opens a file of the open workspace in the app the system has for it. */
+  openExternally: (path: string) => invoke<void>("open_externally", { path }),
   /** Converts a PowerPoint file into a new deck in the workspace; the file itself stays as it is. */
   importPptx: (path: string) => invoke<ImportedPptx>("import_pptx", { path }),
   /** Creates `<workspace>/<title>/deck.html`; with a template, it takes its styles (and names it). */

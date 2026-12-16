@@ -471,6 +471,21 @@ function inLibrary(rel: string): string | null {
   return file === library || file.startsWith(library + path.sep) ? file : null;
 }
 
+/** How much of a file its preview shows, as in src-tauri/src/workspace.rs. */
+const PREVIEW_BYTES = 1024 * 1024;
+
+/** Like `read_text` in src-tauri/src/workspace.rs, for UTF-8: the text of `file`; null when it is no file. */
+export function fileText(file: string, limit = PREVIEW_BYTES) {
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return null;
+  const all = fs.readFileSync(file);
+  const start = all.subarray(0, limit);
+  return {
+    text: start.includes(0) ? null : new TextDecoder().decode(start),
+    size: all.length,
+    truncated: all.length > limit,
+  };
+}
+
 type Kind = "directory" | "deck" | "slideshow" | "webpage" | "file";
 
 // Approximates src-tauri/src/workspace.rs `classify`.
@@ -534,6 +549,10 @@ export function browserPreview(): Plugin {
         if (url.pathname === "/__api/open") {
           const file = inLibrary(rel);
           return json(file && fs.existsSync(file) ? { path: rel, absolute: file, kind: kindOf(file) } : null);
+        }
+        if (url.pathname === "/__api/file-text") {
+          const file = inLibrary(rel);
+          return json(file && fileText(file));
         }
         if (url.pathname === "/__api/deck") {
           const file = url.searchParams.get("id") ?? "";
@@ -621,6 +640,8 @@ export function browserPreview(): Plugin {
           res.setHeader("content-type", "text/html; charset=utf-8");
           return res.end(pageFor(fs.readFileSync(file, "utf8"), url.searchParams));
         }
+        // The one image a browser does not tell by its contents.
+        if (/\.svg$/i.test(file)) res.setHeader("content-type", "image/svg+xml");
         fs.createReadStream(file).pipe(res);
       });
     },

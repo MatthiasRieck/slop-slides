@@ -146,6 +146,7 @@ pub fn run() {
             commands::workspace::library_folder,
             commands::workspace::list_dir,
             commands::workspace::open_file,
+            commands::workspace::read_file_text,
             commands::deck::create_deck,
             commands::deck::open_deck,
             commands::deck::close_deck,

@@ -68,6 +68,7 @@ describe("workspaces", () => {
       kind: "deck",
     });
 
+    await useApp.getState().closeDeck();
     await useApp.getState().openPath("site/index.html");
     expect(useApp.getState().deck).toBeNull();
     expect(useApp.getState().openedFile).toEqual(opened("site/index.html", "webpage"));
@@ -76,6 +77,61 @@ describe("workspaces", () => {
 
     await useApp.getState().openPath("site/index.html");
     expect(calls("open_file")).toHaveLength(2);
+  });
+
+  it("previews any other file over the open deck, which stays open with its chat and unsaved edits", async () => {
+    const useApp = await freshStore(false);
+    workspaceBackend();
+    await useApp.getState().openWorkspace("/ws");
+    await useApp.getState().openPath("talks/q3.html");
+    useApp.setState({ codeDirty: true, running: true, editing: true });
+    await useApp.getState().openPath("notes.md");
+    const deckStays = { deck: TALK, chatKey: TALK.id, codeDirty: true, running: true, editing: true };
+    expect(useApp.getState()).toMatchObject({ ...deckStays, preview: opened("notes.md", "file"), fileRev: 1 });
+    expect(useApp.getState().openedFile?.path).toBe("talks/q3.html");
+    expect(await unsavedAsked()).toBe(false);
+    expect(calls("close_deck")).toEqual([]);
+    // The deck is what reopens with the folder.
+    expect(localStorage.getItem("slopslide.lastFile:/ws")).toBe("talks/q3.html");
+
+    // Another takes its place, by its absolute path as well (a link in the chat); the same one is not read again.
+    await useApp.getState().openPath("/ws/site/index.html");
+    expect(useApp.getState().preview).toEqual(opened("site/index.html", "webpage"));
+    const asked = calls("open_file").length;
+    await useApp.getState().openPath("site/index.html");
+    expect(calls("open_file")).toHaveLength(asked);
+
+    // The open deck's own file goes back to it.
+    await useApp.getState().openPath("talks/q3.html");
+    expect(useApp.getState()).toMatchObject({ ...deckStays, preview: null });
+    expect(calls("open_deck")).toHaveLength(1);
+  });
+
+  it("goes from a preview back to the deck by a slide, a mode, the deck's settings or closing it", async () => {
+    const useApp = await freshStore(false);
+    workspaceBackend();
+    await useApp.getState().openWorkspace("/ws");
+    await useApp.getState().openPath("talks/q3.html");
+    const app = useApp.getState();
+    const first = TALK.slides[0]!.id;
+    for (const back of [
+      () => app.select(first),
+      () => app.activateSlide(first),
+      () => app.selectRelative(1),
+      () => app.setMode("view"),
+      () => app.openDeckSettings(),
+      () => app.openDeckSettings(),
+      () => app.closeFile(),
+    ]) {
+      await app.openPath("notes.md");
+      expect(useApp.getState().preview).not.toBeNull();
+      await back();
+      expect(useApp.getState().preview).toBeNull();
+    }
+    expect(useApp.getState()).toMatchObject({ deck: TALK, slideMode: "settings", settingsReturn: "view" });
+    await app.openPath("notes.md");
+    await app.closeDeck();
+    expect(useApp.getState()).toMatchObject({ deck: null, preview: null, openedFile: null });
   });
 
   it("reports a file that cannot be opened and keeps the open one", async () => {
@@ -94,9 +150,9 @@ describe("workspaces", () => {
     await useApp.getState().openWorkspace("/ws");
     await useApp.getState().openPath("talks/q3.html");
     useApp.setState({ codeDirty: true });
-    const opening = useApp.getState().openPath("site/index.html");
+    const leaving = useApp.getState().closeDeck();
     expect(await answerUnsaved("cancel")).toBe("q3.html");
-    await opening;
+    expect(await leaving).toBe(false);
     expect(useApp.getState().deck).toEqual(TALK);
     const closing = useApp.getState().closeWorkspace();
     await answerUnsaved("cancel");
@@ -432,7 +488,6 @@ describe("each deck's own chat", () => {
     });
     await useApp.getState().openPath("a.html");
     expect(await useApp.getState().closeDeck()).toBe(false);
-    await useApp.getState().openPath("page.html");
     expect(lastError(useApp.getState())).toMatch(/^ws is already open without a deck/);
     expect(useApp.getState()).toMatchObject({ deck: A, chatKey: A.id });
     expect(useApp.getState().openedFile?.path).toBe("a.html");

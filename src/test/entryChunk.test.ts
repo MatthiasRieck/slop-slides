@@ -93,6 +93,7 @@ describe("what the window loads before it shows anything", () => {
   it("leaves out the code editor", () => {
     expect(graph.packages.filter((name) => name.startsWith("@codemirror") || name.startsWith("@lezer"))).toEqual([]);
     expect(graph.files).not.toContain("src/components/CodeView.tsx");
+    expect(graph.files).not.toContain("src/components/files/SourcePreview.tsx");
     expect(graph.files).not.toContain("src/components/code/sourceEditor.ts");
   });
 

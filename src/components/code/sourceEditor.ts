@@ -138,7 +138,8 @@ const slideGutter = gutter({
   initialSpacer: () => new SlideNumberMarker("99", false),
 });
 
-const theme = EditorView.theme({
+/** What the deck's editor looks like, and the source of a previewed file. */
+export const editorTheme = EditorView.theme({
   "&": { height: "100%", fontSize: "12.5px", backgroundColor: "var(--background)", color: "var(--foreground)" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
@@ -239,7 +240,7 @@ export const sourceExtensions: Extension[] = [
   slideMarks,
   refindAfterTyping,
   slideHighlight,
-  theme,
+  editorTheme,
 ];
 
 /** Replaces only the changed middle of the document so scroll and caret stay put. */

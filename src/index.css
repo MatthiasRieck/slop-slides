@@ -70,7 +70,7 @@
   --term-blue: var(--color-blue-700);
   --term-magenta: var(--color-fuchsia-700);
   --term-cyan: var(--color-cyan-700);
-  --term-white: var(--color-neutral-400);
+  --term-white: var(--color-neutral-600);
   --term-bright-black: var(--color-neutral-500);
   --term-bright-red: var(--color-red-600);
   --term-bright-green: var(--color-green-600);
@@ -78,7 +78,7 @@
   --term-bright-blue: var(--color-blue-600);
   --term-bright-magenta: var(--color-fuchsia-600);
   --term-bright-cyan: var(--color-cyan-600);
-  --term-bright-white: var(--color-neutral-300);
+  --term-bright-white: var(--color-neutral-500);
 
   /* On and around slides, whose colors are the deck's: the same in either theme. */
   --stage: var(--color-black);

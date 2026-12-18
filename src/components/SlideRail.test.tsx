@@ -1,7 +1,7 @@
 import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, onTestFinished as afterThis, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deck, FindMatch, Section } from "../lib/api";
-import { flushReviewSave, useApp } from "../store";
+import { flushReviewSave, pastedLookPrompt, useApp } from "../store";
 import { lastError } from "../store/errors";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { invoke } from "../test/tauri";
@@ -12,7 +12,7 @@ import { useSlideKeyboard } from "./stage/useSlideKeyboard";
 const DECK = deckFor(DECK_HTML);
 const withSlides = (...ids: string[]): Deck => ({
   ...DECK,
-  slides: ids.map((id) => ({ id, hash: id, hidden: false, locked: false, moved: false })),
+  slides: ids.map((id) => ({ id, hash: id, hidden: false, locked: false, moved: false, pasted: null })),
 });
 
 beforeEach(() => {
@@ -1421,6 +1421,110 @@ describe("the menu of a right-click", () => {
     fireEvent.contextMenu(thumb(1));
     expect(choice(/^Move up/).title).toBe("Clear the search to reorder");
     act(() => useApp.getState().clearSearch());
+  });
+
+  describe("on a slide pasted with another deck's styles", () => {
+    const P = "pasted-3f9a2c";
+    /** The deck with `outro` pasted from another deck, `mark` written into its tag, and `also` pasted as it was. */
+    const pastedDeck = (mark = "", also: string[] = []) => {
+      const paste = (html: string, id: string, attrs = "") =>
+        html.replace(`<section class="slide" id="${id}">`, `<section class="slide ${P}" id="${id}"${attrs}>`);
+      return deckFor(also.reduce((html, id) => paste(html, id), paste(DECK_HTML, "outro", mark)));
+    };
+    beforeEach(() => useApp.setState({ deck: pastedDeck(), running: false, composerFill: null }));
+    afterEach(() => useApp.setState({ running: false, composerFill: null }));
+    const labels = () =>
+      menu()
+        .getAllByRole("menuitem")
+        .map((b) => b.textContent);
+
+    it("offers this deck's style and a fix by the agent, last, and neither on a slide of the deck's own", () => {
+      render(<SlideRail />);
+      fireEvent.contextMenu(thumb(3));
+      expect(labels().slice(-3)).toEqual(["Start section here", "Use this deck's style", "Fix pasted styles…"]);
+      expect(off("Use this deck's style")).toBe(false);
+      expect(off("Fix pasted styles…")).toBe(false);
+      // They are a group of their own.
+      expect(choice("Use this deck's style").previousElementSibling?.getAttribute("role")).toBe("separator");
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      fireEvent.contextMenu(thumb(1));
+      expect(labels().at(-1)).toBe("Start section here");
+      expect(menu().queryByRole("menuitem", { name: "Use this deck's style" })).toBeNull();
+      expect(menu().queryByRole("menuitem", { name: "Fix pasted styles…" })).toBeNull();
+    });
+
+    it("gives the slide this deck's style, as a change of the deck", async () => {
+      const released = deckFor(DECK_HTML, "2");
+      invoke.mockImplementation(async (command: string) =>
+        command === "release_pasted_slides" ? edit(released) : null,
+      );
+      render(<SlideRail />);
+      fireEvent.contextMenu(thumb(3));
+      await act(async () => fireEvent.click(choice("Use this deck's style")));
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith("release_pasted_slides", { id: DECK.id, slides: ["outro"] }),
+      );
+      await waitFor(() => expect(useApp.getState().deck).toEqual(released));
+      expect(screen.queryByRole("menu")).toBeNull();
+      // It is the deck's own slide now: the menu has no more to offer for it.
+      fireEvent.contextMenu(thumb(3));
+      expect(labels().at(-1)).toBe("Start section here");
+    });
+
+    it("prepares a message for the agent about the slide, for the user to send", () => {
+      render(<SlideRail />);
+      fireEvent.contextMenu(thumb(3));
+      fireEvent.click(choice("Fix pasted styles…"));
+      expect(useApp.getState().composerFill?.text).toBe(pastedLookPrompt(["outro"], P));
+      expect(invoke).not.toHaveBeenCalledWith("send_message", expect.anything());
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("is about the picked slides that were pasted and are not locked", async () => {
+      useApp.setState({ deck: pastedDeck(" data-locked", ["intro"]) });
+      invoke.mockResolvedValue(edit(useApp.getState().deck));
+      render(<SlideRail />);
+      act(() => useApp.getState().pickSlides(["intro", "#2", "outro"]));
+      fireEvent.contextMenu(thumb(2));
+      fireEvent.click(choice("Fix pasted styles…"));
+      expect(useApp.getState().composerFill?.text).toBe(pastedLookPrompt(["intro"], P));
+      fireEvent.contextMenu(thumb(2));
+      await act(async () => fireEvent.click(choice("Use this deck's style")));
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith("release_pasted_slides", { id: DECK.id, slides: ["intro"] }),
+      );
+    });
+
+    it("does not ask the agent while it is at work, and says so, but still takes this deck's style", () => {
+      useApp.setState({ running: true });
+      render(<SlideRail />);
+      fireEvent.contextMenu(thumb(3));
+      expect(off("Fix pasted styles…")).toBe(true);
+      expect(choice("Fix pasted styles…").title).toBe("The agent is at work; ask once it is done");
+      expect(off("Use this deck's style")).toBe(false);
+      fireEvent.click(choice("Fix pasted styles…"));
+      expect(useApp.getState().composerFill).toBeNull();
+    });
+
+    it("leaves a locked slide's styles alone, and says why", () => {
+      useApp.setState({ deck: pastedDeck(" data-locked"), running: true });
+      render(<SlideRail />);
+      fireEvent.contextMenu(thumb(3));
+      for (const name of ["Use this deck's style", "Fix pasted styles…"]) {
+        expect(off(name)).toBe(true);
+        expect(choice(name).title).toBe("This slide is locked");
+        fireEvent.click(choice(name));
+      }
+      expect(invoke).not.toHaveBeenCalledWith("release_pasted_slides", expect.anything());
+      expect(useApp.getState().composerFill).toBeNull();
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      // Picked along with a slide that is free, the pasted one is still locked.
+      act(() => useApp.getState().pickSlides(["#2", "outro"]));
+      fireEvent.contextMenu(thumb(2));
+      expect(off(/^Delete/)).toBe(false);
+      expect(choice("Use this deck's style").title).toBe("The pasted slide is locked");
+      expect(choice("Fix pasted styles…").title).toBe("The pasted slide is locked");
+    });
   });
 
   describe("on a section's header", () => {

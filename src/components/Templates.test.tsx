@@ -156,7 +156,10 @@ describe("LayoutPicker", () => {
   it("adds the layout's slide to an empty deck without a style, giving it the template's style", async () => {
     const empty = { ...DECK, slides: [], template: null };
     const styled = { ...empty, template: "swiss" };
-    const added = { ...styled, slides: [{ id: "quote", hash: "q", hidden: false, locked: false, moved: false }] };
+    const added = {
+      ...styled,
+      slides: [{ id: "quote", hash: "q", hidden: false, locked: false, moved: false, pasted: null }],
+    };
     useApp.setState({ deck: empty, selected: null });
     invoke.mockImplementation(async (command: string) => {
       if (command === "apply_template") return styled;

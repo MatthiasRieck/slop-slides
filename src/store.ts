@@ -46,6 +46,7 @@ export {
   addLayoutPrompt,
   changeLayoutPrompt,
   lintFixPrompt,
+  pastedLookPrompt,
   stylePrompt,
   TIDY_ELEMENT_PROMPT,
   TIDY_PROMPT,

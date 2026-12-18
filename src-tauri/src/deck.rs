@@ -26,15 +26,17 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::bring_assets;
+use crate::clipboard::CopiedSlides;
 use crate::comments::{self, Comments};
 use crate::deck_cache::{self, Cached};
 use crate::error::{Error, Result};
-use crate::files::{atomic_write_stamped, unique_dir};
+use crate::files::{atomic_write_stamped, canonical_file, unique_dir};
 use crate::find;
 use crate::guard::{self, read_guard, refresh_guard};
 use crate::html;
 use crate::lint;
 use crate::narration;
+use crate::pasted_styles::{self, TargetFacts};
 use crate::review::{self, Review};
 use crate::size::{SizeInfo, SlideSize, SIZE_META};
 use crate::stamp::Stamp;
@@ -57,6 +59,10 @@ pub struct Slide {
     pub moved: bool,
     /// Can be changed by neither the user nor the agent until it is unlocked.
     pub locked: bool,
+    /// The class of the block of pasted styles it is styled by (`pasted-3f9a2c`), for a slide
+    /// pasted from another deck with that deck's styles (see [`paste_slides`]); None for a
+    /// slide of the deck's own style.
+    pub pasted: Option<String>,
     /// What is said over the slide, as plain text; empty without any (see [`html::narration`]).
     pub narration: String,
     /// What the presenter reads alongside it, as plain text; empty without any (see [`html::notes`]).
@@ -257,6 +263,7 @@ impl Parsed {
                 hidden: span.hidden.is_some(),
                 locked: span.locked.is_some(),
                 moved: content.moved,
+                pasted: content.pasted.clone(),
                 narration: content.narration.clone(),
                 notes: content.notes.clone(),
                 time: span
@@ -518,7 +525,10 @@ pub fn apply_template(
     })
 }
 
-/// Inserts a copy of the template's slide `slide` after `after` (or at the end).
+/// Inserts a copy of the template's slide `slide` after `after` (or at the end). A slide that
+/// was pasted into the template's deck with another deck's styles (see [`paste_slides`])
+/// brings the block it is styled by, as the template has it, unless the deck has it or the
+/// block holds styles for more than its slides.
 pub fn add_template_slide(
     file: &Path,
     after: Option<String>,
@@ -526,41 +536,323 @@ pub fn add_template_slide(
     slide: &str,
 ) -> Result<(Deck, String)> {
     edit_with(file, |s| {
-        html::copy_slide(s, after.as_deref(), template, slide)
+        let (out, id) = html::copy_slide(s, after.as_deref(), template, slide)?;
+        let class = html::pasted_class(html::slide_markup(template, slide)?);
+        // A template is a deck from somewhere: its block is taken when it is for its slides
+        // alone (see [`pasted_styles::is_scoped`]).
+        let scoped = |class: &str| {
+            html::pasted_block(template, class)
+                .is_some_and(|block| pasted_styles::is_scoped(&template[block.css], class))
+        };
+        Ok(match class {
+            Some(class) if scoped(&class) => (with_pasted_block_of(out, template, &class), id),
+            _ => (out, id),
+        })
     })
 }
 
-/// Inserts `slides`, the markup of slides copied from deck `from` (this one or another), after
-/// `after`, one after the other, all in one write. Their assets come along into this deck's
-/// `assets/` (see [`crate::assets::bring_assets`]).
+/// What a paste of slides did (see [`paste_slides`]). The deck's history takes it back.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PastedSlides {
+    pub deck: Deck,
+    /// Ids of the slides it added.
+    pub created: Vec<String>,
+    /// The class of the block of pasted styles the slides are styled by (see [`Slide::pasted`]),
+    /// when they came from another deck and its styles came along; None when they take this
+    /// deck's styles as they are.
+    pub styles: Option<String>,
+    /// The slide size of the deck they came from, as its meta names it (`1920x1080`), when
+    /// this deck's canvas is another: they were laid out for that one.
+    pub source_size: Option<String>,
+}
+
+/// The styles a paste scopes to the slides it brings (see [`paste_slides`]): how the slides
+/// are fitted to the block that holds them (see [`pasted_styles::adopt`]).
+struct ScopedStyles {
+    /// What names the stylesheet (see [`pasted_styles::hash`]).
+    hash: String,
+    /// The class of its block.
+    class: String,
+    renaming: bool,
+    keyframes: Vec<String>,
+}
+
+impl ScopedStyles {
+    /// `styles`, another deck's, as the deck `html` takes them for slides pasted into it: the
+    /// deck with their block, unless it has that from an earlier paste, and how the slides
+    /// are fitted to it. `brought` brings the assets of what it is given. None when the block
+    /// cannot be written, so that no slide is fitted to one that is not there.
+    fn of(
+        styles: &str,
+        html: &str,
+        brought: impl Fn(&str) -> std::result::Result<String, String>,
+    ) -> std::result::Result<Option<(String, Self)>, String> {
+        let hash = pasted_styles::hash(styles);
+        let class = pasted_styles::scope_class(&hash);
+        let with_block = match html::pasted_block(html, &class) {
+            Some(_) => html.to_string(),
+            None => {
+                let css = pasted_styles::scope(styles, &hash, &TargetFacts::of_deck(html));
+                // What scoping gives is scoped; nothing else is written, whatever came in.
+                if !pasted_styles::is_scoped(&css, &class) {
+                    return Ok(None);
+                }
+                match html::insert_pasted_block(html, &class, &brought(&css)?) {
+                    Some(with_block) => with_block,
+                    None => return Ok(None),
+                }
+            }
+        };
+        let scoped = Self {
+            class,
+            renaming: pasted_styles::renames_classes(styles),
+            keyframes: pasted_styles::keyframes(styles),
+            hash,
+        };
+        Ok(Some((with_block, scoped)))
+    }
+}
+
+/// `css` without the names of the `assets/…` files it shows.
+fn without_asset_names(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut at = 0;
+    for (range, _) in html::asset_refs(css) {
+        out.push_str(&css[at..range.start]);
+        at = range.end;
+    }
+    out.push_str(&css[at..]);
+    out
+}
+
+/// Whether `styles`, the own styles of the deck `from`, and `own`, those of the deck `file`,
+/// are one design: the same but for white space, or the same but for that, for where their
+/// `@import` rules stand and for the names of the `assets/…` files they show, when those
+/// files hold the same. A deck that took a design whole has it so: written as one stylesheet
+/// (see [`html::replace_own_styles`]), its assets under the names they were brought by (see
+/// [`bring_assets`]). Slides going between such a deck and the one its design is from need
+/// no styles, either way. Nothing is copied for the asking.
+fn same_design(styles: &str, from: Option<&Path>, own: &str, file: &Path) -> bool {
+    if pasted_styles::same_styles(styles, own) {
+        return true;
+    }
+    // Without the deck the styles are from, there are no files to compare.
+    let Some(from) = from else {
+        return false;
+    };
+    let (taken, own) = (html::imports_first(styles), html::imports_first(own));
+    if !pasted_styles::same_styles(&without_asset_names(&taken), &without_asset_names(&own)) {
+        return false;
+    }
+    let file_of = |deck: &Path, rel: &str| {
+        let dir = if deck.is_dir() { deck } else { folder(deck) };
+        resolve_in_deck(dir, rel)
+            .ok()
+            .and_then(|path| fs::read(path).ok())
+    };
+    let (theirs, ours) = (html::asset_refs(&taken), html::asset_refs(&own));
+    theirs.len() == ours.len()
+        && theirs.iter().zip(&ours).all(|((_, theirs), (_, ours))| {
+            match (file_of(from, theirs), file_of(file, ours)) {
+                (Some(theirs), Some(ours)) => theirs == ours,
+                // A file neither deck has is named as it was: it is not brought.
+                (None, None) => theirs == ours,
+                _ => false,
+            }
+        })
+}
+
+/// Whether `css` would end the `<style>` element it is written into. A clipboard may hold
+/// anything; such styles are not brought.
+fn ends_style(css: &str) -> bool {
+    html::find_ci(css, 0, "</style").is_some()
+}
+
+/// Inserts the slides `copied` from a deck (this one or another) after `after`, one after the
+/// other, all in one write. Their assets come along into this deck's `assets/` (see
+/// [`crate::assets::bring_assets`]).
+///
+/// Slides from another deck file bring that deck's styles (see [`CopiedSlides::styles`]), to
+/// look here as they did there:
+/// - a deck without slides takes them whole, in place of its own: it becomes a deck of that
+///   design (and names its template), keeping its title, slide size and instructions;
+/// - a deck of the same design needs none of them (see [`same_design`]): one whose own
+///   styles are the same but for white space, or one that took them whole before;
+/// - any other deck gets them as a block of pasted styles, scoped to a class the pasted slides
+///   are given (see [`crate::pasted_styles`]). One block serves every paste from that deck.
+///
+/// Slides that carry such a class already (they were pasted into the deck they are copied
+/// from) are left as they are, and need none of that deck's styles. The block they are styled
+/// by comes along as it is (see [`CopiedSlides::blocks`]) unless this deck has it: also within
+/// one deck, where cutting the last of them took the block out. From another deck it comes
+/// with the fonts it left to that deck's own styles (see [`pasted_styles::completed`]).
+///
+/// A clipboard may hold anything. Styles that would end their `<style>` element, or are
+/// nested deeper than they are read (see [`pasted_styles::too_deep`]), are not brought, and
+/// a block is written only when all of it is scoped to its class (see
+/// [`pasted_styles::is_scoped`]); the slides go in without, and the lint says what a slide
+/// that names a block is missing.
 pub fn paste_slides(
     file: &Path,
     after: Option<String>,
-    from: Option<&Path>,
-    slides: &[String],
-) -> Result<RailEdit> {
-    if slides.is_empty() {
+    copied: &CopiedSlides,
+) -> Result<PastedSlides> {
+    if copied.slides.is_empty() {
         return Err(Error::msg("The clipboard holds no slide."));
     }
-    let slides = slides
+    let from = copied.deck.as_deref();
+    // Two decks in one folder share their assets, but each has its own styles. A deck that is
+    // gone is not this one.
+    let other = !from.is_some_and(|from| canonical_file(from) == canonical_file(file));
+    let slides = copied
+        .slides
         .iter()
         .map(|markup| match from {
             Some(from) => bring_assets(markup, from, file),
             None => Ok(markup.clone()),
         })
         .collect::<Result<Vec<_>>>()?;
-    rail_edit(file, |s| {
+    // What `css` of the other deck becomes here: its fonts and pictures come along.
+    let brought = |css: &str| match from {
+        Some(from) if other => bring_assets(css, from, file).map_err(|e| e.to_string()),
+        _ => Ok(css.to_string()),
+    };
+    // The other deck's own styles.
+    let source_styles = copied.styles.as_deref().filter(|styles| {
+        other
+            && !styles.trim().is_empty()
+            && !ends_style(styles)
+            && !pasted_styles::too_deep(styles)
+    });
+    // They are for the slides that no block styles: one that only passed through that deck
+    // has its own.
+    let needs_styles = slides.iter().any(|m| html::pasted_class(m).is_none());
+    let styles = source_styles.filter(|_| needs_styles);
+    let (deck, (created, class, source_size)) = edit_with(file, |s| {
+        let whole = styles.filter(|_| html::find_slides(s).is_empty());
         let mut out = s.to_string();
+        let mut scoped = None;
+        if let Some(styles) = styles.filter(|_| whole.is_none()) {
+            let same = same_design(styles, from, &pasted_styles::own_styles(s), file);
+            if !same {
+                if let Some((with_block, fitted)) = ScopedStyles::of(styles, s, brought)? {
+                    out = with_block;
+                    scoped = Some(fitted);
+                }
+            }
+        }
+
         let mut after = after;
         let mut created = Vec::with_capacity(slides.len());
+        // The class of pasted styles each pasted slide carries.
+        let mut classes = Vec::new();
         for markup in &slides {
-            let (next, id) = html::paste_slide(&out, after.as_deref(), markup)?;
+            let markup = match (&scoped, html::pasted_class(markup)) {
+                (_, Some(class)) => {
+                    classes.push(class);
+                    markup.clone()
+                }
+                (Some(scoped), None) => {
+                    classes.push(scoped.class.clone());
+                    pasted_styles::adopt(markup, &scoped.hash, scoped.renaming, &scoped.keyframes)
+                }
+                (None, None) => markup.clone(),
+            };
+            let (next, id) = html::paste_slide(&out, after.as_deref(), &markup)?;
             out = next;
             after = Some(id.clone());
             created.push(id);
         }
-        Ok((out, created))
+
+        if let Some(styles) = whole {
+            if let Some(styled) = html::replace_own_styles(&out, &brought(styles)?) {
+                let template = copied.template.as_deref();
+                out = html::set_template(&styled, template.filter(|id| templates::is_valid_id(id)));
+            }
+        }
+        // The blocks the slides were styled by where they were copied, as they were there.
+        for (class, css) in &copied.blocks {
+            let missing = classes.contains(class) && html::pasted_block(&out, class).is_none();
+            if !missing || !pasted_styles::is_scoped(css, class) {
+                continue;
+            }
+            let css = css.trim_end().trim_start_matches(['\n', '\r']);
+            // What the block left to the deck it was made for is in that deck's own styles.
+            let completed = source_styles
+                .map(|styles| pasted_styles::completed(css, styles, &TargetFacts::of_deck(&out)))
+                .filter(|completed| pasted_styles::is_scoped(completed, class));
+            let css = brought(completed.as_deref().unwrap_or(css))?;
+            if let Some(with_block) = html::insert_pasted_block(&out, class, &css) {
+                out = with_block;
+            }
+        }
+
+        let class = classes
+            .into_iter()
+            .find(|class| other && html::pasted_block(&out, class).is_some());
+        let source_size = copied
+            .size
+            .as_deref()
+            .filter(|_| other)
+            .and_then(SlideSize::parse)
+            .filter(|size| size.pixels() != html::slide_size(s).pixels())
+            .map(|size| size.to_string());
+        Ok((out, (created, class, source_size)))
+    })?;
+    Ok(PastedSlides {
+        deck,
+        created,
+        styles: class,
+        source_size,
     })
+}
+
+/// Gives `slides` that were pasted with another deck's styles (see [`paste_slides`]) this
+/// deck's own, all in one write: each is taken off the block of pasted styles it carries the
+/// class of (see [`pasted_styles::release`]), and a block that styles no slide any more goes.
+/// Locked slides, and slides of the deck's own style, are left as they are.
+pub fn release_pasted_slides(file: &Path, slides: &[String]) -> Result<RailEdit> {
+    rail_edit(file, |s| {
+        let spans = html::find_slides(s);
+        let mut picked = Vec::with_capacity(slides.len());
+        for slide in slides {
+            let span = spans.iter().find(|s| s.id.as_deref() == Some(slide));
+            picked.push(span.ok_or_else(|| format!("Slide not found: {slide}"))?);
+        }
+        // From the last one back, so the places of those before it stay.
+        picked.sort_by_key(|span| std::cmp::Reverse(span.range.start));
+        picked.dedup_by_key(|span| span.range.start);
+        let mut out = s.to_string();
+        for span in picked.into_iter().filter(|span| span.locked.is_none()) {
+            let markup = &s[span.range.clone()];
+            let class = html::pasted_class(markup);
+            if let Some(hash) = class.as_deref().and_then(pasted_styles::hash_of) {
+                out.replace_range(span.range.clone(), &pasted_styles::release(markup, hash));
+            }
+        }
+        Ok((prune_pasted(out), Vec::new()))
+    })
+}
+
+/// `html` with the block of pasted styles for `class` as `source` has it (an earlier version
+/// of the deck, a template), when `html` has none and `source` has one.
+fn with_pasted_block_of(html: String, source: &str, class: &str) -> String {
+    let block = html::pasted_block(source, class);
+    let css = block.map(|block| &source[block.css]);
+    // None when the deck has the block.
+    css.and_then(|css| html::insert_pasted_block(&html, class, css))
+        .unwrap_or(html)
+}
+
+/// `html` without the blocks of pasted styles whose class none of its slides carries any more
+/// (see [`html::prune_pasted_blocks`]): what removing slides leaves behind. The app takes out
+/// what it put in, in the same write, so undoing that brings the block back with the slide.
+fn prune_pasted(html: String) -> String {
+    if html::pasted_blocks(&html).is_empty() {
+        return html;
+    }
+    html::prune_pasted_blocks(&html)
 }
 
 /// Puts a copy of each of `slides` right after it, all in one write.
@@ -752,7 +1044,9 @@ pub fn delete_section(file: &Path, index: usize) -> Result<Deck> {
     edit(file, |s| html::delete_section(s, index))
 }
 
-/// Deletes `slides` along with their review marks and comments, all in one write; none if any is locked.
+/// Deletes `slides` along with their review marks and comments, and with the blocks of pasted
+/// styles only they were styled by (see [`paste_slides`]), all in one write; none if any is
+/// locked.
 pub fn delete_slides(file: &Path, slides: &[String]) -> Result<RailEdit> {
     let (written, ()) = rewrite(file, |deck| {
         if let Some(locked) = slides.iter().find(|s| deck.parsed().is_locked(s)) {
@@ -760,7 +1054,7 @@ pub fn delete_slides(file: &Path, slides: &[String]) -> Result<RailEdit> {
         }
         let ids = slides.iter().map(String::as_str);
         let out = html::edit_slides(deck.source(), ids, |_, slide| slide.delete())?;
-        Ok((prune_review(&out).unwrap_or(out), ()))
+        Ok((prune_pasted(prune_review(&out).unwrap_or(out)), ()))
     })?;
     Ok(RailEdit {
         deck: written.parsed().deck(file),
@@ -769,13 +1063,23 @@ pub fn delete_slides(file: &Path, slides: &[String]) -> Result<RailEdit> {
 }
 
 /// Writes `source` over the deck, as a change that can be undone. Locked `slides` refuse it, and
-/// review marks and comments of slides that went with it are dropped.
+/// review marks and comments of slides that went with it are dropped. So are the blocks of
+/// pasted styles (see [`paste_slides`]) no slide carries the class of when the change is to
+/// `slide`: taking back the paste of a slide takes back the styles it brought. A change to
+/// the deck's styles, or to the whole deck, is written as it is given.
 pub fn restore(file: &Path, slide: Option<&str>, source: String) -> Result<RailEdit> {
     let (written, ()) = rewrite(file, |deck| {
         if let Some(slide) = slide.filter(|slide| deck.parsed().is_locked(slide)) {
             return Err(locked_message(slide));
         }
-        Ok((prune_review(&source).unwrap_or(source), ()))
+        let source = prune_review(&source).unwrap_or(source);
+        Ok((
+            match slide {
+                Some(_) => prune_pasted(source),
+                None => source,
+            },
+            (),
+        ))
     })?;
     Ok(RailEdit {
         deck: written.parsed().deck(file),
@@ -833,10 +1137,16 @@ pub fn update_slide(file: &Path, slide: &str, markup: &str, base: &str) -> Resul
 /// Puts `slides` back as they are in `version`, an earlier version of the deck, all in one
 /// write. Slides it does not have, or the deck no longer has, are left alone; none if any of
 /// them is locked.
+///
+/// A slide that was styled by a block of pasted styles then (see [`paste_slides`]) and took
+/// the deck's own style since gets its block back as `version` has it, when the deck gave it
+/// up; a block whose last slide is put back without its class goes.
 pub fn restore_slides(file: &Path, version: &str, slides: &[String]) -> Result<Deck> {
     let old = html::find_slides(version);
     edit(file, |source| {
         let mut out = source.to_string();
+        // The classes of pasted styles the slides put back carry.
+        let mut classes = Vec::new();
         for slide in slides {
             let Some(span) = old.iter().find(|s| s.id.as_deref() == Some(slide.as_str())) else {
                 continue;
@@ -848,9 +1158,14 @@ pub fn restore_slides(file: &Path, version: &str, slides: &[String]) -> Result<D
                 continue;
             }
             ensure_unlocked(&out, slide)?;
-            out = html::replace_slide(&out, slide, &version[span.range.clone()])?.0;
+            let markup = &version[span.range.clone()];
+            out = html::replace_slide(&out, slide, markup)?.0;
+            classes.extend(html::pasted_class(markup));
         }
-        Ok(out)
+        for class in classes {
+            out = with_pasted_block_of(out, version, &class);
+        }
+        Ok(prune_pasted(out))
     })
 }
 
@@ -1027,36 +1342,33 @@ mod tests {
         fs::create_dir_all(folder(&from).join("assets")).unwrap();
         fs::write(folder(&from).join("assets/Photo.PNG"), b"photo").unwrap();
         let markup = r#"<section class="slide" id="a"><img src="assets/Photo.PNG"></section>"#;
-        let pasted = paste_slides(&to, Some("a".into()), Some(&from), &[markup.into()]).unwrap();
+        let pasted = paste_slides(&to, Some("a".into()), &clip(Some(&from), &[markup])).unwrap();
         assert_eq!(pasted.created, ["a-2"]);
-        assert_eq!(
-            pasted
-                .deck
-                .slides
-                .iter()
-                .map(|s| s.id.as_str())
-                .collect::<Vec<_>>(),
-            ["a", "a-2"]
-        );
+        assert_eq!(slide_ids(&pasted.deck), ["a", "a-2"]);
+        // Slides copied before styles came along, or from a deck without any, bring none.
+        assert_eq!((pasted.styles, pasted.source_size), (None, None));
         let html = read_html(&to).unwrap();
         assert!(html.contains(r#"<section class="slide" id="a-2"><img src="assets/photo.png">"#));
         assert!(folder(&to).join("assets/photo.png").is_file());
-        assert!(paste_slides(&to, None, None, &["<p>x</p>".into()]).is_err());
-        assert!(paste_slides(&to, None, None, &[]).is_err());
+        assert!(paste_slides(&to, None, &clip(None, &["<p>x</p>"])).is_err());
+        assert!(paste_slides(&to, None, &clip(None, &[])).is_err());
     }
 
     #[test]
     fn pastes_several_slides_one_after_the_other_in_one_write() {
         let deck = TempDeck::new(THREE);
-        let copied = [
-            r#"<section class="slide" id="x">X</section>"#.to_string(),
-            r#"<section class="slide" id="a">A again</section>"#.to_string(),
-        ];
-        let pasted = paste_slides(&deck.file(), Some("a".into()), None, &copied).unwrap();
+        let copied = clip(
+            None,
+            &[
+                r#"<section class="slide" id="x">X</section>"#,
+                r#"<section class="slide" id="a">A again</section>"#,
+            ],
+        );
+        let pasted = paste_slides(&deck.file(), Some("a".into()), &copied).unwrap();
         assert_eq!(pasted.created, ["x", "a-2"]);
         assert_eq!(slide_ids(&pasted.deck), ["a", "x", "a-2", "b", "c"]);
         // Without a slide to go after, they go to the end, still in their order.
-        let ended = paste_slides(&deck.file(), None, None, &copied).unwrap();
+        let ended = paste_slides(&deck.file(), None, &copied).unwrap();
         assert_eq!(ended.created, ["x-2", "a-3"]);
         assert_eq!(
             slide_ids(&ended.deck),
@@ -1064,9 +1376,1061 @@ mod tests {
         );
         // A clip that is no slide pastes none of them.
         let before = deck.html();
-        let broken = [copied[0].clone(), "<p>x</p>".to_string()];
-        assert!(paste_slides(&deck.file(), None, None, &broken).is_err());
+        let broken = clip(None, &[copied.slides[0].as_str(), "<p>x</p>"]);
+        assert!(paste_slides(&deck.file(), None, &broken).is_err());
         assert_eq!(deck.html(), before);
+    }
+
+    /// Slides as a clipboard from before styles came along holds them: their markup and the
+    /// deck they are from.
+    fn clip(from: Option<&Path>, slides: &[&str]) -> CopiedSlides {
+        CopiedSlides {
+            deck: from.map(Path::to_path_buf),
+            slides: slides.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The `slides` of the deck `file` as copying them puts them on the clipboard.
+    fn copy(file: &Path, slides: &[&str]) -> CopiedSlides {
+        let source = read_html(file).unwrap();
+        let (html, _) = crate::clipboard::slides_clip(file, &source, &ids(slides)).unwrap();
+        crate::clipboard::copied_slides(&html).unwrap()
+    }
+
+    /// A deck with `head` after its title and `slides` in it, with the player runtime.
+    fn styled(title: &str, head: &str, slides: &str) -> String {
+        html::ensure_runtime(&format!(
+            "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <title>{title}</title>\n{head}</head>\n<body>\n  <main class=\"deck\">\n{slides}  </main>\n</body>\n</html>\n"
+        ))
+    }
+
+    const DARK_STYLE: &str = concat!(
+        "  <style>\n",
+        "    :root { --bg: #111; --ink: #eee; }\n",
+        "    .slide { background: var(--bg); color: var(--ink); }\n",
+        "    .slide .eyebrow { letter-spacing: 0.2em; }\n",
+        "    .hero { background: url(assets/Photo.PNG); }\n",
+        "    @keyframes rise { from { opacity: 0; } }\n",
+        "    .slide.active .reveal { animation: rise 0.5s both; }\n",
+        "  </style>\n",
+    );
+    const DARK_TITLE: &str = r#"<section class="slide layout-title" id="title"><p class="eyebrow reveal">Hi</p><div class="hero"></div></section>"#;
+    const DARK_MORE: &str = r#"<section class="slide" id="more"><h1>More</h1></section>"#;
+    const LIGHT_STYLE: &str = concat!(
+        "  <style>\n",
+        "    :root { --bg: #fff; --ink: #111; }\n",
+        "    .slide { background: var(--bg); color: var(--ink); }\n",
+        "    .slide .eyebrow { border: 4px solid; }\n",
+        "  </style>\n",
+    );
+    const LIGHT_INTRO: &str =
+        r#"<section class="slide" id="intro"><p class="eyebrow">Light</p></section>"#;
+
+    impl TempLib {
+        /// The deck `dark/deck.html`: a design of its own (it names the template `swiss`), two
+        /// slides, and a picture its styles show.
+        fn dark(&self) -> PathBuf {
+            let head =
+                format!("  <meta name=\"slopslide-template\" content=\"swiss\">\n{DARK_STYLE}");
+            let slides = format!("    {DARK_TITLE}\n    {DARK_MORE}\n");
+            let dir = self.add("dark", &styled("Dark", &head, &slides));
+            fs::create_dir_all(dir.join("assets")).unwrap();
+            fs::write(dir.join("assets/Photo.PNG"), b"photo").unwrap();
+            dir.join(DECK_FILE)
+        }
+
+        /// The deck `<name>/deck.html`: another design, one slide.
+        fn light(&self, name: &str) -> PathBuf {
+            let slides = format!("    {LIGHT_INTRO}\n");
+            self.add(name, &styled("Light", LIGHT_STYLE, &slides))
+                .join(DECK_FILE)
+        }
+    }
+
+    /// The class the styles of the deck `file` are scoped to in the decks its slides are
+    /// pasted into.
+    fn scope_class_of(file: &Path) -> String {
+        let styles = pasted_styles::own_styles(&read_html(file).unwrap());
+        pasted_styles::scope_class(&pasted_styles::hash(&styles))
+    }
+
+    /// The blocks of pasted styles in the deck `file`: their classes and what they hold.
+    fn blocks(file: &Path) -> Vec<(String, String)> {
+        let html = read_html(file).unwrap();
+        html::pasted_blocks(&html)
+            .into_iter()
+            .map(|block| (block.class, html[block.css].to_string()))
+            .collect()
+    }
+
+    /// The class of pasted styles each slide of `deck` carries.
+    fn pasted_classes(deck: &Deck) -> Vec<Option<&str>> {
+        deck.slides.iter().map(|s| s.pasted.as_deref()).collect()
+    }
+
+    /// What the lint finds in the deck `file`, without the lines, which a block in `<head>`
+    /// moves.
+    fn findings(file: &Path) -> Vec<(&'static str, Option<String>, String)> {
+        let issues = lint(file, None).unwrap();
+        issues
+            .into_iter()
+            .map(|i| (i.rule, i.slide, i.message))
+            .collect()
+    }
+
+    #[test]
+    fn slides_pasted_into_another_deck_bring_its_styles_as_a_block() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        assert_eq!(findings(&light), []);
+        let class = scope_class_of(&dark);
+        let hash = pasted_styles::hash_of(&class).unwrap();
+
+        let pasted = paste_slides(&light, Some("intro".into()), &copy(&dark, &["title"])).unwrap();
+        assert_eq!(pasted.created, ["title"]);
+        assert_eq!(pasted.styles.as_deref(), Some(class.as_str()));
+        assert_eq!(pasted.source_size, None);
+        assert_eq!(slide_ids(&pasted.deck), ["intro", "title"]);
+        assert_eq!(pasted_classes(&pasted.deck), [None, Some(class.as_str())]);
+
+        // The slide carries the block's class, and its own classes the name the block gives
+        // them; the classes the app knows keep theirs.
+        let html = read_html(&light).unwrap();
+        let slide = format!(
+            r#"<section class="slide {class} layout-title-{hash}" id="title"><p class="eyebrow-{hash} reveal">Hi</p><div class="hero-{hash}"></div></section>"#
+        );
+        assert_eq!(html::slide_markup(&html, "title").unwrap(), slide);
+        // One block, the last thing in <head>, after the deck's own styles, which stay.
+        let [(block, css)] = blocks(&light).try_into().unwrap();
+        assert_eq!(block, class);
+        let range = html::pasted_block(&html, &class).unwrap().range;
+        assert!(html[..range.start].ends_with(&format!("{LIGHT_STYLE}  ")));
+        assert!(html[range.end..].starts_with("\n</head>"));
+        assert!(html.contains(&format!("    {LIGHT_INTRO}\n")));
+        // The other deck's rules, for the pasted slides alone, under the names they have there.
+        for rule in [
+            format!(":where(.slide).{class} {{ --bg: #111; --ink: #eee; }}"),
+            format!(".slide.{class} {{ background: var(--bg); color: var(--ink); }}"),
+            format!(".slide.{class} .eyebrow-{hash} {{ letter-spacing: 0.2em; }}"),
+            format!("@keyframes rise-{hash} {{ from {{ opacity: 0; }} }}"),
+            format!(".slide.{class}.active .reveal {{ animation: rise-{hash} 0.5s both; }}"),
+        ] {
+            assert!(css.contains(&rule), "{rule}\n{css}");
+        }
+        // The picture the styles show came along with them.
+        assert!(css.contains("url(assets/photo.png)"), "{css}");
+        assert_eq!(
+            fs::read(folder(&light).join("assets/photo.png")).unwrap(),
+            b"photo"
+        );
+        // The lint has nothing to say about the block or the slide.
+        assert_eq!(findings(&light), []);
+    }
+
+    #[test]
+    fn pasting_twice_from_one_deck_shares_one_block() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        let class = scope_class_of(&dark);
+        paste_slides(&light, None, &copy(&dark, &["title"])).unwrap();
+        // The block is the agent's to mend; what it changed there stays.
+        let mended = read_html(&light)
+            .unwrap()
+            .replace("letter-spacing: 0.2em", "letter-spacing: 0.3em");
+        fs::write(&light, &mended).unwrap();
+        let block = blocks(&light);
+        assert!(block[0].1.contains("letter-spacing: 0.3em"));
+
+        let again = paste_slides(&light, None, &copy(&dark, &["more", "title"])).unwrap();
+        assert_eq!(again.created, ["more", "title-2"]);
+        assert_eq!(again.styles.as_deref(), Some(class.as_str()));
+        assert_eq!(
+            pasted_classes(&again.deck),
+            [None, Some(&*class), Some(&*class), Some(&*class)]
+        );
+        assert_eq!(blocks(&light), block);
+        assert_eq!(findings(&light), []);
+    }
+
+    #[test]
+    fn a_deck_without_slides_takes_the_styles_of_the_slides_pasted_into_it() {
+        let lib = TempLib::new();
+        let dark = lib.dark();
+        let head = format!(
+            "  <meta name=\"slopslide-size\" content=\"1080x1350\">\n  <meta name=\"slopslide-template\" content=\"editorial\">\n  <meta name=\"slopslide-instructions\" content=\"British spelling.\">\n{LIGHT_STYLE}  <style>.more {{ color: red; }}</style>\n"
+        );
+        let empty = lib.add("new", &styled("New", &head, "")).join(DECK_FILE);
+
+        let pasted = paste_slides(&empty, None, &copy(&dark, &["title", "more"])).unwrap();
+        assert_eq!(pasted.created, ["title", "more"]);
+        // The deck is of the other deck's design now: no class, no block.
+        assert_eq!(pasted.styles, None);
+        assert_eq!(pasted_classes(&pasted.deck), [None, None]);
+        let html = read_html(&empty).unwrap();
+        assert_eq!(blocks(&empty), []);
+        assert_eq!(html::slide_markup(&html, "title").unwrap(), DARK_TITLE);
+        assert_eq!(html::slide_markup(&html, "more").unwrap(), DARK_MORE);
+        // Its own styles gave way to the other deck's, in one <style>, with their picture.
+        assert_eq!(html::own_style_elements(&html).len(), 1);
+        assert!(html.contains(&DARK_STYLE.replace("assets/Photo.PNG", "assets/photo.png")));
+        assert!(!html.contains(".more { color: red; }") && !html.contains("border: 4px solid"));
+        assert!(folder(&empty).join("assets/photo.png").is_file());
+        // It follows the other deck's template; its title, slide size and instructions stay,
+        // and the slides were laid out for another size.
+        assert_eq!(pasted.deck.template.as_deref(), Some("swiss"));
+        assert_eq!(pasted.deck.title, "New");
+        assert_eq!(pasted.deck.size.size.to_string(), "1080x1350");
+        assert_eq!(
+            pasted.deck.instructions.as_deref(),
+            Some("British spelling.")
+        );
+        assert_eq!(pasted.source_size.as_deref(), Some("1920x1080"));
+        assert_eq!(findings(&empty), []);
+
+        // It is a deck of that design from here on: more slides of the other deck are slides
+        // of its own, though its styles name the picture as it was brought (`photo.png`) and
+        // the other deck's as it is there (`Photo.PNG`).
+        let styles = html::own_style_elements(&html);
+        let more = paste_slides(&empty, None, &copy(&dark, &["more", "title"])).unwrap();
+        assert_eq!(more.created, ["more-2", "title-2"]);
+        assert_eq!(more.styles, None);
+        assert_eq!(pasted_classes(&more.deck), [None, None, None, None]);
+        assert_eq!(blocks(&empty), []);
+        let html = read_html(&empty).unwrap();
+        assert_eq!(html::own_style_elements(&html), styles);
+        assert_eq!(
+            fs::read_dir(folder(&empty).join("assets")).unwrap().count(),
+            1
+        );
+        // So are its slides in the other deck, on the way back.
+        let back = paste_slides(&dark, None, &copy(&empty, &["more-2"])).unwrap();
+        assert_eq!(back.created, ["more-2"]);
+        assert_eq!(back.styles, None);
+        assert_eq!(blocks(&dark), []);
+        assert_eq!(
+            fs::read_dir(folder(&dark).join("assets")).unwrap().count(),
+            1
+        );
+        // Until the picture one of them shows is another: then the designs differ, and the
+        // slides bring their own.
+        fs::write(folder(&dark).join("assets/Photo.PNG"), b"repainted").unwrap();
+        let differs = paste_slides(&empty, None, &copy(&dark, &["more"])).unwrap();
+        assert_eq!(differs.styles, Some(scope_class_of(&dark)));
+        let [(_, css)] = blocks(&empty).try_into().unwrap();
+        assert!(css.contains("url(assets/photo-2.png)"), "{css}");
+
+        // Slides of a deck that follows no template leave the deck following none.
+        let other = lib.light("other");
+        let bare = lib.add("bare", &styled("Bare", &head, "")).join(DECK_FILE);
+        let pasted = paste_slides(&bare, None, &copy(&other, &["intro"])).unwrap();
+        assert_eq!(pasted.deck.template, None);
+        assert_eq!(pasted.styles, None);
+        assert!(read_html(&bare).unwrap().contains(LIGHT_STYLE));
+    }
+
+    #[test]
+    fn slides_going_between_decks_of_one_design_bring_no_styles() {
+        let lib = TempLib::new();
+        let dark = lib.dark();
+        // The same styles, written with other white space.
+        let style = DARK_STYLE.replace("\n    ", "\n").replace(" { ", " {\n  ");
+        assert_ne!(style, DARK_STYLE);
+        let slides = format!("    {LIGHT_INTRO}\n");
+        let twin = lib.add("twin", &styled("Twin", &style, &slides));
+        let twin = twin.join(DECK_FILE);
+        let before = read_html(&twin).unwrap();
+
+        let pasted = paste_slides(&twin, Some("intro".into()), &copy(&dark, &["title"])).unwrap();
+        assert_eq!(pasted.created, ["title"]);
+        assert_eq!((pasted.styles, pasted.source_size), (None, None));
+        assert_eq!(pasted_classes(&pasted.deck), [None, None]);
+        // Only the slide went in.
+        let html = read_html(&twin).unwrap();
+        assert_eq!(
+            html,
+            before.replace(LIGHT_INTRO, &format!("{LIGHT_INTRO}\n    {DARK_TITLE}"))
+        );
+    }
+
+    #[test]
+    fn slides_pasted_on_to_a_third_deck_keep_the_block_they_came_with() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        let (of_dark, of_light) = (scope_class_of(&dark), scope_class_of(&light));
+        paste_slides(&light, None, &copy(&dark, &["title"])).unwrap();
+        let in_light = read_html(&light).unwrap();
+        let title = html::slide_markup(&in_light, "title").unwrap();
+        let block = blocks(&light);
+
+        // Copied on alone, the slide and its block arrive as they were: scoped once, and
+        // nothing of the deck it only passed through.
+        let style =
+            "  <style>:root { --bg: #eef; --ink: #223; } .slide { padding: 40px; }</style>\n";
+        let start = "    <section class=\"slide\" id=\"start\">Start</section>\n";
+        let third = lib.add("third", &styled("Third", style, start));
+        let third = third.join(DECK_FILE);
+        let pasted = paste_slides(&third, None, &copy(&light, &["title"])).unwrap();
+        assert_eq!(pasted.styles.as_deref(), Some(of_dark.as_str()));
+        assert_eq!(pasted_classes(&pasted.deck), [None, Some(of_dark.as_str())]);
+        assert_eq!(blocks(&third), block);
+        let html = read_html(&third).unwrap();
+        assert_eq!(html::slide_markup(&html, "title").unwrap(), title);
+        assert!(folder(&third).join("assets/photo.png").is_file());
+        assert_eq!(findings(&third), []);
+
+        // With a slide of the deck it passed through, that one is scoped to that deck's
+        // styles; each block is there once.
+        let fourth = lib.add("fourth", &styled("Fourth", style, start));
+        let fourth = fourth.join(DECK_FILE);
+        let pasted = paste_slides(&fourth, None, &copy(&light, &["intro", "title"])).unwrap();
+        assert_eq!(pasted.created, ["intro", "title"]);
+        assert_eq!(pasted.styles.as_deref(), Some(of_light.as_str()));
+        assert_eq!(
+            pasted_classes(&pasted.deck),
+            [None, Some(of_light.as_str()), Some(of_dark.as_str())]
+        );
+        let html = read_html(&fourth).unwrap();
+        assert_eq!(html::slide_markup(&html, "title").unwrap(), title);
+        let [(first, css), second] = blocks(&fourth).try_into().unwrap();
+        assert_eq!(first, of_light);
+        assert!(
+            css.contains(&format!(".slide.{of_light} .eyebrow-")),
+            "{css}"
+        );
+        assert_eq!([second], *block);
+        assert_eq!(findings(&fourth), []);
+
+        // Into a deck without slides they go as that deck's own, and the block comes along.
+        let empty = lib.add("empty", &styled("Empty", style, ""));
+        let empty = empty.join(DECK_FILE);
+        let pasted = paste_slides(&empty, None, &copy(&light, &["intro", "title"])).unwrap();
+        assert_eq!(pasted_classes(&pasted.deck), [None, Some(of_dark.as_str())]);
+        assert_eq!(blocks(&empty), block);
+        assert!(read_html(&empty).unwrap().contains(LIGHT_STYLE));
+        assert_eq!(findings(&empty), []);
+
+        // Alone, the slide that only passed through needs nothing of that deck: a deck
+        // without slides keeps its own design and the template it follows, and gets the block.
+        let head = format!("  <meta name=\"slopslide-template\" content=\"editorial\">\n{style}");
+        let kept = lib.add("kept", &styled("Kept", &head, ""));
+        let kept = kept.join(DECK_FILE);
+        let pasted = paste_slides(&kept, None, &copy(&light, &["title"])).unwrap();
+        assert_eq!(pasted.styles.as_deref(), Some(of_dark.as_str()));
+        assert_eq!(pasted_classes(&pasted.deck), [Some(of_dark.as_str())]);
+        assert_eq!(pasted.deck.template.as_deref(), Some("editorial"));
+        assert_eq!(blocks(&kept), block);
+        let html = read_html(&kept).unwrap();
+        assert!(html.contains(style) && !html.contains(LIGHT_STYLE));
+        assert_eq!(html::own_style_elements(&html).len(), 1);
+        assert_eq!(findings(&kept), []);
+    }
+
+    #[test]
+    fn a_pasted_slide_cut_and_pasted_in_its_deck_gets_its_block_back() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        paste_slides(&light, Some("intro".into()), &copy(&dark, &["title"])).unwrap();
+        let with_block = read_html(&light).unwrap();
+
+        // A cut is a copy and a delete, which takes the block out with its last slide.
+        let cut = copy(&light, &["title"]);
+        delete_slides(&light, &ids(&["title"])).unwrap();
+        assert_eq!(blocks(&light), []);
+
+        let pasted = paste_slides(&light, Some("intro".into()), &cut).unwrap();
+        assert_eq!(pasted.created, ["title"]);
+        // Within one deck a paste says nothing of styles, as before.
+        assert_eq!((pasted.styles, pasted.source_size), (None, None));
+        assert_eq!(read_html(&light).unwrap(), with_block);
+
+        // With its block there, a copy pasted next to it shares it.
+        let pasted = paste_slides(&light, None, &copy(&light, &["title", "intro"])).unwrap();
+        assert_eq!(pasted.created, ["title-2", "intro-2"]);
+        assert_eq!(blocks(&light).len(), 1);
+        let class = scope_class_of(&dark);
+        assert_eq!(
+            pasted_classes(&pasted.deck),
+            [None, Some(class.as_str()), Some(class.as_str()), None]
+        );
+    }
+
+    #[test]
+    fn deleting_the_last_slide_of_a_block_of_pasted_styles_removes_the_block() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        let own = read_html(&light).unwrap();
+        paste_slides(&light, None, &copy(&dark, &["title", "more"])).unwrap();
+        let pasted = read_html(&light).unwrap();
+        let block = blocks(&light);
+
+        // While a slide carries its class, the block stays.
+        delete_slides(&light, &ids(&["title"])).unwrap();
+        assert_eq!(blocks(&light), block);
+        // A locked slide is not deleted, nor is its block.
+        set_slides_locked(&light, None, &ids(&["more"]), true).unwrap();
+        assert!(delete_slides(&light, &ids(&["more"])).is_err());
+        assert_eq!(blocks(&light), block);
+        set_slides_locked(&light, None, &ids(&["more"]), false).unwrap();
+
+        // With the last one it goes, in the same write: the deck is as it was before the paste.
+        let deleted = delete_slides(&light, &ids(&["more"])).unwrap();
+        assert_eq!(slide_ids(&deleted.deck), ["intro"]);
+        assert_eq!(read_html(&light).unwrap(), own);
+        assert_eq!(findings(&light), []);
+
+        // Undoing is the history's: the source before the delete has the slides and the block.
+        let restored = save_source(&light, &pasted, Some(&own), false).unwrap();
+        assert_eq!(slide_ids(&restored), ["intro", "title", "more"]);
+        assert_eq!(blocks(&light), block);
+    }
+
+    #[test]
+    fn a_paste_with_its_styles_and_the_delete_that_takes_them_are_each_one_step_to_undo() {
+        use crate::history::{self, Change, Source};
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        let home = lib.0.join("home");
+        let own = read_html(&light).unwrap();
+        let rail = |label: &str| Change::new(Source::Rail, label);
+        history::change(&home, &light, rail("Paste slides"), || {
+            paste_slides(&light, None, &copy(&dark, &["title"]))
+        })
+        .unwrap();
+        let pasted = read_html(&light).unwrap();
+        assert_eq!(blocks(&light).len(), 1);
+        history::change(&home, &light, rail("Delete slides"), || {
+            delete_slides(&light, &ids(&["title"]))
+        })
+        .unwrap();
+        assert_eq!(read_html(&light).unwrap(), own);
+
+        // The slide comes back with the block it took along, and both go with the paste.
+        let undone = history::undo(&home, &light).unwrap();
+        assert_eq!(undone.entry.unwrap().label, "Delete slides");
+        assert_eq!(read_html(&light).unwrap(), pasted);
+        let undone = history::undo(&home, &light).unwrap();
+        assert_eq!(undone.entry.unwrap().label, "Paste slides");
+        assert_eq!(read_html(&light).unwrap(), own);
+        history::redo(&home, &light).unwrap();
+        assert_eq!(read_html(&light).unwrap(), pasted);
+    }
+
+    #[test]
+    fn released_slides_take_the_decks_own_style_and_the_last_takes_the_block_along() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        let own = read_html(&light).unwrap();
+        let class = scope_class_of(&dark);
+        paste_slides(&light, None, &copy(&dark, &["title", "more"])).unwrap();
+        let block = blocks(&light);
+        set_slides_locked(&light, None, &ids(&["more"]), true).unwrap();
+
+        // A locked slide stays as it is, and so does the block it needs; a slide of the
+        // deck's own style has nothing to give up.
+        let released = release_pasted_slides(&light, &ids(&["title", "more", "intro"])).unwrap();
+        assert!(released.created.is_empty());
+        assert_eq!(
+            pasted_classes(&released.deck),
+            [None, None, Some(class.as_str())]
+        );
+        let html = read_html(&light).unwrap();
+        // The slide is as it was in its own deck: on this deck's rules for its classes now.
+        assert_eq!(html::slide_markup(&html, "title").unwrap(), DARK_TITLE);
+        assert_eq!(blocks(&light), block);
+
+        // The last slide takes the block along.
+        set_slides_locked(&light, None, &ids(&["more"]), false).unwrap();
+        let released = release_pasted_slides(&light, &ids(&["more"])).unwrap();
+        assert_eq!(pasted_classes(&released.deck), [None, None, None]);
+        assert_eq!(
+            read_html(&light).unwrap(),
+            own.replace(
+                LIGHT_INTRO,
+                &format!("{LIGHT_INTRO}\n    {DARK_TITLE}\n    {DARK_MORE}")
+            )
+        );
+        assert_eq!(findings(&light), []);
+
+        // Nothing left to release; a slide that is not there changes nothing.
+        let before = read_html(&light).unwrap();
+        release_pasted_slides(&light, &ids(&["title", "intro"])).unwrap();
+        assert_eq!(read_html(&light).unwrap(), before);
+        assert!(release_pasted_slides(&light, &ids(&["title", "gone"])).is_err());
+        assert_eq!(read_html(&light).unwrap(), before);
+    }
+
+    #[test]
+    fn a_paste_serializes_in_camel_case_for_the_frontend() {
+        let lib = TempLib::new();
+        let dark = lib.dark();
+        let head = format!("  <meta name=\"slopslide-size\" content=\"1080x1350\">\n{LIGHT_STYLE}");
+        let slides = format!("    {LIGHT_INTRO}\n");
+        let tall = lib.add("tall", &styled("Tall", &head, &slides));
+        let tall = tall.join(DECK_FILE);
+        let class = scope_class_of(&dark);
+
+        let pasted = paste_slides(&tall, None, &copy(&dark, &["title"])).unwrap();
+        let json = serde_json::to_value(&pasted).unwrap();
+        let keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["created", "deck", "sourceSize", "styles"]);
+        assert_eq!(json["created"], serde_json::json!(["title"]));
+        assert_eq!(json["styles"], class.as_str());
+        assert_eq!(json["sourceSize"], "1920x1080");
+        assert_eq!(json["deck"]["slides"][1]["pasted"], class.as_str());
+        assert!(json["deck"]["slides"][0]["pasted"].is_null());
+        assert!(json["deck"]["slides"][0]
+            .as_object()
+            .unwrap()
+            .contains_key("pasted"));
+
+        // A paste that brought nothing says so with nulls, not by leaving them out.
+        let pasted = paste_slides(&tall, None, &copy(&tall, &["intro"])).unwrap();
+        let json = serde_json::to_value(&pasted).unwrap();
+        assert!(json["styles"].is_null() && json["sourceSize"].is_null());
+        assert_eq!(json.as_object().unwrap().len(), 4);
+
+        // Giving slides the deck's own style answers as the other changes from the rail do.
+        let released = release_pasted_slides(&tall, &ids(&["title"])).unwrap();
+        let json = serde_json::to_value(&released).unwrap();
+        let keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["created", "deck"]);
+        assert_eq!(json["created"], serde_json::json!([]));
+        assert!(json["deck"]["slides"][1]["pasted"].is_null());
+    }
+
+    #[test]
+    fn styles_that_would_end_their_style_element_are_not_brought() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        // A clipboard is written by whatever app was last: its styles are not ours to trust.
+        let mut copied = copy(&dark, &["title"]);
+        copied.styles = Some(".a { color: red; } </STYLE ><script>alert(1)</script>".into());
+        let before = read_html(&light).unwrap();
+        let pasted = paste_slides(&light, Some("intro".into()), &copied).unwrap();
+        assert_eq!(pasted.styles, None);
+        assert_eq!(pasted_classes(&pasted.deck), [None, None]);
+        assert_eq!(
+            read_html(&light).unwrap(),
+            before.replace(LIGHT_INTRO, &format!("{LIGHT_INTRO}\n    {DARK_TITLE}"))
+        );
+        // Nor does a deck without slides take them.
+        let empty = lib.add("empty", &styled("Empty", LIGHT_STYLE, ""));
+        let empty = empty.join(DECK_FILE);
+        paste_slides(&empty, None, &copied).unwrap();
+        let html = read_html(&empty).unwrap();
+        assert!(html.contains(LIGHT_STYLE) && !html.contains("alert(1)"));
+
+        // The same for a block a slide came with: the slide goes in, the block does not, and
+        // the lint says what the slide is missing.
+        let slide = r#"<section class="slide pasted-3f9a2c" id="guest">Guest</section>"#;
+        let mut copied = clip(Some(&dark), &[slide]);
+        let css = "x { y: z } </style><script>alert(2)</script>".to_string();
+        copied.blocks.insert("pasted-3f9a2c".into(), css);
+        let pasted = paste_slides(&light, None, &copied).unwrap();
+        assert_eq!(pasted.created, ["guest"]);
+        assert_eq!(pasted.styles, None);
+        assert_eq!(blocks(&light), []);
+        assert!(!read_html(&light).unwrap().contains("alert(2)"));
+        let rules: Vec<_> = findings(&light).into_iter().map(|f| f.0).collect();
+        assert_eq!(rules, ["pasted-styles-missing"]);
+    }
+
+    #[test]
+    fn a_block_from_the_clipboard_is_written_only_when_all_of_it_is_for_its_slides() {
+        let lib = TempLib::new();
+        let dark = lib.dark();
+        let slide = r#"<section class="slide pasted-aaaaaa" id="guest">Guest</section>"#;
+        let scoped = ".slide.pasted-aaaaaa { color: red; }";
+        // What a clipboard written by something else may name a block: a stylesheet from
+        // anywhere, rules for the whole deck, rules that hide the deck's own slides, a rule
+        // left open, another block's rules.
+        let loose = [
+            format!("@import url(\"https://evil.example/track.css\");\n{scoped}"),
+            format!("{scoped}\nhtml, body, .slide, .slide * {{ background: red !important; }}"),
+            format!("{scoped}\n.slide:not(.pasted-aaaaaa) {{ display: none !important; }}"),
+            format!("{scoped}\n.slide.pasted-aaaaaa ~ .slide {{ display: none !important; }}"),
+            format!("{scoped} .slide.pasted-aaaaaa h1 {{ color: blue;"),
+            ".slide.pasted-bbbbbb { color: red; }".to_string(),
+        ];
+        for (n, css) in loose.iter().enumerate() {
+            let light = lib.light(&format!("light-{n}"));
+            let before = read_html(&light).unwrap();
+            let mut copied = clip(Some(&dark), &[slide]);
+            copied.blocks.insert("pasted-aaaaaa".into(), css.clone());
+            let pasted = paste_slides(&light, Some("intro".into()), &copied).unwrap();
+            // The slide goes in, the block does not, and the lint says what is missing.
+            assert_eq!(pasted.created, ["guest"]);
+            assert_eq!(pasted.styles, None, "{css}");
+            assert_eq!(
+                read_html(&light).unwrap(),
+                before.replace(LIGHT_INTRO, &format!("{LIGHT_INTRO}\n    {slide}")),
+                "{css}"
+            );
+            let rules: Vec<_> = findings(&light).into_iter().map(|f| f.0).collect();
+            assert_eq!(rules, ["pasted-styles-missing"]);
+
+            // Nor within one deck, where a cut slide gets its block back from the clipboard.
+            copied.deck = Some(light.clone());
+            let pasted = paste_slides(&light, None, &copied).unwrap();
+            assert_eq!(pasted.created, ["guest-2"]);
+            assert_eq!(blocks(&light), [], "{css}");
+        }
+
+        // One that is for its slides alone is written as it came.
+        let light = lib.light("light");
+        let mut copied = clip(Some(&dark), &[slide]);
+        copied.blocks.insert("pasted-aaaaaa".into(), scoped.into());
+        let pasted = paste_slides(&light, None, &copied).unwrap();
+        assert_eq!(pasted.styles.as_deref(), Some("pasted-aaaaaa"));
+        assert_eq!(
+            blocks(&light),
+            [("pasted-aaaaaa".to_string(), format!("\n{scoped}\n  "))]
+        );
+        assert_eq!(findings(&light), []);
+    }
+
+    #[test]
+    fn text_that_names_a_block_takes_nothing_of_the_deck_along_when_slides_go() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        let own = read_html(&light).unwrap();
+        // A clipboard made to read as two blocks once it is in the deck: one from a string
+        // of the first block's CSS to a comment in the slide, around the whole deck between.
+        let slide = r#"<section class="slide pasted-bbbbbb" id="guest"><svg><style>.q { fill: red; }</style></svg><!-- /slopslide:pasted pasted-cccccc --></section>"#;
+        let css = concat!(
+            ".pasted-bbbbbb .a::before { content: \"<!-- /slopslide:pasted pasted-bbbbbb -->\"; }\n",
+            ".pasted-bbbbbb .b::before { content: \"<!-- slopslide:pasted pasted-cccccc -->\"; }",
+        );
+        let mut copied = clip(Some(&dark), &[slide]);
+        copied.blocks.insert("pasted-bbbbbb".into(), css.into());
+        let pasted = paste_slides(&light, None, &copied).unwrap();
+        assert_eq!(slide_ids(&pasted.deck), ["intro", "guest"]);
+        // No CSS that names a block's comments is written as a block.
+        assert_eq!(blocks(&light), []);
+        assert!(!read_html(&light).unwrap().contains("content: \"<!--"));
+        // The slide goes as it came: the deck is as it was.
+        delete_slides(&light, &ids(&["guest"])).unwrap();
+        assert_eq!(read_html(&light).unwrap(), own);
+
+        // A deck from somewhere else may hold such text already, in its own styles and in a
+        // slide. Removing a slide, or giving one the deck's style, takes that slide's part
+        // and nothing else.
+        let head = format!(
+            "{LIGHT_STYLE}  <style>.a::before {{ content: \"<!-- slopslide:pasted pasted-cccccc -->\"; }}</style>\n"
+        );
+        let mid = "    <section class=\"slide\" id=\"mid\">Mid</section>\n";
+        let last = "    <section class=\"slide pasted-bbbbbb\" id=\"last\"><svg><style>.q {}</style></svg><!-- /slopslide:pasted pasted-cccccc --></section>\n";
+        let slides = format!("    {LIGHT_INTRO}\n{mid}{last}");
+        let odd = lib.add("odd", &styled("Odd", &head, &slides));
+        let odd = odd.join(DECK_FILE);
+        let before = read_html(&odd).unwrap();
+        assert_eq!(blocks(&odd), []);
+
+        let deleted = delete_slides(&odd, &ids(&["mid"])).unwrap();
+        assert_eq!(slide_ids(&deleted.deck), ["intro", "last"]);
+        assert_eq!(read_html(&odd).unwrap(), before.replace(mid, ""));
+        let released = release_pasted_slides(&odd, &ids(&["last"])).unwrap();
+        assert_eq!(slide_ids(&released.deck), ["intro", "last"]);
+        assert_eq!(pasted_classes(&released.deck), [None, None]);
+        assert_eq!(
+            read_html(&odd).unwrap(),
+            before
+                .replace(mid, "")
+                .replace("class=\"slide pasted-bbbbbb\"", "class=\"slide\"")
+        );
+        // Nor does putting slides back from an earlier version, or from git.
+        restore_slides(&odd, &before, &ids(&["last"])).unwrap();
+        assert_eq!(read_html(&odd).unwrap(), before.replace(mid, ""));
+        restore(&odd, Some("mid"), before.replace(last, "")).unwrap();
+        assert_eq!(read_html(&odd).unwrap(), before.replace(last, ""));
+    }
+
+    /// The fonts and the registered property two decks of one family of designs share.
+    const BRAND_FONTS: &str = concat!(
+        "    @import url(\"https://fonts.googleapis.com/css2?family=Brand\");\n",
+        "    @font-face { font-family: \"Local Brand\"; src: url(assets/brand.woff2); }\n",
+        "    @property --turn { syntax: \"<angle>\"; inherits: false; initial-value: 0deg; }\n",
+    );
+
+    impl TempLib {
+        /// The deck `<name>/deck.html` with [`BRAND_FONTS`], the font file they name, the
+        /// `rule` that makes its design its own, and the slide `<name>1`.
+        fn branded(&self, name: &str, rule: &str) -> PathBuf {
+            let head = format!(
+                "  <style>\n{BRAND_FONTS}    :root {{ --bg: #111; --ink: #eee; }}\n    {rule}\n  </style>\n"
+            );
+            let slide =
+                format!("    <section class=\"slide\" id=\"{name}1\"><h1>{name}</h1></section>\n");
+            let dir = self.add(name, &styled(name, &head, &slide));
+            fs::create_dir_all(dir.join("assets")).unwrap();
+            fs::write(dir.join("assets/brand.woff2"), b"font").unwrap();
+            dir.join(DECK_FILE)
+        }
+    }
+
+    /// Whether `css` holds each of [`BRAND_FONTS`]: the import, the font, the property.
+    fn brand_fonts(css: &str) -> (bool, bool, bool) {
+        (
+            css.contains("@import url(\"https://fonts.googleapis.com/css2?family=Brand\");"),
+            css.contains(
+                "@font-face { font-family: \"Local Brand\"; src: url(assets/brand.woff2); }",
+            ),
+            css.contains("@property --turn {"),
+        )
+    }
+
+    #[test]
+    fn a_block_copied_on_to_a_third_deck_comes_with_the_fonts_it_left_to_the_second() {
+        let lib = TempLib::new();
+        let a = lib.branded(
+            "a",
+            ".slide h1 { font-family: \"Local Brand\"; rotate: var(--turn); }",
+        );
+        let b = lib.branded("b", ".slide h1 { font-family: Brand; }");
+        let of_a = scope_class_of(&a);
+
+        // In a deck that has the fonts itself the block leaves them out: that deck's own
+        // slides are not to change.
+        paste_slides(&b, None, &copy(&a, &["a1"])).unwrap();
+        let [(class, left)] = blocks(&b).try_into().unwrap();
+        assert_eq!(class, of_a);
+        assert_eq!(brand_fonts(&left), (false, false, false));
+
+        // Copied on into a deck that has none of them, the block brings them from the
+        // styles of the deck it comes from: the import first, where a browser reads it, the
+        // font file with them.
+        let c = lib.light("c");
+        let pasted = paste_slides(&c, None, &copy(&b, &["a1"])).unwrap();
+        assert_eq!(pasted.styles.as_deref(), Some(of_a.as_str()));
+        let [(class, carried)] = blocks(&c).try_into().unwrap();
+        assert_eq!(class, of_a);
+        assert_eq!(brand_fonts(&carried), (true, true, true), "{carried}");
+        assert!(
+            carried.trim_start().starts_with("@import url("),
+            "{carried}"
+        );
+        // Its rules are as they were.
+        assert!(
+            carried.contains(left.trim_matches('\n').trim_end()),
+            "{carried}"
+        );
+        assert_eq!(
+            fs::read(folder(&c).join("assets/brand.woff2")).unwrap(),
+            b"font"
+        );
+        assert!(pasted_styles::is_scoped(&carried, &class));
+        assert_eq!(findings(&c), []);
+        // As they are when the slide is pasted straight from its own deck.
+        let direct = lib.light("direct");
+        paste_slides(&direct, None, &copy(&a, &["a1"])).unwrap();
+        let [(class, css)] = blocks(&direct).try_into().unwrap();
+        assert_eq!(class, of_a);
+        assert_eq!(brand_fonts(&css), (true, true, true));
+
+        // Into a deck that has the fonts too, the block comes as it was.
+        let d = lib.branded("d", ".slide h2 { color: red; }");
+        paste_slides(&d, None, &copy(&b, &["a1"])).unwrap();
+        assert_eq!(blocks(&d), blocks(&b));
+        // And within the deck it is in, where cutting its slide took it out.
+        let cut = copy(&c, &["a1"]);
+        delete_slides(&c, &ids(&["a1"])).unwrap();
+        assert_eq!(blocks(&c), []);
+        paste_slides(&c, None, &cut).unwrap();
+        assert_eq!(blocks(&c), [(class, carried)]);
+    }
+
+    #[test]
+    fn each_block_keeps_its_fonts_when_the_slides_of_another_go() {
+        for release in [false, true] {
+            let lib = TempLib::new();
+            let a = lib.branded("a", ".slide h1 { font-family: \"Local Brand\"; }");
+            let b = lib.branded("b", ".slide h1 { font-family: Brand; }");
+            let c = lib.light("c");
+            paste_slides(&c, None, &copy(&a, &["a1"])).unwrap();
+            paste_slides(&c, None, &copy(&b, &["b1"])).unwrap();
+            // Two blocks, each with all its slides need: neither leans on the other.
+            let [first, second] = blocks(&c).try_into().unwrap();
+            assert_eq!(brand_fonts(&first.1), (true, true, true));
+            assert_eq!(brand_fonts(&second.1), (true, true, true));
+
+            // The first deck's slide goes, or takes this deck's style, and its block with
+            // it; the other deck's slide keeps its fonts.
+            match release {
+                true => release_pasted_slides(&c, &ids(&["a1"])).unwrap(),
+                false => delete_slides(&c, &ids(&["a1"])).unwrap(),
+            };
+            assert_eq!(blocks(&c), [second]);
+            assert_eq!(brand_fonts(&read_html(&c).unwrap()), (true, true, true));
+            assert_eq!(findings(&c), []);
+        }
+    }
+
+    #[test]
+    fn styles_taken_whole_show_on_screen_and_load_their_fonts() {
+        let lib = TempLib::new();
+        // A deck of two stylesheets, the second starting with an import, and one for print.
+        let head = concat!(
+            "  <style>\n    :root { --bg: #111; --ink: #eee; }\n    .slide { background: var(--bg); color: var(--ink); }\n  </style>\n",
+            "  <style>\n    @import url(\"https://fonts.googleapis.com/css2?family=Inter\");\n    .slide h1 { font-family: Inter; }\n  </style>\n",
+            "  <style media=\"print\">.slide { background: #fff; }</style>\n",
+        );
+        let slides = "    <section class=\"slide\" id=\"one\"><h1>One</h1></section>\n    <section class=\"slide\" id=\"two\"><h1>Two</h1></section>\n";
+        let source = lib.add("source", &styled("Source", head, slides));
+        let source = source.join(DECK_FILE);
+        assert_eq!(findings(&source), []);
+        // A deck without slides whose first stylesheet is for print alone.
+        let own = "  <style media=\"print\">.slide { outline: 9px solid; }</style>\n  <style>:root { --bg: #fff; --ink: #111; }</style>\n";
+        let empty = lib.add("empty", &styled("Empty", own, ""));
+        let empty = empty.join(DECK_FILE);
+
+        let pasted = paste_slides(&empty, None, &copy(&source, &["one"])).unwrap();
+        assert_eq!(pasted.styles, None);
+        let html = read_html(&empty).unwrap();
+        // One stylesheet, for every medium, with the import where a browser reads it and
+        // the rules for print still for print alone.
+        let [style] = html::own_style_elements(&html).try_into().unwrap();
+        assert!(html[style.range.clone()].starts_with("<style>\n"));
+        assert_eq!(
+            pasted_styles::normalized(&html[style.css.clone()]),
+            concat!(
+                "@import url(\"https://fonts.googleapis.com/css2?family=Inter\"); ",
+                ":root { --bg: #111; --ink: #eee; } ",
+                ".slide { background: var(--bg); color: var(--ink); } ",
+                ".slide h1 { font-family: Inter; } ",
+                "@media print { .slide { background: #fff; } }"
+            )
+        );
+        assert!(!html.contains("outline: 9px"));
+        assert_eq!(findings(&empty), []);
+
+        // The next slide of that deck is one of this design, as written here.
+        let again = paste_slides(&empty, None, &copy(&source, &["two"])).unwrap();
+        assert_eq!(again.styles, None);
+        assert_eq!(pasted_classes(&again.deck), [None, None]);
+        assert_eq!(blocks(&empty), []);
+        // Into a deck of another design, the print rules come as print rules too.
+        let light = lib.light("light");
+        paste_slides(&light, None, &copy(&source, &["one"])).unwrap();
+        let [(class, css)] = blocks(&light).try_into().unwrap();
+        assert!(
+            pasted_styles::normalized(&css).contains(&format!(
+                "@media print {{ .slide.{class} {{ background: #fff; }} }}"
+            )),
+            "{css}"
+        );
+    }
+
+    #[test]
+    fn styles_nested_without_end_are_not_brought_and_stop_nothing() {
+        let lib = TempLib::new();
+        let dark = lib.dark();
+        // A clipboard may hold anything. Read one level of nesting a call deeper, these
+        // would take the stack, and the app with it.
+        let deep = [
+            format!(".a {{ width: calc{}; }}", "(".repeat(100_000)),
+            ".a { ".repeat(100_000),
+            "@media screen { ".repeat(100_000),
+        ];
+        for (n, styles) in deep.iter().enumerate() {
+            let light = lib.light(&format!("light-{n}"));
+            let before = read_html(&light).unwrap();
+            let mut copied = copy(&dark, &["title"]);
+            copied.styles = Some(styles.clone());
+            let pasted = paste_slides(&light, Some("intro".into()), &copied).unwrap();
+            // The slide goes in as slides did before styles came along.
+            assert_eq!(pasted.styles, None);
+            assert_eq!(
+                read_html(&light).unwrap(),
+                before.replace(LIGHT_INTRO, &format!("{LIGHT_INTRO}\n    {DARK_TITLE}"))
+            );
+            // Nor does a deck without slides take them, or a deck take a block of them.
+            let empty = lib.add(&format!("empty-{n}"), &styled("Empty", LIGHT_STYLE, ""));
+            let empty = empty.join(DECK_FILE);
+            paste_slides(&empty, None, &copied).unwrap();
+            assert!(read_html(&empty).unwrap().contains(LIGHT_STYLE));
+            let slide = r#"<section class="slide pasted-3f9a2c" id="guest">Guest</section>"#;
+            let mut copied = clip(Some(&dark), &[slide]);
+            let block = format!(".slide.pasted-3f9a2c {{ color: red; }} .pasted-3f9a2c {styles}");
+            copied.blocks.insert("pasted-3f9a2c".into(), block);
+            paste_slides(&light, None, &copied).unwrap();
+            assert_eq!(blocks(&light), []);
+        }
+
+        // A slide that is nested so itself, in an inline style and in a style of its own,
+        // is pasted with its deck's styles, and those parts of it are left as they are.
+        let inline = format!("--x: {}", "(".repeat(100_000));
+        let in_slide = ".q { ".repeat(100_000);
+        let slide = format!(
+            r#"<section class="slide" id="deep" style="{inline}"><svg><style>{in_slide}</style></svg><p class="eyebrow">Deep</p></section>"#
+        );
+        let class = scope_class_of(&dark);
+        let hash = pasted_styles::hash_of(&class).unwrap();
+        let light = lib.light("light");
+        let mut copied = copy(&dark, &["title"]);
+        copied.slides = vec![slide.clone()];
+        let pasted = paste_slides(&light, None, &copied).unwrap();
+        assert_eq!(pasted.styles.as_deref(), Some(class.as_str()));
+        let html = read_html(&light).unwrap();
+        let adopted = html::slide_markup(&html, "deep").unwrap();
+        assert!(adopted.contains(&format!("class=\"eyebrow-{hash}\"")));
+        assert!(adopted.contains(&inline) && adopted.contains(&in_slide));
+        // The lint reads the deck, and the slide takes the deck's style and goes, as any.
+        let rules: Vec<_> = findings(&light).into_iter().map(|f| f.0).collect();
+        assert_eq!(rules, ["style-in-slide"]);
+        let released = release_pasted_slides(&light, &ids(&["deep"])).unwrap();
+        assert_eq!(pasted_classes(&released.deck), [None, None]);
+        assert_eq!(blocks(&light), []);
+        let html = read_html(&light).unwrap();
+        assert_eq!(html::slide_markup(&html, "deep").unwrap(), slide);
+        delete_slides(&light, &ids(&["deep"])).unwrap();
+        assert_eq!(slide_ids(&load(&light).unwrap()), ["intro"]);
+    }
+
+    #[test]
+    fn decks_sharing_a_folder_are_two_decks_for_their_styles() {
+        let lib = TempLib::new();
+        let dark = lib.dark();
+        let light = folder(&dark).join("light.html");
+        let slides = format!("    {LIGHT_INTRO}\n");
+        fs::write(&light, styled("Light", LIGHT_STYLE, &slides)).unwrap();
+        let class = scope_class_of(&dark);
+
+        let pasted = paste_slides(&light, None, &copy(&dark, &["title"])).unwrap();
+        assert_eq!(pasted.styles.as_deref(), Some(class.as_str()));
+        // They share their assets: the styles show the picture where it is.
+        let [(_, css)] = blocks(&light).try_into().unwrap();
+        assert!(css.contains("url(assets/Photo.PNG)"), "{css}");
+        assert_eq!(
+            fs::read_dir(folder(&dark).join("assets")).unwrap().count(),
+            1
+        );
+
+        // However the deck's own file is spelled, it is that deck: nothing is brought.
+        let mut copied = copy(&dark, &["title"]);
+        copied.deck = Some(folder(&dark).join(".").join(DECK_FILE));
+        let pasted = paste_slides(&dark, None, &copied).unwrap();
+        assert_eq!(pasted.styles, None);
+        assert_eq!(blocks(&dark), []);
+        assert_eq!(pasted_classes(&pasted.deck), [None, None, None]);
+
+        // A deck that is gone since is another deck: its styles are on the clipboard, its
+        // pictures are not.
+        let mut copied = copy(&dark, &["more"]);
+        copied.deck = None;
+        let away = lib.light("away");
+        let pasted = paste_slides(&away, None, &copied).unwrap();
+        assert_eq!(pasted.styles.as_deref(), Some(class.as_str()));
+        assert!(!folder(&away).join("assets").exists());
+    }
+
+    #[test]
+    fn a_paste_names_the_other_decks_slide_size_when_this_decks_is_another() {
+        let lib = TempLib::new();
+        let sized = |name: &str, size: &str| {
+            let head =
+                format!("  <meta name=\"slopslide-size\" content=\"{size}\">\n{LIGHT_STYLE}");
+            let slides = format!("    {LIGHT_INTRO}\n");
+            lib.add(name, &styled(name, &head, &slides)).join(DECK_FILE)
+        };
+        let letter = sized("letter", "8.5x11in");
+        let source_size =
+            |to: &Path, copied: &CopiedSlides| paste_slides(to, None, copied).unwrap().source_size;
+        let copied = copy(&letter, &["intro"]);
+        assert_eq!(copied.size.as_deref(), Some("8.5x11in"));
+        // As the other deck names it, for a deck of another canvas.
+        assert_eq!(
+            source_size(&lib.light("wide"), &copied).as_deref(),
+            Some("8.5x11in")
+        );
+        // The same canvas under another name is the same canvas; so is the deck's own.
+        assert_eq!(source_size(&sized("pixels", "816x1056"), &copied), None);
+        assert_eq!(source_size(&letter, &copied), None);
+        // A size that is none, or a clipboard from before sizes came along, says nothing.
+        let mut odd = copied.clone();
+        odd.size = Some("A4 \"><script>".into());
+        assert_eq!(source_size(&lib.light("odd"), &odd), None);
+        odd.size = None;
+        assert_eq!(source_size(&lib.light("old"), &odd), None);
+    }
+
+    #[test]
+    fn slides_put_back_bring_or_take_the_block_they_are_styled_by() {
+        let lib = TempLib::new();
+        let (dark, light) = (lib.dark(), lib.light("light"));
+        paste_slides(&light, None, &copy(&dark, &["title"])).unwrap();
+        let pasted = read_html(&light).unwrap();
+        let block = blocks(&light);
+
+        // Discarding the edits to a slide that was given the deck's own style since brings
+        // back the block it was styled by before.
+        release_pasted_slides(&light, &ids(&["title"])).unwrap();
+        assert_eq!(blocks(&light), []);
+        restore_slides(&light, &pasted, &ids(&["title"])).unwrap();
+        assert_eq!(read_html(&light).unwrap(), pasted);
+        // And the other way: put back as it was released, the slide leaves no block behind.
+        let released = html::replace_slide(&pasted, "title", DARK_TITLE).unwrap().0;
+        restore_slides(&light, &released, &ids(&["title"])).unwrap();
+        assert_eq!(blocks(&light), []);
+        assert_eq!(findings(&light), []);
+
+        // Taking a pasted slide back out (a restore from git) takes its block along.
+        fs::write(&light, &pasted).unwrap();
+        let without = html::delete(&pasted, "title").unwrap();
+        assert_eq!(html::pasted_blocks(&without).len(), 1);
+        let restored = restore(&light, Some("title"), without.clone()).unwrap();
+        assert_eq!(slide_ids(&restored.deck), ["intro"]);
+        assert_eq!(blocks(&light), []);
+        // The deck's styles, or the whole deck, are put back as they are given.
+        restore(&light, None, without.clone()).unwrap();
+        assert_eq!(read_html(&light).unwrap(), without);
+        assert_eq!(blocks(&light), block);
+    }
+
+    #[test]
+    fn slides_pasted_between_the_bundled_templates_lint_as_before() {
+        let lib = TempLib::new();
+        let nowhere = Path::new("/no-such-templates");
+        let ids: Vec<String> = templates::list(nowhere).into_iter().map(|t| t.id).collect();
+        assert!(ids.len() > 5, "{ids:?}");
+        let files: Vec<PathBuf> = ids
+            .iter()
+            .map(|id| {
+                let source = templates::source(nowhere, id).unwrap();
+                lib.add(id, &html::ensure_runtime(&source)).join(DECK_FILE)
+            })
+            .collect();
+        // Each takes every slide of the next; the last takes the first's, which by then has
+        // slides of its own and slides pasted into it.
+        for (index, to) in files.iter().enumerate() {
+            let from = &files[(index + 1) % files.len()];
+            let before = findings(to);
+            let slides = load(from).unwrap().slides;
+            let picked: Vec<&str> = slides.iter().map(|s| s.id.as_str()).collect();
+            let pasted = paste_slides(to, None, &copy(from, &picked)).unwrap();
+            assert_eq!(pasted.created.len(), picked.len());
+            assert_eq!(
+                pasted.styles,
+                Some(scope_class_of(from)),
+                "{}",
+                to.display()
+            );
+            let created = &pasted.deck.slides[pasted.deck.slides.len() - picked.len()..];
+            assert!(created.iter().all(|s| s.pasted.is_some()));
+            assert_eq!(findings(to), before, "{}", to.display());
+        }
+        // The first got its slides before any were pasted into it; the last one's paste
+        // brought the block those came with along: its rules as they were, and with them
+        // what it had left to the first one's own styles.
+        let (first, last) = (&files[0], &files[files.len() - 1]);
+        let [_, (class, css)] = blocks(last).try_into().unwrap();
+        let (came_as, came_with) = blocks(first)[0].clone();
+        assert_eq!(class, came_as);
+        assert!(
+            css.contains(came_with.trim_matches('\n').trim_end()),
+            "{css}"
+        );
+        assert!(pasted_styles::is_scoped(&css, &class));
     }
 
     /// A throwaway deck folder holding `html` as deck.html.
@@ -2565,6 +3929,39 @@ mod tests {
         assert_eq!(second, "quote-2");
         assert_eq!(slide_ids(&at_end).last(), Some(&"quote-2"));
         assert!(add_template_slide(&deck.file(), None, source, "nope").is_err());
+        assert_eq!(blocks(&deck.file()), []);
+
+        // A template made of a deck with a slide pasted from another deck: that slide comes
+        // with the block it is styled by, once, and the others without.
+        let css = "    .slide.pasted-3f9a2c { color: red; }";
+        let template = html::insert_pasted_block(source, "pasted-3f9a2c", css).unwrap();
+        let template = template.replace(
+            "class=\"slide layout-quote\"",
+            "class=\"slide pasted-3f9a2c layout-quote-3f9a2c\"",
+        );
+        assert_eq!(
+            html::pasted_class(html::slide_markup(&template, "quote").unwrap()).as_deref(),
+            Some("pasted-3f9a2c")
+        );
+        add_template_slide(&deck.file(), None, &template, "title").unwrap();
+        assert_eq!(blocks(&deck.file()), []);
+        let block = [("pasted-3f9a2c".to_string(), format!("\n{css}\n  "))];
+        for _ in 0..2 {
+            let (added, id) = add_template_slide(&deck.file(), None, &template, "quote").unwrap();
+            let slide = added.slides.iter().find(|s| s.id == id).unwrap();
+            assert_eq!(slide.pasted.as_deref(), Some("pasted-3f9a2c"));
+            assert_eq!(blocks(&deck.file()), block);
+        }
+
+        // A block that styles more than its slides stays in the template: the slide comes
+        // without, and the lint says what it is missing.
+        let loose = template.replace(css, "    .slide { color: red; }");
+        let other = TempDeck::new(THREE);
+        let (added, id) = add_template_slide(&other.file(), None, &loose, "quote").unwrap();
+        let slide = added.slides.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(slide.pasted.as_deref(), Some("pasted-3f9a2c"));
+        assert_eq!(blocks(&other.file()), []);
+        assert!(!other.html().contains(".slide { color: red; }"));
     }
 
     /// The slide's hash, as the frontend has it from the deck it was last given.

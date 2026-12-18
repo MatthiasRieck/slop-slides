@@ -189,7 +189,7 @@ fn next_attr<'a>(html: &'a str, i: &mut usize) -> Step<'a> {
 }
 
 /// Elements whose content is text, not markup.
-const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
+pub(super) const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
 
 /// Every tag outside comments and raw-text elements (`<script>`, `<style>`, …), with the
 /// byte offset it starts at.

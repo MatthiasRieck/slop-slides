@@ -2,7 +2,7 @@
 // prepares in the composer.
 import type { Deck, LintIssue, OpenedFile, TemplateSummary, WorkspaceInfo } from "../lib/api";
 import { commentLine } from "../lib/comments";
-import { describeSize, orientationOf, pixelsOf, type SlideSize } from "../lib/slideSize";
+import { DEFAULT_SIZE, describeSize, orientationOf, parseSize, pixelsOf, type SlideSize } from "../lib/slideSize";
 import { layoutLabel } from "../lib/utils";
 import type { UserMessage } from "./messages";
 import { workspaceName } from "./paths";
@@ -137,12 +137,64 @@ Rewrite it into clean, fluent spoken sentences in the same language, keeping wha
 Change only the text inside each slide's \`<aside class="narration">\`, and leave locked slides alone.`;
 }
 
+/** A slide size as a prompt names it: "portrait, 8.5 × 11 in (816 × 1056 px)". */
+const sizeShape = (size: SlideSize) => `${orientationOf(size)}, ${describeSize(size)}`;
+
 /** The prompt asking the agent to adapt the deck after the slide size changed. */
 export function resizePrompt(from: SlideSize, to: SlideSize): string {
-  const shape = (s: SlideSize) => `${orientationOf(s)}, ${describeSize(s)}`;
   return (
-    `I changed the slide size from ${shape(from)} to ${shape(to)}. ` +
+    `I changed the slide size from ${sizeShape(from)} to ${sizeShape(to)}. ` +
     "Re-lay out every slide for the new canvas: rework each layout for its shape and rescale type, spacing and any fixed sizes or positions so nothing is clipped, overflows or leaves awkward empty space. " +
     "Keep all content, slide ids, sections, hidden slides, speaker notes and narration, and keep the design system."
   );
+}
+
+/**
+ * The prompt asking the agent to see to `slides`, pasted from another deck, so that they look as
+ * they did there. `scopeClass` is the `pasted-…` class they carry when that deck's styles came
+ * along, which names the block in the deck file that holds them; null when none did.
+ * `sourceSize` is the other deck's slide size as its meta names it (`1920x1080`) when it is not
+ * this deck's, which is `size`: the slides then have to be laid out again as well. `whole` says
+ * that they are the deck's only slides and brought no styles: a deck without slides takes the
+ * other deck's rules for its own, so the deck's rules are for them alone and are rescaled with them.
+ */
+export function pastedLookPrompt(
+  slides: string[],
+  scopeClass: string | null,
+  {
+    sourceSize = null,
+    size = DEFAULT_SIZE,
+    whole = false,
+  }: { sourceSize?: string | null; size?: SlideSize; whole?: boolean } = {},
+): string {
+  const one = slides.length === 1;
+  const ids = slides.map((id) => `\`${id}\``);
+  const named = one ? `slide ${ids[0]}` : `slides ${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
+  const [it, its] = one ? ["it", "its"] : ["them", "their"];
+  const kept = `${its} content and ${one ? "id" : "ids"}`;
+  const parts = [`I pasted ${named} from another deck.`];
+  if (scopeClass) {
+    parts.push(
+      `Make ${it} look as ${one ? "it" : "they"} did there. That deck's styles came along in the \`slopslide:pasted ${scopeClass}\` block (the \`<style>\` between the comments of that name in \`<head>\`), every rule scoped to the class \`${scopeClass}\` on ${one ? "the slide" : "these slides"}, but rules of this deck that match the same elements can still show through.`,
+      `Render ${it} and fix what the paste broke: fonts or colors that are this deck's, boxes, borders or decorations ${its} markup does not ask for, overflow.`,
+    );
+  }
+  if (sourceSize) {
+    const from = parseSize(sourceSize);
+    parts.push(
+      `The other deck's slides are ${from ? sizeShape(from) : sourceSize} and this deck's are ${sizeShape(size)}: re-lay ${it} out for this deck's canvas, reworking each layout for its shape and rescaling type, spacing and any fixed sizes or positions so nothing is clipped, overflows or leaves awkward empty space.`,
+    );
+  }
+  if (scopeClass) {
+    parts.push(
+      `Change or add rules only inside that block, each scoped to \`.${scopeClass}\` the way its other rules are. Keep ${kept}, the \`${scopeClass}\` class and the block's comments, and do not change this deck's own rules or its other slides.`,
+    );
+  } else if (whole) {
+    parts.push(
+      `Keep ${kept}, and keep the design system. ${one ? "It is this deck's only slide" : "They are this deck's only slides"}, so the deck's own rules are for ${it} alone: rescale those too, in the deck's \`<style>\`.`,
+    );
+  } else {
+    parts.push(`Keep ${kept}, and do not change this deck's own rules or its other slides.`);
+  }
+  return parts.join(" ");
 }

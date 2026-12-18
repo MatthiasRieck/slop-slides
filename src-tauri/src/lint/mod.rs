@@ -16,8 +16,8 @@ use crate::html;
 
 use deck::{
     check_assets, check_comments, check_document, check_instructions, check_links, check_locked,
-    check_morphs, check_narration, check_narration_settings, check_review, check_sections,
-    check_slide_size, check_slides, check_stuck_lines, check_template,
+    check_morphs, check_narration, check_narration_settings, check_pasted_styles, check_review,
+    check_sections, check_slide_size, check_slides, check_stuck_lines, check_template,
 };
 use markup::check_markup;
 use styles::{
@@ -53,6 +53,9 @@ struct Linter<'a> {
     sections: &'a [html::SectionSpan],
     /// Where the texts the checks start from are written.
     marks: Marks,
+    /// The blocks of styles that slides pasted from another deck brought along (see
+    /// [`html::pasted_blocks`]), found once for the checks that ask about them.
+    pasted: Vec<html::PastedBlock>,
     issues: Vec<Issue>,
 }
 
@@ -178,6 +181,7 @@ impl<'a> Linter<'a> {
             slides,
             sections,
             marks: Marks::find(html),
+            pasted: html::pasted_blocks_outside(html, slides),
             issues: Vec::new(),
         }
     }
@@ -242,6 +246,7 @@ pub fn lint_parsed(
     check_sections(&mut l);
     check_review(&mut l);
     check_comments(&mut l);
+    check_pasted_styles(&mut l);
     check_template(&mut l);
     check_instructions(&mut l);
     check_slide_size(&mut l);

@@ -495,15 +495,18 @@ function listDir(rel: string) {
 }
 
 // Approximates src-tauri/src/html.rs: good enough for previews of well-formed decks.
-function readDeck(file: string) {
+export function readDeck(file: string) {
   const html = fs.readFileSync(file, "utf8");
-  const slideTags = [...html.matchAll(/<section\b[^>]*\bclass=["'][^"']*\bslide\b[^"']*["'][^>]*>/gi)];
+  const slideTags = [...html.matchAll(/<section\b[^>]*\bclass=["']([^"']*\bslide\b[^"']*)["'][^>]*>/gi)];
   const slides = slideTags.map((match, index) => {
     const id = /\bid=["']([^"']+)["']/i.exec(match[0])?.[1] ?? `#${index + 1}`;
     const hidden = /\sdata-hidden\b/i.test(match[0]);
     const locked = /\sdata-locked\b/i.test(match[0]);
     const source = html.slice(match.index, html.indexOf("</section>", match.index));
-    return { id, hash: hash(source), hidden, locked, moved: /<[^>]*\sdata-(moved|added)\b/i.test(source) };
+    const moved = /<[^>]*\sdata-(moved|added)\b/i.test(source);
+    // The class of a slide pasted with another deck's styles, which names their block in <head>.
+    const pasted = match[1]!.split(/\s+/).find((name) => /^pasted-[0-9a-f]{6}$/.test(name)) ?? null;
+    return { id, hash: hash(source), hidden, locked, moved, pasted };
   });
   const sections = [...html.matchAll(/<div\b[^>]*\bclass=["'][^"']*\bdeck-section\b[^"']*["'][^>]*>/gi)].map(
     (match, index) => ({

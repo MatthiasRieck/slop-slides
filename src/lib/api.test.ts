@@ -157,6 +157,12 @@ const CASES = [
     { id: "talk", slide: "a" },
   ],
   ["pasteSlides", () => api.pasteSlides("talk", "a"), "paste_slides", { id: "talk", after: "a" }],
+  [
+    "releasePastedSlides",
+    () => api.releasePastedSlides("talk", ["a", "b"]),
+    "release_pasted_slides",
+    { id: "talk", slides: ["a", "b"] },
+  ],
   ["setSlideTime", () => api.setSlideTime("talk", "a", 90), "set_slide_time", { id: "talk", slide: "a", seconds: 90 }],
   [
     "setSlideTiming",

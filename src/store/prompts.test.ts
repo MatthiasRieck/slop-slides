@@ -9,6 +9,7 @@ import {
   cleanNarrationPrompt,
   lintFixPrompt,
   type PromptContext,
+  pastedLookPrompt,
   resizePrompt,
   withRevertNotes,
 } from "./prompts";
@@ -125,5 +126,85 @@ describe("resizePrompt", () => {
     expect(prompt).toContain("from landscape, 1920 × 1080 px to portrait, 8.5 × 11 in (816 × 1056 px)");
     expect(prompt).toContain("Re-lay out every slide for the new canvas");
     expect(prompt).toContain("Keep all content, slide ids");
+  });
+});
+
+describe("pastedLookPrompt", () => {
+  const BLOCK =
+    "That deck's styles came along in the `slopslide:pasted pasted-3f9a2c` block (the `<style>` between the comments of that name in `<head>`), every rule scoped to the class `pasted-3f9a2c` on";
+  const SHOW_THROUGH = "but rules of this deck that match the same elements can still show through.";
+  const RESCALE =
+    "reworking each layout for its shape and rescaling type, spacing and any fixed sizes or positions so nothing is clipped, overflows or leaves awkward empty space.";
+
+  it("asks for the look the pasted slides had, fixed inside their block and nowhere else", () => {
+    expect(pastedLookPrompt(["a", "b", "c"], "pasted-3f9a2c")).toBe(
+      [
+        "I pasted slides `a`, `b` and `c` from another deck.",
+        "Make them look as they did there.",
+        `${BLOCK} these slides, ${SHOW_THROUGH}`,
+        "Render them and fix what the paste broke: fonts or colors that are this deck's, boxes, borders or decorations their markup does not ask for, overflow.",
+        "Change or add rules only inside that block, each scoped to `.pasted-3f9a2c` the way its other rules are.",
+        "Keep their content and ids, the `pasted-3f9a2c` class and the block's comments, and do not change this deck's own rules or its other slides.",
+      ].join(" "),
+    );
+  });
+
+  it("speaks of one slide as one, and of two without a comma", () => {
+    const prompt = pastedLookPrompt(["title-2"], "pasted-3f9a2c");
+    expect(prompt).toMatch(/^I pasted slide `title-2` from another deck\. Make it look as it did there\./);
+    expect(prompt).toContain("scoped to the class `pasted-3f9a2c` on the slide, but");
+    expect(prompt).toContain("Render it and fix what the paste broke");
+    expect(prompt).toContain("decorations its markup does not ask for");
+    expect(prompt).toContain("Keep its content and id, the `pasted-3f9a2c` class");
+    expect(pastedLookPrompt(["a", "b"], "pasted-3f9a2c")).toMatch(/^I pasted slides `a` and `b` from another deck\./);
+  });
+
+  it("adds that they were made for another slide size, to lay out for this deck's", () => {
+    const prompt = pastedLookPrompt(["a", "b"], "pasted-3f9a2c", {
+      sourceSize: "1920x1080",
+      size: { width: 1080, height: 1350, unit: "px" },
+    });
+    const resize = `The other deck's slides are landscape, 1920 × 1080 px and this deck's are portrait, 1080 × 1350 px: re-lay them out for this deck's canvas, ${RESCALE}`;
+    expect(prompt).toContain(`overflow. ${resize} Change or add rules only inside that block`);
+    // Without a size that differs, nothing is said about sizes.
+    expect(pastedLookPrompt(["a", "b"], "pasted-3f9a2c", { sourceSize: null })).not.toContain("canvas");
+    expect(pastedLookPrompt(["a", "b"], "pasted-3f9a2c")).not.toContain("canvas");
+  });
+
+  it("asks only for the layout when no styles came along, naming sizes as the deck's settings do", () => {
+    expect(pastedLookPrompt(["a"], null, { sourceSize: "8.5x11in" })).toBe(
+      [
+        "I pasted slide `a` from another deck.",
+        `The other deck's slides are portrait, 8.5 × 11 in (816 × 1056 px) and this deck's are landscape, 1920 × 1080 px: re-lay it out for this deck's canvas, ${RESCALE}`,
+        "Keep its content and id, and do not change this deck's own rules or its other slides.",
+      ].join(" "),
+    );
+    // A size the app cannot read is passed on as it came.
+    expect(pastedLookPrompt(["a"], null, { sourceSize: "A4" })).toContain("The other deck's slides are A4 and");
+  });
+
+  it("has the deck's own rules rescaled too when the pasted slides are its only ones", () => {
+    const size = { width: 1920, height: 1080, unit: "px" as const };
+    expect(pastedLookPrompt(["a", "b"], null, { sourceSize: "8.5x11in", size, whole: true })).toBe(
+      [
+        "I pasted slides `a` and `b` from another deck.",
+        `The other deck's slides are portrait, 8.5 × 11 in (816 × 1056 px) and this deck's are landscape, 1920 × 1080 px: re-lay them out for this deck's canvas, ${RESCALE}`,
+        "Keep their content and ids, and keep the design system.",
+        "They are this deck's only slides, so the deck's own rules are for them alone: rescale those too, in the deck's `<style>`.",
+      ].join(" "),
+    );
+    const one = pastedLookPrompt(["a"], null, { sourceSize: "8.5x11in", whole: true });
+    expect(one).toMatch(
+      /Keep its content and id, and keep the design system\. It is this deck's only slide, so the deck's own rules are for it alone: rescale those too, in the deck's `<style>`\.$/,
+    );
+    // Rules that are the deck's own are not forbidden, as they are where it has other slides.
+    expect(one).not.toContain("do not change");
+    expect(pastedLookPrompt(["a"], null, { sourceSize: "8.5x11in" })).toContain(
+      "do not change this deck's own rules or its other slides.",
+    );
+    // Slides that came with a block of styles are fixed in it, whatever else the deck holds.
+    expect(pastedLookPrompt(["a"], "pasted-3f9a2c", { sourceSize: "8.5x11in", whole: true })).toBe(
+      pastedLookPrompt(["a"], "pasted-3f9a2c", { sourceSize: "8.5x11in" }),
+    );
   });
 });

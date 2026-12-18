@@ -2,6 +2,7 @@
 
 use super::asides::{aside_limit, aside_span, text_of};
 use super::attrs::{NARRATION_CLASS, NOTES_CLASS};
+use super::pasted::pasted_class_of;
 use super::scan::{has_class, tags};
 use super::slides::is_moved;
 
@@ -14,16 +15,23 @@ pub struct SlideContent {
     pub narration: String,
     /// The speaker notes (see [`notes`](super::notes)).
     pub notes: String,
+    /// The class of the block of pasted styles it is styled by (see
+    /// [`pasted_class`](super::pasted_class)).
+    pub pasted: Option<String>,
 }
 
-/// The same as [`has_moved`](super::has_moved), [`narration`](super::narration) and
-/// [`notes`](super::notes) of `slide`, from one scan of its markup instead of three: loading a
-/// deck asks all of them of every slide.
+/// The same as [`has_moved`](super::has_moved), [`narration`](super::narration),
+/// [`notes`](super::notes) and [`pasted_class`](super::pasted_class) of `slide`, from one scan
+/// of its markup instead of four: loading a deck asks all of them of every slide.
 pub fn slide_content(slide: &str) -> SlideContent {
     let limit = aside_limit(slide);
     let mut content = SlideContent::default();
     let (mut narration, mut notes) = (None, None);
-    for (start, tag) in tags(slide) {
+    for (index, (start, tag)) in tags(slide).enumerate() {
+        // The slide's own tag comes first.
+        if index == 0 {
+            content.pasted = pasted_class_of(&tag).map(str::to_string);
+        }
         if tag.closing {
             continue;
         }
@@ -63,6 +71,7 @@ mod tests {
                     moved: has_moved(slide),
                     narration: narration(slide),
                     notes: notes(slide),
+                    pasted: pasted_class(slide),
                 },
                 "{slide}"
             );
@@ -84,9 +93,17 @@ mod tests {
             // An aside after the slide's end tag is not the slide's.
             r#"<section class="slide" id="a"><p>x</p></section>"#,
             r#"<section class="slide" id="a"><!-- <aside class="narration">ghost</aside> --><script>'<p data-moved>'</script></section>"#,
+            // A slide pasted with another deck's styles; the class counts on the slide alone.
+            r#"<section class="slide pasted-3f9a2c layout-a-3f9a2c" id="a"><p data-moved>x</p></section>"#,
+            r#"<section id=a class='pasted-00ff7a slide'><aside class="notes">N</aside></section>"#,
+            r#"<section class="slide pasted-note" id="a"><div class="pasted-3f9a2c"></div></section>"#,
         ];
         for html in tricky {
             assert_same_as_separate_scans(html);
         }
+        let pasted = |slide: &str| slide_content(slide).pasted;
+        assert_eq!(pasted(tricky[7]).as_deref(), Some("pasted-3f9a2c"));
+        assert_eq!(pasted(tricky[8]).as_deref(), Some("pasted-00ff7a"));
+        assert_eq!(pasted(tricky[9]), None);
     }
 }

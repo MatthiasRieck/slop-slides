@@ -111,7 +111,7 @@ describe("templates", () => {
     const next = {
       ...DECK,
       template: "swiss",
-      slides: [...DECK.slides, { id: "quote", hash: "q", hidden: false, locked: false, moved: false }],
+      slides: [...DECK.slides, { id: "quote", hash: "q", hidden: false, locked: false, moved: false, pasted: null }],
     };
     backend({ add_template_slide: () => ({ deck: next, slide: "quote" }) });
     await useApp.getState().addLayoutSlide("swiss", "quote");

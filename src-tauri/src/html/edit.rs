@@ -2,13 +2,13 @@
 
 use std::ops::Range;
 
-use super::scan::{find_ci, rfind_ci};
+use super::scan::{rfind_ci, tags};
 
-/// `snippet` put in right after the `<head>` tag, or at the start without one.
+/// `snippet` put in right after the `<head>` tag, or at the start without one. The tag is
+/// the document's own (see [`tags`]): a slide's `<header>` is none, nor is one in a comment.
 pub(super) fn insert_after_head(html: &str, snippet: &str) -> String {
-    let at = find_ci(html, 0, "<head")
-        .and_then(|s| html[s..].find('>').map(|e| s + e + 1))
-        .unwrap_or(0);
+    let head = tags(html).find(|(_, tag)| !tag.closing && tag.is("head"));
+    let at = head.map_or(0, |(_, tag)| tag.end);
     format!("{}{}{}", &html[..at], snippet, &html[at..])
 }
 

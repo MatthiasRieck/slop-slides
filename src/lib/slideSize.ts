@@ -95,6 +95,18 @@ export function sizeProblem(size: SlideSize): string | null {
   return null;
 }
 
+/**
+ * The size a deck's `slopslide-size` meta names (`1920x1080`, `8.5x11in`, `21 × 29.7 cm`), read as
+ * the backend reads it: pixels without a unit; null when it is no size the backend would take.
+ */
+export function parseSize(text: string): SlideSize | null {
+  const match = /^([^x×]+)[x×]([^x×]+?)(px|in|cm)?$/.exec(text.trim().toLowerCase());
+  if (!match) return null;
+  // An empty side counts as 0, which is no size.
+  const size: SlideSize = { width: Number(match[1]), height: Number(match[2]), unit: (match[3] ?? "px") as SizeUnit };
+  return sizeProblem(size) === null ? size : null;
+}
+
 /** Same size as given (both sides and the unit). */
 export function sameSize(a: SlideSize, b: SlideSize): boolean {
   return a.unit === b.unit && a.width === b.width && a.height === b.height;

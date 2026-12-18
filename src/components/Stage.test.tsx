@@ -2914,7 +2914,11 @@ describe("Stage", () => {
 
       it("does not insert into a slide that is no longer being edited, and reports failed imports", async () => {
         let finish: (refs: string[]) => void = () => {};
-        vi.mocked(invoke).mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+        // Only the import waits: what else is asked (the deck's history, on entering Edit) is answered, as an
+        // answer that never came would hold up every change of the deck queued after it.
+        vi.mocked(invoke).mockImplementation((command) =>
+          command === "import_assets" ? new Promise((resolve) => (finish = resolve)) : Promise.resolve(undefined),
+        );
         const { container } = render(<Stage />);
         toggleEditing();
         const { post } = laidOut(container);
@@ -2942,6 +2946,12 @@ describe("Stage", () => {
         Object.defineProperty(frame, "clientHeight", { value: 1200, configurable: true });
         return { frame, post: vi.spyOn(frame.contentWindow!, "postMessage") };
       }
+      /** What the backend was asked for, in order, but for the deck's history, which entering Edit asks it for. */
+      const asked = () =>
+        vi
+          .mocked(invoke)
+          .mock.calls.map(([command]) => command as string)
+          .filter((command) => command !== "deck_history");
 
       it("puts what the editor copied on the system clipboard", async () => {
         vi.mocked(invoke).mockResolvedValue(undefined);
@@ -2963,7 +2973,8 @@ describe("Stage", () => {
             id: useApp.getState().deck!.id,
           }),
         );
-        expect(invoke).toHaveBeenCalledTimes(1);
+        // Once, and nothing else of the backend.
+        expect(asked()).toEqual(["copy_to_clipboard"]);
       });
 
       it("asks the editor to select all or duplicate with ⌘A / ⌘D pressed in the app", () => {
@@ -3465,9 +3476,9 @@ describe("Stage", () => {
         document.body.appendChild(input);
         fireEvent.keyDown(input, { key: "v", metaKey: true });
         input.remove();
-        expect(invoke).not.toHaveBeenCalled();
+        expect(asked()).toEqual([]);
         await act(async () => void fireEvent.keyDown(document.body, { key: "v", metaKey: true }));
-        expect(invoke).toHaveBeenCalledTimes(1);
+        expect(asked()).toEqual(["paste_from_clipboard"]);
         expect(post).not.toHaveBeenCalled();
         vi.mocked(invoke).mockRejectedValue("no clipboard");
         await act(async () => void fireEvent.keyDown(document.body, { key: "v", metaKey: true }));

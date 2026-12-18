@@ -20,6 +20,8 @@
 //! - [`content`]: what the app shows of a slide, read in one pass;
 //! - [`meta`]: the document's `<title>` and the app's settings in `<meta>` tags;
 //! - [`runtime`]: the player runtime blocks the app manages;
+//! - [`styles`]: the document's `<style>` elements, and which are the deck's own;
+//! - [`pasted`]: the blocks of styles that slides pasted from another deck brought along;
 //! - [`placeholder`]: placeholder text for turning a deck into a template;
 //! - [`assets`]: the deck's `assets/…` references;
 //! - [`attrs`]: the classes and attributes the deck format and the editor use.
@@ -33,6 +35,7 @@ mod edit;
 mod entities;
 mod locked;
 mod meta;
+mod pasted;
 mod placeholder;
 mod runtime;
 mod scan;
@@ -42,6 +45,7 @@ mod single;
 mod slide_attrs;
 mod slides;
 mod spans;
+mod styles;
 
 #[cfg(test)]
 pub(crate) mod fixtures;
@@ -63,6 +67,11 @@ pub use meta::{
     slide_size, title, AppMetas, INSTRUCTIONS_META, NARRATION_LANGUAGE_META,
     NARRATION_PROVIDER_META, NARRATION_VOICE_META, TEMPLATE_META,
 };
+pub use pasted::{
+    insert_pasted_block, is_pasted_class, pasted_block, pasted_blocks, pasted_blocks_outside,
+    pasted_class, prune_pasted_blocks, PastedBlock, PASTED_HASH_LEN, PASTED_PREFIX,
+};
+pub(crate) use pasted::{pasted_class_of, rewrite_attrs};
 pub use placeholder::with_placeholder_text;
 #[cfg(test)]
 pub(crate) use runtime::PLAYER_FLAG;
@@ -89,3 +98,4 @@ pub(crate) use spans::scans;
 pub use spans::{
     content_hash, find_sections, find_slides, find_spans, shell_hash, SectionSpan, SlideSpan,
 };
+pub use styles::{imports_first, own_style_elements, replace_own_styles, style_elements};

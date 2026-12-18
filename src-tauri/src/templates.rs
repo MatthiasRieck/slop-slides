@@ -168,9 +168,12 @@ pub fn stage(session: &Path, root: &Path, id: &str) -> Result<String> {
 }
 
 /// A new deck.html in the template's style: its styles (and fonts) without its slides,
-/// titled `title`, naming the template.
+/// titled `title`, naming the template. The styles that slides pasted into the template's
+/// deck brought along (see [`html::pasted_blocks`]) are those slides', not the design's: they
+/// stay behind, and come with such a slide when it is added from the template (see
+/// [`crate::deck::add_template_slide`]).
 pub fn deck_shell(source: &str, id: &str, title: &str) -> String {
-    let shell = html::strip_slides(source);
+    let shell = html::prune_pasted_blocks(&html::strip_slides(source));
     let shell = html::set_title(&without_marks(&shell), title);
     html::ensure_runtime(&html::set_template(&shell, Some(id)))
 }
@@ -714,6 +717,14 @@ mod tests {
         let style = &source[source.find("<style>").unwrap()..source.find("</style>").unwrap()];
         assert!(shell.contains(style));
         assert!(shell.contains(html::CSS_START) && shell.contains(html::JS_START));
+
+        // A template made of a deck with slides pasted from another deck: the styles they
+        // brought are theirs, and stay behind with them.
+        let block = "    .slide.pasted-3f9a2c { color: red; }";
+        let pasted = html::insert_pasted_block(source, "pasted-3f9a2c", block).unwrap();
+        let pasted = pasted.replacen("class=\"slide ", "class=\"slide pasted-3f9a2c ", 1);
+        assert_eq!(html::pasted_blocks(&pasted).len(), 1);
+        assert_eq!(deck_shell(&pasted, BUILTIN[0].0, "Q3 & beyond"), shell);
     }
 
     #[test]

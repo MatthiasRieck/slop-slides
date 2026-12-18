@@ -8,6 +8,7 @@ mod codex;
 mod commands;
 mod comments;
 mod copilot;
+mod css;
 mod deck;
 mod deck_cache;
 mod deck_lock;
@@ -30,6 +31,7 @@ mod lint;
 mod mcp;
 mod mp4;
 mod narration;
+mod pasted_styles;
 mod pdf;
 mod permissions;
 mod pptx;
@@ -171,6 +173,7 @@ pub fn run() {
             commands::deck::rename_section,
             commands::deck::delete_section,
             commands::deck::delete_slides,
+            commands::deck::release_pasted_slides,
             commands::deck::update_slide,
             commands::deck::slide_source,
             commands::deck::save_deck_source,

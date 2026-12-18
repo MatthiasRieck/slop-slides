@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceEntry } from "../lib/api";
 import { useApp } from "../store";
 import { lastError, toastTexts } from "../store/errors";
-import { invoke, revealItemInDir } from "../test/tauri";
+import { calls, invoke, revealItemInDir } from "../test/tauri";
 import { settle, tooltipOf } from "../test/ui";
 import { FileTree, TREE_RELOAD_DELAY } from "./FileTree";
 
@@ -336,7 +336,7 @@ describe("FileTree", () => {
       // In the body, where the sidebar does not clip it; the focus in it, for the arrows.
       expect(screen.getByRole("tree").contains(menu)).toBe(false);
       expect(menu.contains(document.activeElement)).toBe(true);
-      expect(labels()).toEqual(["Open", "Show in folder", "Copy path"]);
+      expect(labels()).toEqual(["Open", "Open externally", "Show in folder", "Copy path"]);
     });
 
     it("opens the file", async () => {
@@ -344,6 +344,45 @@ describe("FileTree", () => {
       choose("Open");
       expect(useApp.getState().openPath).toHaveBeenCalledWith("index.html");
       expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("opens the file in the system's app for it, not in here", async () => {
+      await openMenu("notes.md");
+      await act(async () => choose("Open externally"));
+      expect(calls("open_externally")).toEqual([{ path: "notes.md" }]);
+      expect(useApp.getState().openPath).not.toHaveBeenCalled();
+      expect(lastError(useApp.getState())).toBeNull();
+    });
+
+    it("says when no app opens the file", async () => {
+      await openMenu("notes.md");
+      invoke.mockRejectedValue("no app could open it");
+      await act(async () => choose("Open externally"));
+      expect(lastError(useApp.getState())).toBe("Could not open notes.md: no app could open it");
+    });
+
+    it("opens from the ⋯ at the end of a row, without opening the file or the folder", async () => {
+      render(<FileTree />);
+      await waitFor(() => expect(items()).toHaveLength(4));
+      for (const name of ["notes.md", "talks"]) {
+        const options = within(item(name)).getByTestId("row-options");
+        expect(options.className).toContain("hidden");
+        fireEvent.click(options);
+        expect(screen.getByRole("menu", { name })).toBeTruthy();
+        // It stays while its menu is open.
+        expect(options.className).not.toContain("hidden");
+        fireEvent.keyDown(document.body, { key: "Escape" });
+        expect(screen.queryByRole("menu")).toBeNull();
+      }
+      expect(useApp.getState().openPath).not.toHaveBeenCalled();
+      expect(item("talks").getAttribute("aria-expanded")).toBe("false");
+    });
+
+    it("copies a Windows path without its \\\\?\\ prefix", async () => {
+      useApp.setState({ workspace: { path: "\\\\?\\C:\\ws", name: "ws" } });
+      await openMenu("notes.md");
+      await act(async () => choose("Copy path"));
+      expect(writeText).toHaveBeenCalledWith("C:\\ws\\notes.md");
     });
 
     it("opens or closes a folder", async () => {
@@ -379,7 +418,13 @@ describe("FileTree", () => {
       const importPptx = vi.fn(async () => {});
       useApp.setState({ importPptx });
       await openMenu("q3.pptx");
-      expect(labels()).toEqual(["Open", "Import as deckThis file stays as it is", "Show in folder", "Copy path"]);
+      expect(labels()).toEqual([
+        "Open",
+        "Open externally",
+        "Import as deckThis file stays as it is",
+        "Show in folder",
+        "Copy path",
+      ]);
       choose(/^Import as deck/);
       expect(importPptx).toHaveBeenCalledWith("/ws/q3.pptx");
     });
@@ -414,7 +459,7 @@ describe("FileTree", () => {
       await user.keyboard("{ArrowDown}");
       expect(document.activeElement).toBe(menuItems()[1]);
       await user.keyboard("{Enter}");
-      expect(revealItemInDir).toHaveBeenCalledWith("/ws/notes.md");
+      expect(calls("open_externally")).toEqual([{ path: "notes.md" }]);
       expect(screen.queryByRole("menu")).toBeNull();
       await settle();
       expect(document.activeElement).toBe(item("notes.md"));

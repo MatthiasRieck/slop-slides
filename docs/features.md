@@ -173,8 +173,9 @@ shorter tour with screenshots and clips; "How it works" below refers to
   deck (**Rename…**, which turns the title into a field, **Deck settings**, **Close deck**) and
   to the folder (**Show in Files**, **Open folder…**, **Close folder**, back to the start
   screen). The Files tab of the sidebar is the folder as a tree: the arrow keys go through it,
-  a right-click on a row opens, reveals or copies the path of its file (and imports a
-  PowerPoint file), and images open as a preview.
+  a right-click on a row, or the **⋯** at its end, has what is done to its file (**Open**, **Open
+  externally** in the system's app for it, **Show in Files**, **Copy path**, and for a
+  PowerPoint file **Import as deck**), and images open as a preview.
 - **Windows:** File › New Window (⌘N; Ctrl+N on Windows and Linux) opens another window,
   each with a folder and a deck of its own. Two windows can have the same folder open, each
   with another of its decks, and the agent can work on both decks at once; a deck is open in

@@ -1,6 +1,7 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   ChevronRight,
+  Ellipsis,
   File,
   Folder,
   FolderOpen,
@@ -120,7 +121,7 @@ function loadExpanded(root: string): Set<string> {
  * The open workspace's files, as a tree. Clicking a file opens it in the viewer its kind calls
  * for, and a folder opens or closes. With the keys: ↑ ↓ Home End go through the rows, → opens a
  * folder or goes into it, ← closes it or goes to the folder above, Enter does what a click does.
- * A right-click (or Shift+F10) on a row opens its menu (see FileContextMenu).
+ * A right-click (or Shift+F10) on a row, or the ⋯ at its end, opens its menu (see FileContextMenu).
  */
 export function FileTree() {
   const workspace = useApp((s) => s.workspace);
@@ -235,6 +236,7 @@ function WorkspaceTree({ root, name }: { root: string; name: string }) {
     expanded,
     openedPath,
     tabStop,
+    menuPath: menu?.entry.path ?? null,
     toggle,
     onFocus: setFocused,
     onMenu: setMenu,
@@ -307,6 +309,8 @@ interface TreeProps {
   openedPath: string | null;
   /** The one row Tab stops at; the arrows go to the others. */
   tabStop: string | null;
+  /** The row whose menu is open. */
+  menuPath: string | null;
   toggle: (folder: string) => void;
   onFocus: (path: string) => void;
   onMenu: (menu: OpenMenu) => void;
@@ -320,6 +324,7 @@ interface TreeProps {
 function TreeLevel({ folder, depth, tree }: { folder: string; depth: number; tree: TreeProps }) {
   return (tree.folders.get(folder) ?? []).map((entry) => {
     const selected = entry.path === tree.openedPath;
+    const menuOpen = entry.path === tree.menuPath;
     /** What a row is, whatever it holds. */
     const row = {
       size: "xs",
@@ -338,10 +343,13 @@ function TreeLevel({ folder, depth, tree }: { folder: string; depth: number; tre
       style: { paddingLeft: INDENT_BASE + depth * INDENT_STEP },
       className: cn(
         "flex-nowrap gap-1 rounded-none border-0 py-0.5 pr-2 text-left text-xs hover:bg-muted focus-visible:bg-muted focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:ring-inset",
+        menuOpen && "bg-muted",
         selected && "bg-muted font-medium text-foreground",
         !selected && entry.kind === "file" && "text-muted-foreground",
       ),
     } satisfies React.ComponentProps<typeof Item> & { "data-path": string };
+
+    const options = <RowOptions open={menuOpen} onOpen={(x, y) => tree.onMenu({ entry, x, y })} />;
 
     if (entry.kind !== "directory") {
       const Icon = ICONS[entry.kind];
@@ -350,6 +358,7 @@ function TreeLevel({ folder, depth, tree }: { folder: string; depth: number; tre
           <ChevronRight className="invisible size-3 shrink-0" />
           <Icon className={cn("size-3.5 shrink-0", entry.kind === "deck" ? "text-primary" : "text-muted-foreground")} />
           <span className="truncate">{entry.name}</span>
+          {options}
         </Item>
       );
     }
@@ -364,6 +373,7 @@ function TreeLevel({ folder, depth, tree }: { folder: string; depth: number; tre
           <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground", open && "rotate-90")} />
           <Icon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="truncate">{entry.name}</span>
+          {options}
         </CollapsibleTrigger>
         <CollapsibleContent role="group">
           <TreeLevel folder={entry.path} depth={depth + 1} tree={tree} />
@@ -380,4 +390,30 @@ function TreeLevel({ folder, depth, tree }: { folder: string; depth: number; tre
       </Collapsible>
     );
   });
+}
+
+/**
+ * The ⋯ at the end of the row under the pointer, which opens the row's menu. For the pointer
+ * only: the row is a button, which can hold no other, and the keys have Shift+F10.
+ */
+function RowOptions({ open, onOpen }: { open: boolean; onOpen: (x: number, y: number) => void }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="row-options"
+      title="Options"
+      onClick={(event) => {
+        // Not a click on the row, which would open the file.
+        event.stopPropagation();
+        const box = event.currentTarget.getBoundingClientRect();
+        onOpen(box.left, box.bottom);
+      }}
+      className={cn(
+        "ml-auto size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground",
+        open ? "flex" : "hidden group-hover/item:flex",
+      )}
+    >
+      <Ellipsis className="size-3.5" />
+    </span>
+  );
 }

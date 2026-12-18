@@ -14,6 +14,7 @@ import type { SearchSlice } from "./search";
 import type { SettingsSlice } from "./settings";
 import type { SlidesSlice } from "./slides";
 import type { TemplatesSlice } from "./templates";
+import type { TerminalSlice } from "./terminal";
 import type { UiSlice } from "./ui";
 import type { WorkspaceSlice } from "./workspace";
 
@@ -30,6 +31,7 @@ export type AppState = WorkspaceSlice &
   ChatSlice &
   ModelsSlice &
   UiSlice &
+  TerminalSlice &
   SettingsSlice &
   TemplatesSlice &
   LintSlice &

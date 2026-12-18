@@ -3,7 +3,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 
-import type { ExportProgress } from "./api";
+import type { ExportProgress, TerminalEvent } from "./api";
+import { BrowserShell } from "./browserShell";
 import { EXPORT_CANCELLED, EXPORT_FILES, EXPORT_PROGRESS } from "./export";
 import { tidyInstructions } from "./instructions";
 import { PROVIDER_IDS } from "./models";
@@ -56,6 +57,9 @@ export function installBrowserMock() {
     const deck = await fromServer("deck", { id });
     return deckInstructions.has(id) ? { ...deck, instructions: deckInstructions.get(id) || null } : deck;
   };
+  /** The pretended shells of the open terminals, by id. */
+  const shells = new Map<string, BrowserShell>();
+  let nextShell = 1;
   /** The pretended export that is running (its run id, and what stops it); null when none is. */
   let exporting: { run: string; stop: () => void } | null = null;
   const running = () => exporting;
@@ -256,6 +260,20 @@ export function installBrowserMock() {
           running()?.stop();
           cancelled.clear();
           return null;
+        case "open_terminal": {
+          const channel = a.onEvent as { onmessage: (event: TerminalEvent) => void };
+          const id = String(nextShell++);
+          shells.set(id, new BrowserShell((event) => channel.onmessage(event)));
+          return id;
+        }
+        case "write_terminal":
+          shells.get(String(a.id))?.type(String(a.text));
+          return null;
+        case "close_terminal":
+          shells.delete(String(a.id));
+          return null;
+        case "busy_terminals":
+          return [];
         case "save_asset":
           return `assets/${String(a.name)}`;
         case "copy_to_clipboard":

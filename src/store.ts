@@ -19,6 +19,7 @@ import { createSearchSlice } from "./store/search";
 import { createSettingsSlice } from "./store/settings";
 import { createSlidesSlice } from "./store/slides";
 import { createTemplatesSlice } from "./store/templates";
+import { createTerminalSlice } from "./store/terminal";
 import type { AppState } from "./store/types";
 import { createUiSlice, type SettingsSection, type ToastAction } from "./store/ui";
 import { createWorkspaceSlice, leaveForClose, settleUnsavedEdits as settleDeckEdits } from "./store/workspace";
@@ -80,6 +81,7 @@ export const useApp = create<AppState>()((...a) => ({
   ...createChatSlice(...a),
   ...createModelsSlice(...a),
   ...createUiSlice(...a),
+  ...createTerminalSlice(...a),
   ...createSettingsSlice(...a),
   ...createTemplatesSlice(...a),
   ...createLintSlice(...a),

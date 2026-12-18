@@ -21,6 +21,8 @@ export const SourcePreview = lazyPart(
 export const GitGraph = lazyPart(() => import("./changes/GitGraph").then((m) => m.GitGraph), panelPlaceholder);
 export const DeckSettings = lazyPart(() => import("./DeckSettings").then((m) => m.DeckSettings), panelPlaceholder);
 export const NarrationTimeline = lazyPart(() => import("./NarrationTimeline").then((m) => m.NarrationTimeline));
+/** The terminals under the slides, with the terminal emulator they bring (xterm.js). */
+export const TerminalPanel = lazyPart(() => import("./TerminalPanel").then((m) => m.TerminalPanel), panelPlaceholder);
 export const Presenter = lazyPart(() => import("./Presenter").then((m) => m.Presenter));
 export const RewindDialog = lazyPart(() => import("./RewindDialog").then((m) => m.RewindDialog));
 export const SettingsDialog = lazyPart(() => import("./settings/SettingsDialog").then((m) => m.SettingsDialog));
@@ -39,6 +41,7 @@ const PARTS = [
   ExportDialog,
   RewindDialog,
   SettingsDialog,
+  TerminalPanel,
   SvgEditor,
 ];
 

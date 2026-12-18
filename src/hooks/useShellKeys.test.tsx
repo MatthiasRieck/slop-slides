@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useChanges } from "../changesStore";
 import { startTracker } from "../lib/export";
 import { deckMode, useApp } from "../store";
+import { NO_TERMINALS } from "../store/terminal";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { invoke, open as openDialog } from "../test/tauri";
 import { runShellCommand, useShellKeys } from "./useShellKeys";
@@ -27,6 +28,7 @@ beforeEach(() => {
     settingsSection: null,
     exportDialog: null,
     exportRun: null,
+    ...NO_TERMINALS,
   });
   useChanges.setState({ repository: null });
 });
@@ -73,6 +75,19 @@ describe("useShellKeys", () => {
     expect(useApp.getState().railOpen).toBe(false);
     press("|", { code: "Backslash", shiftKey: true });
     expect(useApp.getState().railOpen).toBe(true);
+  });
+
+  it("shows and hides the terminal on Ctrl+J, in an open folder only", () => {
+    expect(press("j")).toBe(true);
+    expect(useApp.getState().terminalOpen).toBe(true);
+    expect(useApp.getState().terminals).toHaveLength(1);
+    expect(press("j")).toBe(true);
+    expect(useApp.getState().terminalOpen).toBe(false);
+    // With Shift it is the editor's, to justify text.
+    expect(press("j", { shiftKey: true })).toBe(false);
+    useApp.setState({ ...NO_TERMINALS, workspace: null, deck: null });
+    expect(press("j")).toBe(false);
+    expect(useApp.getState().terminalOpen).toBe(false);
   });
 
   it("opens the app's settings on Ctrl+,, on General, leaving the sidebar as it is", () => {

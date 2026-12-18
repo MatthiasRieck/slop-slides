@@ -2,7 +2,16 @@
 // hooks/useShellKeys.ts; the specs here are what the tooltips and the list of shortcuts in the settings show.
 
 /** What a shell shortcut asks for: a mode, a panel shown or hidden, the app's settings, another folder, the export dialog. */
-export type ShellCommand = "view" | "edit" | "git" | "sidebar" | "rail" | "appSettings" | "openFolder" | "export";
+export type ShellCommand =
+  | "view"
+  | "edit"
+  | "git"
+  | "sidebar"
+  | "rail"
+  | "terminal"
+  | "appSettings"
+  | "openFolder"
+  | "export";
 
 /** The keys of each command, as `formatKeys` specs. */
 export const SHELL_SHORTCUTS: Record<ShellCommand, string> = {
@@ -11,6 +20,8 @@ export const SHELL_SHORTCUTS: Record<ShellCommand, string> = {
   git: "mod+3",
   sidebar: "mod+\\",
   rail: "mod+shift+\\",
+  // Not ⇧⌘J, which justifies text in the editor.
+  terminal: "mod+j",
   appSettings: "mod+,",
   openFolder: "mod+o",
   // Not ⇧⌘E, which centers text in the editor.
@@ -36,6 +47,7 @@ export function shellCommand({ key, code, mod, shift, alt = false }: PressedKey)
   if (key === "\\" || key === "|" || code === "Backslash") return shift ? "rail" : "sidebar";
   if (shift) return null;
   if (key === ",") return "appSettings";
+  if (key.toLowerCase() === "j") return "terminal";
   if (key.toLowerCase() === "o") return "openFolder";
   if (key.toLowerCase() === "e") return "export";
   return MODES[key] ?? null;

@@ -110,3 +110,11 @@ export function absolutePath(root: string, path: string): string {
   const base = root.endsWith(separator) ? root.slice(0, -1) : root;
   return path ? `${base}${separator}${path.split("/").join(separator)}` : base;
 }
+
+/**
+ * `path` as other apps take it: without the `\\?\` that Windows puts before a resolved path on a
+ * drive.
+ */
+export function plainPath(path: string): string {
+  return path.replace(/^\\\\\?\\(?=[A-Za-z]:)/, "");
+}

@@ -254,6 +254,25 @@ fn decode(bytes: &[u8]) -> Option<String> {
     }
 }
 
+/// The file at `rel` to open in another app: its absolute path, as other apps take it. Files
+/// only; a folder is the file manager's, which reveals it.
+pub fn external_file(root: &Path, rel: &str) -> Result<PathBuf> {
+    let file = resolve(root, rel)?;
+    if !file.is_file() {
+        return Err(Error::msg(format!("not a file: {rel}")));
+    }
+    Ok(plain(file))
+}
+
+/// `path` without the `\\?\` that Windows puts before a resolved path on a drive, which other
+/// apps may not take.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// What a window has open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Open {
@@ -733,6 +752,36 @@ mod tests {
             root(&t.to_string_lossy()).unwrap(),
             t.canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn only_files_of_the_workspace_open_in_other_apps() {
+        let t = TempDir::new("ws");
+        let root = t.join("ws");
+        let file = t.write("ws/a/my notes.pdf", "x");
+        t.write("secret.txt", "x");
+        assert_eq!(external_file(&root, "a/my notes.pdf").unwrap(), file);
+        for bad in ["", "a", "a/missing.pdf", "../secret.txt", "/etc/hosts"] {
+            assert!(external_file(&root, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_workspace_does_not_open_in_other_apps() {
+        let t = TempDir::new("ws");
+        t.write("ws/a.txt", "x");
+        let outside = t.write("secret.txt", "x");
+        std::os::unix::fs::symlink(outside, t.join("ws/link.txt")).unwrap();
+        assert!(external_file(&t.join("ws"), "link.txt").is_err());
+    }
+
+    #[test]
+    fn other_apps_get_windows_paths_without_their_prefix() {
+        let plain = |p: &str| plain(PathBuf::from(p)).to_string_lossy().into_owned();
+        assert_eq!(plain(r"\\?\C:\decks\a.pdf"), r"C:\decks\a.pdf");
+        assert_eq!(plain(r"\\?\UNC\host\a.pdf"), r"\\?\UNC\host\a.pdf");
+        assert_eq!(plain("/decks/a.pdf"), "/decks/a.pdf");
     }
 
     #[test]

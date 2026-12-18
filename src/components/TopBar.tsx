@@ -13,6 +13,7 @@ import {
   Redo2,
   Settings,
   Settings2,
+  SquareTerminal,
   Undo2,
   X,
 } from "lucide-react";
@@ -44,7 +45,7 @@ import { TitleField } from "./TitleField";
  * the deck, rename it, open its settings or close it (back to the folder); for the folder, show
  * its files, reveal it in the file manager, open another folder or close this one (back to the
  * start screen); then undo / redo. For a deck, its mode tabs in the middle. On the right, the
- * gear that opens the app's settings, then, for a deck, export and present; then the sidebar's
+ * terminal's toggle and the gear that opens the app's settings, then, for a deck, export and present; then the sidebar's
  * toggle while the sidebar is closed (open, it sits in the sidebar),
  * which marks an agent that works or waits while the chat is out of sight. The tools of each
  * mode live above the slide (Stage), and the lint status beside Tidy layout under it.
@@ -80,6 +81,7 @@ export function TopBar() {
         <div />
       )}
       <div data-tauri-drag-region className="flex items-center justify-end gap-1 self-stretch">
+        <TerminalToggle />
         <Button
           variant="tool"
           size="icon-sm"
@@ -340,6 +342,24 @@ function RailToggle() {
       onClick={() => useApp.getState().setRailOpen(!railOpen)}
     >
       <Icon />
+    </Button>
+  );
+}
+
+/** Shows or hides the terminals under the slides. */
+function TerminalToggle() {
+  const open = useApp((s) => s.terminalOpen);
+  return (
+    <Button
+      variant="tool"
+      size="icon-sm"
+      tooltip={open ? "Hide the terminal" : "Show the terminal"}
+      shortcut={SHELL_SHORTCUTS.terminal}
+      tooltipSide="bottom"
+      aria-pressed={open}
+      onClick={() => useApp.getState().setTerminalOpen(!open)}
+    >
+      <SquareTerminal />
     </Button>
   );
 }

@@ -97,6 +97,10 @@ describe("what the window loads before it shows anything", () => {
     expect(graph.files).not.toContain("src/components/code/sourceEditor.ts");
   });
 
+  it("leaves out the terminal emulator", () => {
+    expect(graph.packages.filter((name) => name.startsWith("@xterm"))).toEqual([]);
+  });
+
   it.each([
     "SvgEditor",
     "ChangesView",
@@ -105,6 +109,7 @@ describe("what the window loads before it shows anything", () => {
     "NarrationTimeline",
     "RewindDialog",
     "DeckSettings",
+    "TerminalPanel",
   ])("leaves out %s, loaded on first use", (name) => {
     expect(graph.files).not.toContain(`src/components/${name}.tsx`);
   });

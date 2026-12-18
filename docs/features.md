@@ -173,8 +173,9 @@ shorter tour with screenshots and clips; "How it works" below refers to
   deck (**Rename…**, which turns the title into a field, **Deck settings**, **Close deck**) and
   to the folder (**Show in Files**, **Open folder…**, **Close folder**, back to the start
   screen). The Files tab of the sidebar is the folder as a tree: the arrow keys go through it,
-  a right-click on a row opens, reveals or copies the path of its file (and imports a
-  PowerPoint file).
+  a right-click on a row, or the **⋯** at its end, has what is done to its file (**Open**, **Open
+  externally** in the system's app for it, **Show in Files**, **Copy path**, and for a
+  PowerPoint file **Import as deck**).
 - **File preview:** a click on a file that is no deck (in the Files tab, or on a link to it in the
   chat) shows it in the middle of the window, in the place of the slide, while the deck and its
   chat stay open. Markdown shows as it reads, CSV and TSV files as a table, web pages, images,
@@ -197,7 +198,8 @@ shorter tour with screenshots and clips; "How it works" below refers to
   other deck's CSS (its classes, its theme) do not come along.
   A window is named after what is open in it (the deck and its folder), and asks before it
   closes over unsaved HTML edits (**Save**, **Don't save** or **Cancel**, as when the deck or
-  the HTML tab closes), a drawing with changes not accepted, or the agent's running turn.
+  the HTML tab closes), a drawing with changes not accepted, a program running in a terminal,
+  or the agent's running turn.
 - **Keyboard:** `?` (or ⌘/, Ctrl+/ on Windows and Linux) lists every shortcut in Settings ›
   Keyboard shortcuts, by where it works: the slides, View, Edit, text, the chat, presenting, the
   HTML and SVG editors; the box over the list filters it by keys or by what they do. Tooltips name a
@@ -207,8 +209,8 @@ shorter tour with screenshots and clips; "How it works" below refers to
   the field does with it. That holds with the focus in the slide too, and a press in the slide
   closes what is open in the app. Menus take the arrow keys, Home and End, and so do tabs;
   a dialog keeps Tab and the keys inside it and gives the focus back when it closes.
-  ⌘1, ⌘2 and ⌘3 go to View, Edit and Git; ⌘\ shows or hides the sidebar and ⇧⌘\ the slide
-  list; ⌘, opens the app's settings and ⌘O another folder (Ctrl on Windows and Linux).
+  ⌘1, ⌘2 and ⌘3 go to View, Edit and Git; ⌘\ shows or hides the sidebar, ⇧⌘\ the slide
+  list and ⌘J the terminal; ⌘, opens the app's settings and ⌘O another folder (Ctrl on Windows and Linux).
 - **Settings:** **Settings** (the gear in the top bar, left of Export, or ⌘,) are the app's, for
   every deck and window, in a dialog with its sections on the left: **General** (its appearance,
   what undoing an agent's changes does to the chat, the folder new decks go in, custom
@@ -240,6 +242,18 @@ shorter tour with screenshots and clips; "How it works" below refers to
 - **Sidebar:** its toggle (⌘\) carries a mark while the chat is out of sight and the agent
   works (a spinner) or waits for an approval or an answer (a dot), and so does the Chat tab. A tab closes
   from the × on its trailing edge or with a middle click.
+- **Terminal:** ⌘J (Ctrl+J on Windows and Linux) or its button in the top bar opens a panel under
+  the slides with your own shell, in the folder of the open deck (else the open folder). The `+`
+  or ⇧⌘T opens another beside it; every terminal has a shell of its own and they all run at once,
+  so an agent CLI, a dev server and `git` can each have a tab. Ctrl+Tab and Ctrl+Shift+Tab go
+  through them. A tab is named after what runs in it, when that says so, and closes with its × or
+  a middle click, or when its shell ends. Hidden, the panel's terminals go on; they end with the
+  folder or the window, which asks first while a program runs in one (Windows does not tell the app
+  about those). In a terminal nearly every key is the shell's: on macOS those with ⌘ stay the
+  app's, with ⌘K clearing the terminal and ⌘← / ⌘→ / ⌘⌫ working on the line; on Windows and Linux
+  only Ctrl+J is, and Ctrl+Shift+C / V copy and paste. A click on a link with ⌘ or Ctrl opens it in
+  the browser. On Windows the shell is PowerShell, elsewhere the one your account uses. What
+  you run there has your own rights: the agent's permissions in the chat do not apply to it.
 - **Messages:** what goes wrong shows at the bottom right of the window and stays until
   dismissed; what is only worth knowing (what an import changed, a file the agent made, with
   a button to open it) goes away after a few seconds, unless the pointer is on it. Up to three

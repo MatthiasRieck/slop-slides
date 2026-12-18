@@ -33,6 +33,7 @@ beforeEach(() => {
   useApp.setState({
     workspace: { path: "/ws", name: "ws" },
     openedFile: null,
+    preview: null,
     workspaceChange: null,
     // The tree is on show: the sidebar is open on its tab.
     sidebarOpen: true,
@@ -73,6 +74,18 @@ describe("FileTree", () => {
     first.unmount();
     render(<FileTree />);
     await waitFor(() => expect(items()).toContain("intro.html"));
+  });
+
+  it("marks the file previewed over the open deck rather than the deck", async () => {
+    useApp.setState({
+      openedFile: { path: "index.html", absolute: "/ws/index.html", kind: "deck" },
+      preview: { path: "notes.md", absolute: "/ws/notes.md", kind: "file" },
+    });
+    render(<FileTree />);
+    await waitFor(() => expect(item("notes.md").getAttribute("aria-selected")).toBe("true"));
+    expect(item("index.html").getAttribute("aria-selected")).toBe("false");
+    act(() => useApp.setState({ preview: null }));
+    expect(item("index.html").getAttribute("aria-selected")).toBe("true");
   });
 
   it("opens files through the store and marks the open one", async () => {

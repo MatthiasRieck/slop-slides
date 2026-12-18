@@ -141,6 +141,7 @@ mod command_thread_tests {
             "list_chat_threads",
             "list_dir",
             "open_file",
+            "read_file_text",
             "open_externally",
             "recent_workspaces",
             "recent_decks",

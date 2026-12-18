@@ -33,6 +33,7 @@ beforeEach(() => {
     booted: true,
     workspace: null,
     openedFile: null,
+    preview: null,
     deck: null,
     slideMode: "view",
     sidebarOpen: true,
@@ -88,6 +89,19 @@ describe("App", () => {
     useApp.setState({ workspace: WORKSPACE, deck: deckFor(DECK_HTML) });
     render(<App />);
     expect(screen.getByTestId("sidebar")).toBeTruthy();
+  });
+
+  it("previews a file in the place of the slide, the slide list and the sidebar staying", () => {
+    useApp.setState({ workspace: WORKSPACE, deck: deckFor(DECK_HTML), timelineOpen: true });
+    render(<App />);
+    expect(["stage", "timeline", "viewer"].map(shown)).toEqual([true, true, false]);
+    const preview = { path: "notes.md", absolute: "/decks/notes.md", kind: "file" } as const;
+    act(() => useApp.setState({ preview }));
+    expect(["stage", "timeline", "viewer"].map(shown)).toEqual([false, false, true]);
+    expect(["rail", "sidebar-tabs"].map(shown)).toEqual([true, true]);
+    act(() => useApp.getState().select("intro"));
+    expect(["stage", "timeline", "viewer"].map(shown)).toEqual([true, true, false]);
+    act(() => useApp.getState().setTimelineOpen(false));
   });
 
   it("shows the settings in the place of the slide in Settings mode", () => {

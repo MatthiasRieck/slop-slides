@@ -317,9 +317,10 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
     flashing = setTimeout(() => set({ flashed: null }), FLASH_MS);
   },
 
-  select: (slide) => set((s) => ({ selected: slide, railSelected: unpicked(s), revealRev: s.revealRev + 1 })),
+  select: (slide) =>
+    set((s) => ({ preview: null, selected: slide, railSelected: unpicked(s), revealRev: s.revealRev + 1 })),
 
-  activateSlide: (slide) => set((s) => ({ selected: slide, revealRev: s.revealRev + 1 })),
+  activateSlide: (slide) => set((s) => ({ preview: null, selected: slide, revealRev: s.revealRev + 1 })),
 
   selectRelative: (delta) => {
     const { deck, selected } = get();
@@ -336,7 +337,7 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
       next = delta > 0 ? ids.find((id) => all.indexOf(id) > here) : ids.findLast((id) => all.indexOf(id) < here);
       if (next === undefined) return;
     }
-    set((s) => ({ selected: next ?? null, railSelected: unpicked(s), revealRev: s.revealRev + 1 }));
+    set((s) => ({ preview: null, selected: next ?? null, railSelected: unpicked(s), revealRev: s.revealRev + 1 }));
   },
 
   selectEdge: (edge) => {
@@ -353,6 +354,7 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
     set((s) => {
       const selected = s.selected && slides.includes(s.selected) ? s.selected : slides[0]!;
       return {
+        preview: null,
         selected,
         railSelected: slides.length > 1 ? slides : [],
         revealRev: selected === s.selected ? s.revealRev : s.revealRev + 1,
@@ -372,7 +374,7 @@ export const createSlidesSlice: Slice<SlidesSlice> = (set, get, app) => ({
       const range = ids.slice(from, to + 1).filter((id) => !shown || shown.has(id));
       set({ railSelected: range.length > 1 ? range : [] });
     } else if (!picked.includes(slide)) {
-      set((s) => ({ railSelected: [...picked, slide], selected: slide, revealRev: s.revealRev + 1 }));
+      set((s) => ({ preview: null, railSelected: [...picked, slide], selected: slide, revealRev: s.revealRev + 1 }));
     } else if (picked.length > 1) {
       const rest = picked.filter((id) => id !== slide);
       set((s) => ({

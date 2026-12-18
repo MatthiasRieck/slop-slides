@@ -83,7 +83,7 @@ export const SIDEBAR_MAX_SIZE = "67%";
 
 /**
  * An open workspace: the top bar over the open file (a deck in the slide editor, with its slide
- * rail, or another page as it is), under it the terminals, and on the right the sidebar with the chat, the files, the
+ * rail and any other file in its place while previewed, or with no deck a file by itself), under it the terminals, and on the right the sidebar with the chat, the files, the
  * slide's narration and notes and the deck's HTML, from the top of the window to the bottom, so
  * the top bar ends where it starts.
  * Maximized, the sidebar covers the whole window, the rest staying as it is underneath.
@@ -92,6 +92,7 @@ function Workbench() {
   useChatShortcut();
   const hasDeck = useApp((s) => s.deck !== null);
   const mode = useApp(deckMode);
+  const previewing = useApp((s) => s.preview !== null);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const sidebarMaximized = useApp((s) => s.sidebarMaximized);
   const railOpen = useApp((s) => s.railOpen);
@@ -136,10 +137,18 @@ function Workbench() {
                   {hasDeck ? (
                     <div className="flex h-full flex-col">
                       <div className="min-h-0 flex-1">
-                        {mode === "settings" ? <DeckSettings /> : mode === "git" ? <ChangesView /> : <Stage />}
+                        {previewing ? (
+                          <FileViewer />
+                        ) : mode === "settings" ? (
+                          <DeckSettings />
+                        ) : mode === "git" ? (
+                          <ChangesView />
+                        ) : (
+                          <Stage />
+                        )}
                       </div>
                       {/* The deck's timeline under the slide, while it is open, whatever the sidebar shows. */}
-                      {timelineOpen && (mode === "view" || mode === "edit") && <NarrationTimeline />}
+                      {timelineOpen && !previewing && (mode === "view" || mode === "edit") && <NarrationTimeline />}
                     </div>
                   ) : (
                     <FileViewer />

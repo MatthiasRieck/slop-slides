@@ -114,6 +114,8 @@ export function installBrowserMock() {
           return fromServer("dir", { path: String(a.path) });
         case "open_file":
           return fromServer("open", { path: String(a.path) });
+        case "read_file_text":
+          return fromServer("file-text", { path: String(a.path) });
         case "open_deck":
         case "load_deck":
           return deckFromServer(String(a.id));

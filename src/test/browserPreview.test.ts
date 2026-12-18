@@ -15,6 +15,7 @@ import {
   changedFiles,
   commitHistory,
   createBranch,
+  fileText,
   libraryFolder,
   pageFor,
   scriptTags,
@@ -35,6 +36,23 @@ import SECOND_EDITED from "./fixtures/single-slide/second-edited.html?raw";
 
 const scripts = (query: string) => stageScripts(new URLSearchParams(query));
 const sources = (query: string) => scripts(query).map((script) => script.source);
+
+describe("the text of a previewed file", () => {
+  it("is its start, or nothing for a file that is not text or not there", () => {
+    const root = mkdtempSync(join(tmpdir(), "slop-text-"));
+    try {
+      writeFileSync(join(root, "a.md"), "# Plan");
+      writeFileSync(join(root, "a.bin"), Buffer.from([1, 0, 2]));
+      expect(fileText(join(root, "a.md"))).toEqual({ text: "# Plan", size: 6, truncated: false });
+      expect(fileText(join(root, "a.md"), 3)).toEqual({ text: "# P", size: 6, truncated: true });
+      expect(fileText(join(root, "a.bin"))).toEqual({ text: null, size: 3, truncated: false });
+      expect(fileText(root)).toBeNull();
+      expect(fileText(join(root, "gone"))).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("browser preview scripts", () => {
   it("adds the pasteboard to pan, the show and edit, and overflow detection with the editor to edit", () => {

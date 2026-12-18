@@ -247,7 +247,8 @@ export const createEditingSlice: Slice<EditingSlice> = (set, get, app) => ({
 
   setMode: (mode) => {
     get().setEditing(mode === "edit");
-    set({ slideMode: mode === "edit" ? "view" : mode });
+    // A file previewed over the deck gives way to it, also for the mode the deck is in already.
+    set({ slideMode: mode === "edit" ? "view" : mode, preview: null });
   },
 
   setEditTool: (editTool) => set({ editTool }),

@@ -175,7 +175,15 @@ shorter tour with screenshots and clips; "How it works" below refers to
   screen). The Files tab of the sidebar is the folder as a tree: the arrow keys go through it,
   a right-click on a row, or the **⋯** at its end, has what is done to its file (**Open**, **Open
   externally** in the system's app for it, **Show in Files**, **Copy path**, and for a
-  PowerPoint file **Import as deck**), and images open as a preview.
+  PowerPoint file **Import as deck**).
+- **File preview:** a click on a file that is no deck (in the Files tab, or on a link to it in the
+  chat) shows it in the middle of the window, in the place of the slide, while the deck and its
+  chat stay open. Markdown shows as it reads, CSV and TSV files as a table, web pages, images,
+  PDFs, sound and video as they are, and any other text with line numbers and, for the common
+  languages, in color. The row above the file switches between the preview and the source, wraps
+  long lines, copies the text and shows the file in its folder; ⌘F searches the source. The
+  preview follows changes on disk, shows the first megabyte of a longer file, and changes
+  nothing. Escape, its ✕, a slide or a mode goes back to the deck.
 - **Windows:** File › New Window (⌘N; Ctrl+N on Windows and Linux) opens another window,
   each with a folder and a deck of its own. Two windows can have the same folder open, each
   with another of its decks, and the agent can work on both decks at once; a deck is open in

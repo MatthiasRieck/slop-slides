@@ -104,6 +104,16 @@ export interface OpenedFile {
   kind: FileKind;
 }
 
+/** The text of a workspace file, for its preview. */
+export interface FileText {
+  /** The start of it, up to a megabyte; null for a file that is not text. */
+  text: string | null;
+  /** How long the whole file is, in bytes. */
+  size: number;
+  /** The file goes on after `text`. */
+  truncated: boolean;
+}
+
 export interface WorkspaceInfo {
   path: string;
   name: string;
@@ -669,6 +679,8 @@ export const api = {
   listDir: (path: string) => invoke<WorkspaceEntry[]>("list_dir", { path }),
   /** A file of the open workspace, with the viewer it opens in. */
   openFile: (path: string) => invoke<OpenedFile>("open_file", { path }),
+  /** The text of a file of the open workspace, by its workspace-relative path. */
+  readFileText: (path: string) => invoke<FileText>("read_file_text", { path }),
   /** Opens a file of the open workspace in the app the system has for it. */
   openExternally: (path: string) => invoke<void>("open_externally", { path }),
   /** Converts a PowerPoint file into a new deck in the workspace; the file itself stays as it is. */

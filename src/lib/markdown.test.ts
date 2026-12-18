@@ -5,7 +5,7 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { describe, expect, it } from "vitest";
 
-import { codeSpans, linkTarget, markdownText, rehypePieces, splitBlocks } from "./markdown";
+import { codeSpans, documentLinkTarget, linkTarget, markdownText, rehypePieces, splitBlocks } from "./markdown";
 import { follow, pieces, startTrack, toScript } from "./teleprompter";
 
 describe("markdownText", () => {
@@ -74,6 +74,27 @@ describe("codeSpans", () => {
     expect(codeSpans("Install it from the website.")).toEqual([{ text: "Install it from the website.", code: false }]);
     expect(codeSpans("`x`")).toEqual([{ text: "x", code: true }]);
     expect(codeSpans("")).toEqual([]);
+  });
+});
+
+describe("documentLinkTarget", () => {
+  const target = (href: string, folder = "docs/q3") => documentLinkTarget(href, "/ws", folder);
+  const file = (path: string) => ({ kind: "file", path });
+
+  it("finds files from the document's folder, and up as far as the workspace", () => {
+    expect(target("plan.md#next")).toEqual(file("/ws/docs/q3/plan.md"));
+    expect(target("./img/a%20b.png?raw")).toEqual(file("/ws/docs/q3/img/a b.png"));
+    expect(target("../../README.md")).toEqual(file("/ws/README.md"));
+    expect(target("../../../etc/hosts")).toBeNull();
+    expect(target("..%2F..%2F..%2Fetc/hosts")).toBeNull();
+    expect(target("100%.md", "")).toEqual(file("/ws/100%.md"));
+  });
+
+  it("takes addresses and absolute paths as a link in the chat", () => {
+    expect(target("https://a.b/")).toEqual({ kind: "url", url: "https://a.b/" });
+    expect(target("/ws/a.md")).toEqual(file("/ws/a.md"));
+    for (const href of ["#part", "/etc/hosts", "javascript:alert(1)", ""]) expect(target(href), href).toBeNull();
+    expect(documentLinkTarget("a.md", null, "")).toBeNull();
   });
 });
 

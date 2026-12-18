@@ -12,6 +12,11 @@ export const CodePanel = lazyPart(() => import("./CodeView").then((m) => m.CodeP
 export const SvgEditor = lazyPart(() => import("./SvgEditor").then((m) => m.SvgEditor), panelPlaceholder);
 export const ChangesView = lazyPart(() => import("./ChangesView").then((m) => m.ChangesView), panelPlaceholder);
 export const ChangesRail = lazyPart(() => import("./ChangesView").then((m) => m.ChangesRail), panelPlaceholder);
+/** The text of a previewed file, in the same editor (CodeMirror). */
+export const SourcePreview = lazyPart(
+  () => import("./files/SourcePreview").then((m) => m.SourcePreview),
+  panelPlaceholder,
+);
 /** The sidebar's Graph tab: the repository's commits. */
 export const GitGraph = lazyPart(() => import("./changes/GitGraph").then((m) => m.GitGraph), panelPlaceholder);
 export const DeckSettings = lazyPart(() => import("./DeckSettings").then((m) => m.DeckSettings), panelPlaceholder);
@@ -28,6 +33,7 @@ const PARTS = [
   NarrationTimeline,
   Presenter,
   CodePanel,
+  SourcePreview,
   ChangesView,
   ChangesRail,
   GitGraph,

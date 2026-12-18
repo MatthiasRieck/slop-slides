@@ -187,6 +187,12 @@ pub fn open_file(window: Window, path: String) -> Result<workspace::OpenedFile> 
     workspace::open_file(&workspace_root(&window)?, &path)
 }
 
+/// The text of a file of the open workspace, for its preview. Off the main thread, as it may be long.
+#[tauri::command(async)]
+pub fn read_file_text(window: Window, path: String) -> Result<workspace::FileText> {
+    workspace::read_text(&workspace_root(&window)?, &path)
+}
+
 /// Opens a file of the open workspace in the app the system has for it. Off the main thread: it
 /// waits for the system to find that app.
 #[tauri::command(async)]

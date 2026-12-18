@@ -48,11 +48,13 @@ function useInRepository() {
  * to the row under it. View changes nothing in the deck but its review; Edit changes the slides,
  * their order and their timing. The deck's timeline opens under the slide in either, from the row under it, and the
  * slide's narration and notes and the deck's HTML are tabs of the sidebar. The tab of the mode
- * the deck is in is filled; with the deck's settings open, none is. The arrows go from tab to
+ * the deck is in is filled; with the deck's settings or the preview of a file open, none is. The arrows go from tab to
  * tab; a click, Enter or Space takes the mode.
  */
 export function ModeTabs() {
   const mode = useApp(deckMode);
+  /** A file shows in the place of the slide: no mode does, and each tab goes back to the deck. */
+  const previewing = useApp((s) => s.preview !== null);
   const locked = useApp(selectedSlideLocked);
   const inRepository = useInRepository();
 
@@ -66,7 +68,7 @@ export function ModeTabs() {
 
   return (
     <Tabs
-      value={mode === "settings" ? null : mode}
+      value={mode === "settings" || previewing ? null : mode}
       onValueChange={(value) => useApp.getState().setMode(value as TabMode)}
       className="justify-center self-stretch"
     >

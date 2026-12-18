@@ -138,7 +138,7 @@ interface OpenMenu {
 }
 
 function WorkspaceTree({ root, name }: { root: string; name: string }) {
-  const openedPath = useApp((s) => s.openedFile?.path ?? null);
+  const openedPath = useApp((s) => (s.preview ?? s.openedFile)?.path ?? null);
   const change = useApp((s) => s.workspaceChange);
   /** The tree is on show: the sidebar is open on its tab. */
   const showing = useApp((s) => s.sidebarOpen && s.sidebarTab === "files");

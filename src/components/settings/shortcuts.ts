@@ -1,6 +1,7 @@
 // Every keyboard shortcut of the app, as the settings list them (see ./KeyboardSection.tsx) and
 // the show lists its own (see ../presenter/ShowKeys.tsx).
 import { formatKeys } from "../../lib/keys";
+import { isMac } from "../../lib/utils";
 
 /**
  * A row of the list: the keys, and what they do. In the keys, `{mod+z}` is a shortcut, written as
@@ -45,6 +46,7 @@ export const SECTIONS: ShortcutSection[] = [
       ["{mod+1} / {mod+2} / {mod+3}", "View / Edit / Git (in a repository)"],
       ["{mod+\\}", "Show or hide the sidebar"],
       ["{mod+shift+\\}", "Show or hide the slide list"],
+      ["{mod+j}", "Show or hide the terminal"],
       ["{mod+,}", "Settings"],
       ["{mod+e}", "Export the deck"],
       ["{mod+enter} in the export dialog", "Export, asking where to save"],
@@ -158,6 +160,17 @@ export const SECTIONS: ShortcutSection[] = [
       ["{up} in the empty message box", "Bring back the last message sent"],
       ["{escape} in the empty message box", "Stop the agent's turn"],
       ["{mod+1} … {mod+9} in the model menu", "Pick that model"],
+    ],
+  },
+  {
+    title: "Terminal",
+    rows: [
+      ["{mod+shift+t}", "New terminal"],
+      ["{ctrl+tab} / {ctrl+shift+tab}", "Next / previous terminal"],
+      ["{mod}-click a link", "Open it in the browser"],
+      ...(isMac
+        ? ([["{mod+k}", "Clear the terminal"]] satisfies ShortcutRow[])
+        : ([["{mod+shift+c} / {mod+shift+v}", "Copy / paste"]] satisfies ShortcutRow[])),
     ],
   },
   {

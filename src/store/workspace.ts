@@ -12,6 +12,7 @@ import { relativePath, workspaceName } from "./paths";
 import { flushReview, reviewLoaded } from "./review";
 import { NO_SEARCH } from "./search";
 import { NO_RAIL_STATE, railStateOf } from "./slides";
+import { confirmEndTerminals, NO_TERMINALS } from "./terminal";
 import type { AppState, AppStore, Slice } from "./types";
 
 /** Files changed on disk in the open workspace, as the watcher reported them last. */
@@ -43,7 +44,10 @@ export interface WorkspaceSlice {
    * unless given), which becomes the workspace: how a deck opens from outside a workspace.
    */
   openDeckFile: (file: string, folder?: string) => Promise<void>;
-  /** Back to the start screen; false when the user kept unsaved edits, or the agent's running turn, instead. */
+  /**
+   * Back to the start screen, ending the folder's terminals; false when the user kept unsaved
+   * edits, a program in a terminal, or the agent's running turn instead.
+   */
   closeWorkspace: () => Promise<boolean>;
   /**
    * Opens a workspace file (by its workspace-relative path) in the viewer for its kind. `byAgent`:
@@ -158,11 +162,13 @@ async function leaveFile(app: AppStore, next: string | null, options: LeaveOptio
 /**
  * Gets what is open ready for its window to close, as for any leaving (see `leaveFile`): the
  * user is asked about unsaved edits, about what `alsoAsk` holds (changes kept outside this
- * store) and about the agent's running turn, and the review marks and the chat are saved. False
+ * store), about programs running in the terminals and about the agent's running turn, and the review marks and the chat are saved. False
  * when the user stays, and the window with them.
  */
 export function leaveForClose(app: AppStore, alsoAsk?: () => Promise<boolean>): Promise<boolean> {
-  return leaveFile(app, null, { to: "close the window", alsoAsk });
+  const to = "close the window";
+  const askAll = async () => (!alsoAsk || (await alsoAsk())) && (await confirmEndTerminals(app, to));
+  return leaveFile(app, null, { to, alsoAsk: askAll });
 }
 
 /** Reopens `path` the next time its workspace opens. */
@@ -330,10 +336,11 @@ export const createWorkspaceSlice: Slice<WorkspaceSlice> = (set, get, app) => ({
 
   closeWorkspace: async () => {
     if (!get().workspace) return true;
-    if (!(await leaveFile(app, null))) return false;
+    if (!(await leaveFile(app, null, { alsoAsk: () => confirmEndTerminals(app, "close the folder") }))) return false;
     await api.closeWorkspace();
     set({
       ...NO_DECK,
+      ...NO_TERMINALS,
       workspace: null,
       workspaceChange: null,
       chatKey: null,

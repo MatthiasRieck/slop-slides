@@ -4,6 +4,7 @@ import { EDIT_TOOL_KEYS } from "../../lib/editTools";
 import { TOOL_KEYS } from "../../lib/ink";
 import { formatKeys } from "../../lib/keys";
 import { SHELL_SHORTCUTS } from "../../lib/shellKeys";
+import { TERMINAL_SHORTCUTS } from "../../lib/terminalKeys";
 import { keysLabel, SECTIONS, TOOL_ROWS } from "./shortcuts";
 
 const section = (title: string) => SECTIONS.find((s) => s.title === title)!;
@@ -27,10 +28,19 @@ describe("the shortcuts listed", () => {
         [SHELL_SHORTCUTS.view, SHELL_SHORTCUTS.edit, SHELL_SHORTCUTS.git].map((keys) => formatKeys(keys)).join(" / "),
         formatKeys(SHELL_SHORTCUTS.sidebar),
         formatKeys(SHELL_SHORTCUTS.rail),
+        formatKeys(SHELL_SHORTCUTS.terminal),
         formatKeys(SHELL_SHORTCUTS.appSettings),
       ]),
     );
     expect(general).toContain("Ctrl+Shift+\\");
+  });
+
+  it("lists the terminals' shortcuts as their buttons show them", () => {
+    const keys = section("Terminal").rows.map(([keys]) => keysLabel(keys));
+    expect(keys).toContain(formatKeys(TERMINAL_SHORTCUTS.new));
+    expect(keys).toContain(`${formatKeys(TERMINAL_SHORTCUTS.next)} / ${formatKeys(TERMINAL_SHORTCUTS.previous)}`);
+    // Where Ctrl+C is the program's.
+    expect(keys).toContain("Ctrl+Shift+C / Ctrl+Shift+V");
   });
 
   it("says where the settings and the shortcuts themselves open", () => {
@@ -48,6 +58,7 @@ describe("the shortcuts listed", () => {
       "Text",
       "Lines",
       "Chat",
+      "Terminal",
       "Presenting",
       "HTML and SVG editors",
       "Changes (Git)",

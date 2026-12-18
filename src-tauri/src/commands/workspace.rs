@@ -7,6 +7,7 @@ use crate::error::{self, Result};
 use crate::files;
 use crate::screens;
 use crate::settings::Settings;
+use crate::terminal::Terminals;
 use crate::watcher::WorkspaceWatcher;
 use crate::windows;
 use crate::workspace::{self, OpenWorkspace};
@@ -29,6 +30,7 @@ pub fn open_workspace(
     window: Window,
     open: State<OpenWorkspace>,
     watcher: State<WorkspaceWatcher>,
+    terminals: State<Terminals>,
     path: String,
 ) -> Result<WorkspaceInfo> {
     let root = workspace::root(&path)?;
@@ -39,6 +41,8 @@ pub fn open_workspace(
             workspace::display_name(&root)
         )));
     }
+    // Terminals of a page that was reloaded, which closed nothing.
+    terminals.close_all(window.label());
     open.set(window.label(), Some(root.clone()));
     watcher.watch(app, window.label(), root.clone())?;
     workspace::remember(&files::app_home()?, &root)?;
@@ -48,14 +52,17 @@ pub fn open_workspace(
     })
 }
 
+/// Closes the window's folder, and the terminals opened in it.
 #[tauri::command]
 pub fn close_workspace(
     window: Window,
     open: State<OpenWorkspace>,
     watcher: State<WorkspaceWatcher>,
+    terminals: State<Terminals>,
 ) {
     watcher.stop(window.label());
     open.set(window.label(), None);
+    terminals.close_all(window.label());
 }
 
 /// The folder waiting to be opened in this window (see [`windows::open_folder`]), once.

@@ -197,6 +197,9 @@ to change how long it shows, or drag a narration to move it.
   slides, also into another window.
 - **Windows:** File › New Window (⌘N) opens another window with a folder and a deck of its
   own, and the agent can work on both decks at once.
+- **Terminal:** ⌘J / Ctrl+J opens your own shell under the slides, in the deck's folder. Open as
+  many as you like in tabs; they all run at once, so agent CLIs, a dev server and `git` can work
+  side by side.
 - **Paste from other apps:** ⌘V also pastes images and text copied in other apps, like a
   browser.
 - **Text:** fonts, sizes, lists, links to web pages, email addresses or other slides, and

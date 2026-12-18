@@ -10,6 +10,7 @@ vi.mock("./components/SlideRail", () => ({ SlideRail: () => <div data-testid="st
 vi.mock("./components/Stage", () => ({ Stage: () => <div data-testid="stub-stage" /> }));
 vi.mock("./components/Sidebar", () => ({ Sidebar: () => <div data-testid="stub-sidebar-tabs" /> }));
 vi.mock("./components/FileViewer", () => ({ FileViewer: () => <div data-testid="stub-viewer" /> }));
+vi.mock("./components/TerminalPanel", () => ({ TerminalPanel: () => <div data-testid="stub-terminals" /> }));
 vi.mock("./components/Presenter", () => ({ Presenter: () => <div data-testid="stub-presenter" /> }));
 
 import { invoke } from "@tauri-apps/api/core";
@@ -17,6 +18,7 @@ import { App, SIDEBAR_MAX_SIZE } from "./App";
 import { preloadLazyParts } from "./components/lazy";
 import { openSettings, showError, useApp } from "./store";
 import { lastError } from "./store/errors";
+import { NO_TERMINALS } from "./store/terminal";
 import { DECK_HTML, deckFor } from "./test/fixtures";
 import { appWindow, ask, requestClose } from "./test/tauri";
 import { settle } from "./test/ui";
@@ -36,6 +38,7 @@ beforeEach(() => {
     sidebarOpen: true,
     railOpen: true,
     presenting: false,
+    ...NO_TERMINALS,
     toasts: [],
     settingsSection: null,
     exportDialog: null,
@@ -153,6 +156,24 @@ describe("App", () => {
     expect(hidden("sidebar")).toBe(false);
   });
 
+  it("shows the terminals under the slides on Ctrl+J, and keeps them when it hides them", () => {
+    useApp.setState({ workspace: WORKSPACE, deck: deckFor(DECK_HTML) });
+    render(<App />);
+    // None, and nothing loaded for them, until the panel first opens.
+    expect(hidden("terminal")).toBe(true);
+    expect(shown("terminals")).toBe(false);
+    fireEvent.keyDown(document.body, { key: "j", ctrlKey: true });
+    expect(hidden("terminal")).toBe(false);
+    expect(screen.getByTestId("terminal").contains(screen.getByTestId("stub-terminals"))).toBe(true);
+    fireEvent.keyDown(document.body, { key: "j", ctrlKey: true });
+    expect(hidden("terminal")).toBe(true);
+    expect(shown("terminals")).toBe(true);
+    // Without a deck too: the folder has them.
+    act(() => useApp.setState({ deck: null }));
+    fireEvent.keyDown(document.body, { key: "j", ctrlKey: true });
+    expect(hidden("terminal")).toBe(false);
+  });
+
   it("lays the maximized sidebar over the whole window, keeping it in its place in the layout", () => {
     useApp.setState({ workspace: WORKSPACE, deck: deckFor(DECK_HTML), sidebarMaximized: false });
     render(<App />);
@@ -175,19 +196,20 @@ describe("App", () => {
   it("lays the workbench out in resizable panels, with a handle between each two", () => {
     useApp.setState({ workspace: WORKSPACE, deck: deckFor(DECK_HTML) });
     const { unmount } = render(<App />);
-    // The window's (the deck beside the sidebar), and the deck's own (the rail beside the stage).
-    expect(document.querySelectorAll("[data-slot=resizable-panel-group]")).toHaveLength(2);
+    // The window's (the deck beside the sidebar), the deck's over the terminal, and the deck's own
+    // (the rail beside the stage).
+    expect(document.querySelectorAll("[data-slot=resizable-panel-group]")).toHaveLength(3);
     const panels = () => Array.from(document.querySelectorAll("[data-slot=resizable-panel]")).map((panel) => panel.id);
-    expect(panels()).toEqual(["main", "rail", "stage", "sidebar"]);
+    expect(panels()).toEqual(["main", "work", "rail", "stage", "terminal", "sidebar"]);
     const handles = () => screen.getAllByRole("separator");
-    expect(handles()).toHaveLength(2);
+    expect(handles()).toHaveLength(3);
     for (const handle of handles()) expect(handle.getAttribute("data-slot")).toBe("resizable-handle");
     unmount();
     // Without a deck there is no rail to drag.
     useApp.setState({ deck: null });
     render(<App />);
-    expect(panels()).toEqual(["main", "stage", "sidebar"]);
-    expect(handles()).toHaveLength(1);
+    expect(panels()).toEqual(["main", "work", "stage", "terminal", "sidebar"]);
+    expect(handles()).toHaveLength(2);
   });
 
   it("overlays the presenter", () => {

@@ -171,6 +171,18 @@ describe("cropping an image", () => {
     expect(placed(picture(e))).toEqual(["-50%", "-50%", "200%", "200%"]);
   });
 
+  it("keeps its bar with the frame, not with the picture growing as it is zoomed", () => {
+    const e = page();
+    start(e);
+    const at = (): [string, string] => [bar(e).style.left, bar(e).style.top];
+    const before = at();
+    zoom(e, 300);
+    expect(at()).toEqual(before);
+    // It does follow the frame.
+    e.drag(handle(e, "0 1"), 0, -100);
+    expect(Number.parseFloat(at()[1])).toBe(Number.parseFloat(before[1]) - 100);
+  });
+
   it("is cropped anew from the whole picture, and a plain image again when all of it shows", () => {
     const e = page();
     start(e);

@@ -424,22 +424,25 @@
     });
     mark(cropUi, "data-narrow", frame.w < 64 * cropScale);
     mark(cropUi, "data-flat", frame.h < 64 * cropScale);
-    placeCropBar(center, picture);
+    placeCropBar(center, frame);
     var zoomed = cropZoom();
     var slider = cropBar.querySelector("input");
     slider.max = String(Math.ceil(Math.max(MAX_CROP_ZOOM, zoomed) * 100));
     slider.value = String(Math.round(zoomed * 100));
   }
 
-  /** Puts the bar under the whole picture, or as near to that as the window has room. */
-  function placeCropBar(center, picture) {
+  /**
+   * Puts the bar under the frame, or as near to that as the window has room. Not under the whole
+   * picture: that grows as it is zoomed, and would pull the slider away from under the pointer.
+   */
+  function placeCropBar(center, frame) {
     var left = Infinity;
     var right = -Infinity;
     var bottom = -Infinity;
     [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(function (corner) {
       var at = turn(
-        (picture.x + corner[0] * picture.w) * crop.flip.x,
-        (picture.y + corner[1] * picture.h) * crop.flip.y,
+        (frame.x + corner[0] * frame.w) * crop.flip.x,
+        (frame.y + corner[1] * frame.h) * crop.flip.y,
         crop.angle,
       );
       left = Math.min(left, center.x + at.x);

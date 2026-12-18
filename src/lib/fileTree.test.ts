@@ -2,7 +2,16 @@
 import { describe, expect, it } from "vitest";
 
 import type { WorkspaceEntry } from "./api";
-import { absolutePath, ancestorsOf, foldersToReload, parentOf, toggleFolder, treeMove, visibleRows } from "./fileTree";
+import {
+  absolutePath,
+  ancestorsOf,
+  foldersToReload,
+  parentOf,
+  plainPath,
+  toggleFolder,
+  treeMove,
+  visibleRows,
+} from "./fileTree";
 
 const dir = (path: string): WorkspaceEntry => ({ name: path.split("/").pop()!, path, kind: "directory" });
 const file = (path: string, kind: WorkspaceEntry["kind"] = "file"): WorkspaceEntry => ({
@@ -122,5 +131,13 @@ describe("absolutePath", () => {
     expect(absolutePath("/ws/", "notes.md")).toBe("/ws/notes.md");
     expect(absolutePath("C:\\Users\\me\\decks", "talks/q3.html")).toBe("C:\\Users\\me\\decks\\talks\\q3.html");
     expect(absolutePath("/ws", "")).toBe("/ws");
+  });
+});
+
+describe("plainPath", () => {
+  it("drops the prefix Windows puts before a resolved path on a drive, and nothing else", () => {
+    expect(plainPath("\\\\?\\C:\\decks\\a.pdf")).toBe("C:\\decks\\a.pdf");
+    expect(plainPath("\\\\?\\UNC\\host\\a.pdf")).toBe("\\\\?\\UNC\\host\\a.pdf");
+    expect(plainPath("/decks/a.pdf")).toBe("/decks/a.pdf");
   });
 });

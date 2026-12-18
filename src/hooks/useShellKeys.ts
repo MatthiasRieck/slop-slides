@@ -34,6 +34,10 @@ export function runShellCommand(command: ShellCommand): boolean {
       if (!deck) return false;
       app.setRailOpen(!app.railOpen);
       return true;
+    case "terminal":
+      if (!workspace) return false;
+      app.setTerminalOpen(!app.terminalOpen);
+      return true;
     case "appSettings":
       app.openSettings();
       return true;
@@ -57,7 +61,7 @@ export function runShellCommand(command: ShellCommand): boolean {
 
 /**
  * The shell's keyboard shortcuts (see ../lib/shellKeys.ts): ⌘1 / ⌘2 / ⌘3 for View, Edit and Git,
- * ⌘\ and ⇧⌘\ to show or hide the sidebar and the slide list, ⌘, for the app's settings (a dialog, on the
+ * ⌘\ and ⇧⌘\ to show or hide the sidebar and the slide list, ⌘J the terminal, ⌘, for the app's settings (a dialog, on the
  * start screen too), ⌘O to open a folder and ⌘E for the export dialog (open already, it stays as it is). They work while typing too (the chat's composer has the focus most of the time,
  * and no field has a use for these keys), unless what the key was pressed in took it: the model
  * menu picks with ⌘1–9 in its own field. Those pressed in a slide preview count as well, which

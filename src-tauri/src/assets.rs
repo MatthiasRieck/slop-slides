@@ -49,9 +49,15 @@ pub fn mime_for(path: &str) -> &'static str {
         "webp" => "image/webp",
         "avif" => "image/avif",
         "ico" => "image/x-icon",
-        "mp4" => "video/mp4",
+        "bmp" => "image/bmp",
+        "mp4" | "m4v" => "video/mp4",
         "webm" => "video/webm",
+        "mov" => "video/quicktime",
         "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "flac" => "audio/flac",
         "woff" => "font/woff",
         "woff2" => "font/woff2",
         "ttf" => "font/ttf",
@@ -261,6 +267,8 @@ mod tests {
         assert_eq!(mime_for("assets/logo.svg"), "image/svg+xml");
         assert_eq!(mime_for("assets/font.woff2"), "font/woff2");
         assert_eq!(mime_for("assets/clip.webm"), "video/webm");
+        assert_eq!(mime_for("assets/clip.MOV"), "video/quicktime");
+        assert_eq!(mime_for("assets/voice.wav"), "audio/wav");
         assert_eq!(mime_for("assets/data.json"), "application/json");
         assert_eq!(mime_for("assets/x.tar.gz"), "application/octet-stream");
         assert_eq!(mime_for("assets/no-extension"), "application/octet-stream");

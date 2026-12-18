@@ -67,8 +67,9 @@ async function openPendingFolder(app: AppStore) {
 
 /** Follows changes in the open workspace: the file tree, the open deck, the open page. */
 function applyWorkspaceChanged(app: AppStore, paths: string[]) {
-  const { openedFile, deck } = app.getState();
+  const { openedFile, preview, deck } = app.getState();
   app.setState((s) => ({ workspaceChange: { paths, rev: (s.workspaceChange?.rev ?? 0) + 1 } }));
+  if (preview && paths.includes(preview.path)) app.setState((s) => ({ fileRev: s.fileRev + 1 }));
   if (!openedFile) return;
   if (deck) {
     // The deck's own files, relative to its folder.

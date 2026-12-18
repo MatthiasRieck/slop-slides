@@ -12,6 +12,7 @@ import { relativePath, workspaceName } from "./paths";
 import { flushReview, reviewLoaded } from "./review";
 import { NO_SEARCH } from "./search";
 import { NO_RAIL_STATE, railStateOf } from "./slides";
+import { confirmEndTerminals, NO_TERMINALS } from "./terminal";
 import type { AppState, AppStore, Slice } from "./types";
 
 /** Files changed on disk in the open workspace, as the watcher reported them last. */
@@ -27,7 +28,13 @@ export interface WorkspaceSlice {
   workspace: WorkspaceInfo | null;
   /** The workspace file shown in the main area: a deck (also in `deck`) or another page. */
   openedFile: OpenedFile | null;
-  /** Bumped when the open file (not a deck) changes on disk, so its viewer reloads. */
+  /**
+   * The file shown in the place of the open deck's slide, the deck and its chat staying as they
+   * are underneath; null when the deck shows, and while no deck is open (`openedFile` is then
+   * what shows). Going to a slide or a mode of the deck closes it.
+   */
+  preview: OpenedFile | null;
+  /** Bumped when the file on show (not a deck) changes on disk, so its viewer reloads. */
   fileRev: number;
   /** What changed on disk last, for the file tree to reload those folders. */
   workspaceChange: WorkspaceChange | null;
@@ -43,10 +50,15 @@ export interface WorkspaceSlice {
    * unless given), which becomes the workspace: how a deck opens from outside a workspace.
    */
   openDeckFile: (file: string, folder?: string) => Promise<void>;
-  /** Back to the start screen; false when the user kept unsaved edits, or the agent's running turn, instead. */
+  /**
+   * Back to the start screen, ending the folder's terminals; false when the user kept unsaved
+   * edits, a program in a terminal, or the agent's running turn instead.
+   */
   closeWorkspace: () => Promise<boolean>;
   /**
-   * Opens a workspace file (by its workspace-relative path) in the viewer for its kind. `byAgent`:
+   * Opens a workspace file (by its path in the workspace, or its absolute one) in the viewer for
+   * its kind. With a deck open, any file but another deck shows over it, as a preview (see
+   * `preview`); the open deck's own path goes back to it. `byAgent`:
    * the agent asked to show it, which the folder's own chat follows (staying on show while its
    * turn runs); a deck's chat stays with its deck, and says so instead.
    */
@@ -65,6 +77,8 @@ export interface WorkspaceSlice {
    * user kept unsaved edits or the agent's running turn, or another window shows that chat.
    */
   closeDeck: () => Promise<boolean>;
+  /** Closes the file on show: back to the deck a preview is over, else to the folder. */
+  closeFile: () => Promise<void>;
   /** Gives the open deck the title `title`; false when it is empty or the deck could not be renamed. */
   renameDeck: (title: string) => Promise<boolean>;
   /**
@@ -158,11 +172,13 @@ async function leaveFile(app: AppStore, next: string | null, options: LeaveOptio
 /**
  * Gets what is open ready for its window to close, as for any leaving (see `leaveFile`): the
  * user is asked about unsaved edits, about what `alsoAsk` holds (changes kept outside this
- * store) and about the agent's running turn, and the review marks and the chat are saved. False
+ * store), about programs running in the terminals and about the agent's running turn, and the review marks and the chat are saved. False
  * when the user stays, and the window with them.
  */
 export function leaveForClose(app: AppStore, alsoAsk?: () => Promise<boolean>): Promise<boolean> {
-  return leaveFile(app, null, { to: "close the window", alsoAsk });
+  const to = "close the window";
+  const askAll = async () => (!alsoAsk || (await alsoAsk())) && (await confirmEndTerminals(app, to));
+  return leaveFile(app, null, { to, alsoAsk: askAll });
 }
 
 /** Reopens `path` the next time its workspace opens. */
@@ -171,14 +187,16 @@ function rememberFile(app: AppStore, path: string) {
   if (workspace) saveText(LAST_FILE_KEY + workspace.path, path);
 }
 
-/** Shows the workspace file `path` in the viewer its kind calls for: a deck in the editor. */
+/** Shows the workspace file `path` in the viewer its kind calls for: a deck in the editor, any other over the open deck. */
 async function openFileAt(app: AppStore, path: string, file: OpenedFile, options: OpenDeckOptions = {}) {
-  const { closeDeck, openDeck } = app.getState();
-  if (file.kind === "deck") return openDeck(file.absolute, options);
-  if (!(await closeDeck())) return false;
-  rememberFile(app, path);
-  app.setState((s) => ({ openedFile: file, fileRev: s.fileRev + 1 }));
-  return true;
+  const { deck, openDeck } = app.getState();
+  if (file.kind === "deck") {
+    await openDeck(file.absolute, options);
+    return;
+  }
+  // Over an open deck it is only looked at: the deck is what reopens with the folder.
+  if (!deck) rememberFile(app, path);
+  app.setState((s) => ({ ...(deck ? { preview: file } : { openedFile: file }), fileRev: s.fileRev + 1 }));
 }
 
 /**
@@ -206,6 +224,7 @@ const NO_DECK = {
   codeDirty: false,
   chatFollowsDeck: false,
   openedFile: null,
+  preview: null,
   deck: null,
   selected: null,
   presenting: false,
@@ -287,6 +306,7 @@ async function reopenLast(workspace: WorkspaceInfo): Promise<Reopened> {
 export const createWorkspaceSlice: Slice<WorkspaceSlice> = (set, get, app) => ({
   workspace: null,
   openedFile: null,
+  preview: null,
   fileRev: 0,
   workspaceChange: null,
   assetsRev: 0,
@@ -330,10 +350,11 @@ export const createWorkspaceSlice: Slice<WorkspaceSlice> = (set, get, app) => ({
 
   closeWorkspace: async () => {
     if (!get().workspace) return true;
-    if (!(await leaveFile(app, null))) return false;
+    if (!(await leaveFile(app, null, { alsoAsk: () => confirmEndTerminals(app, "close the folder") }))) return false;
     await api.closeWorkspace();
     set({
       ...NO_DECK,
+      ...NO_TERMINALS,
       workspace: null,
       workspaceChange: null,
       chatKey: null,
@@ -347,9 +368,13 @@ export const createWorkspaceSlice: Slice<WorkspaceSlice> = (set, get, app) => ({
     return true;
   },
 
-  openPath: async (path, { byAgent = false } = {}) => {
-    const { workspace, openedFile, chatKey, deck } = get();
-    if (!workspace || openedFile?.path === path) return;
+  openPath: async (to, { byAgent = false } = {}) => {
+    const { workspace, openedFile, preview, chatKey, deck } = get();
+    if (!workspace) return;
+    // A link in the chat names the file by its absolute path.
+    const path = relativePath(workspace, to) ?? to;
+    if ((preview ?? openedFile)?.path === path) return;
+    if (openedFile?.path === path) return set({ preview: null });
     if (byAgent && deck && chatKey === deck.id) {
       // A deck's chat stays with its deck; going to the file is the user's to do.
       showInfoIn(app, `The agent made ${path}. This chat stays with ${basename(deck.id)}.`, {
@@ -411,6 +436,11 @@ export const createWorkspaceSlice: Slice<WorkspaceSlice> = (set, get, app) => ({
     set(NO_DECK);
     if (workspace && get().chatKey !== workspace.path) await loadChat(app, workspace.path);
     return true;
+  },
+
+  closeFile: async () => {
+    if (get().preview) set({ preview: null });
+    else await get().closeDeck();
   },
 
   renameDeck: async (title) => {

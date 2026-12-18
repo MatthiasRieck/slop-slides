@@ -199,8 +199,7 @@ export const createUiSlice: Slice<UiSlice> = (set, get) => ({
 
   openDeckSettings: () => {
     const from = deckMode(get());
-    if (from === "settings") return;
-    set({ settingsReturn: from });
+    if (from !== "settings") set({ settingsReturn: from });
     get().setMode("settings");
   },
 

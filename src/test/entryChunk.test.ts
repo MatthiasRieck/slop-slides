@@ -93,7 +93,12 @@ describe("what the window loads before it shows anything", () => {
   it("leaves out the code editor", () => {
     expect(graph.packages.filter((name) => name.startsWith("@codemirror") || name.startsWith("@lezer"))).toEqual([]);
     expect(graph.files).not.toContain("src/components/CodeView.tsx");
+    expect(graph.files).not.toContain("src/components/files/SourcePreview.tsx");
     expect(graph.files).not.toContain("src/components/code/sourceEditor.ts");
+  });
+
+  it("leaves out the terminal emulator", () => {
+    expect(graph.packages.filter((name) => name.startsWith("@xterm"))).toEqual([]);
   });
 
   it.each([
@@ -104,6 +109,7 @@ describe("what the window loads before it shows anything", () => {
     "NarrationTimeline",
     "RewindDialog",
     "DeckSettings",
+    "TerminalPanel",
   ])("leaves out %s, loaded on first use", (name) => {
     expect(graph.files).not.toContain(`src/components/${name}.tsx`);
   });

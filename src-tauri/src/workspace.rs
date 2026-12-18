@@ -40,7 +40,7 @@ pub enum FileKind {
     Slideshow,
     /// Any other HTML page: shown as it is.
     Webpage,
-    /// Anything else; there is no viewer for it yet.
+    /// Anything else; its preview goes by its name and by whether it is text ([`read_text`]).
     File,
 }
 
@@ -193,6 +193,84 @@ pub fn open_file(root: &Path, rel: &str) -> Result<OpenedFile> {
         absolute: file.to_string_lossy().into_owned(),
         kind: kind_of(&file, None),
     })
+}
+
+/// How much of a file its preview shows; the rest is left out, and the preview says so.
+const PREVIEW_BYTES: u64 = 1024 * 1024;
+
+/// The text of a file, for its preview.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileText {
+    /// Its first [`PREVIEW_BYTES`]; None for a file that is not text.
+    pub text: Option<String>,
+    /// How long the whole file is, in bytes.
+    pub size: u64,
+    /// The file goes on after `text`.
+    pub truncated: bool,
+}
+
+/// Reads the workspace file `rel` for its preview.
+pub fn read_text(root: &Path, rel: &str) -> Result<FileText> {
+    read_text_up_to(root, rel, PREVIEW_BYTES)
+}
+
+fn read_text_up_to(root: &Path, rel: &str, limit: u64) -> Result<FileText> {
+    let path = resolve(root, rel)?;
+    // Not a folder, nor what is no file at all (a pipe would be waited on for good).
+    if !path.is_file() {
+        return Err(Error::msg(format!("file not found: {rel}")));
+    }
+    let file = fs::File::open(&path)?;
+    let size = file.metadata()?.len();
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes)?;
+    Ok(FileText {
+        truncated: size > bytes.len() as u64,
+        text: decode(&bytes),
+        size,
+    })
+}
+
+/// `bytes` as text: UTF-8, or the UTF-16 a byte order mark tells of. None for what is no text,
+/// which a zero byte gives away. What cannot be read (a character cut off at the end, another
+/// encoding) becomes `\u{FFFD}`.
+fn decode(bytes: &[u8]) -> Option<String> {
+    let utf16 = |of: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|pair| of([pair[0], pair[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xFF, 0xFE, ..] => Some(utf16(u16::from_le_bytes)),
+        [0xFE, 0xFF, ..] => Some(utf16(u16::from_be_bytes)),
+        _ if bytes.contains(&0) => None,
+        _ => {
+            let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+            Some(String::from_utf8_lossy(text).into_owned())
+        }
+    }
+}
+
+/// The file at `rel` to open in another app: its absolute path, as other apps take it. Files
+/// only; a folder is the file manager's, which reveals it.
+pub fn external_file(root: &Path, rel: &str) -> Result<PathBuf> {
+    let file = resolve(root, rel)?;
+    if !file.is_file() {
+        return Err(Error::msg(format!("not a file: {rel}")));
+    }
+    Ok(plain(file))
+}
+
+/// `path` without the `\\?\` that Windows puts before a resolved path on a drive, which other
+/// apps may not take.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
 }
 
 /// What a window has open.
@@ -618,6 +696,46 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_text_of_a_file_for_its_preview() {
+        let t = TempDir::new("ws");
+        t.write("notes.md", "# Grüße\n");
+        assert_eq!(
+            read_text(&t, "notes.md").unwrap(),
+            FileText {
+                text: Some("# Grüße\n".into()),
+                size: 10,
+                truncated: false
+            }
+        );
+        t.write("empty.txt", "");
+        assert_eq!(read_text(&t, "empty.txt").unwrap().text.unwrap(), "");
+        // Only the start of a long one, also when it ends in the middle of a character.
+        let start = read_text_up_to(&t, "notes.md", 5).unwrap();
+        assert_eq!(start.text.unwrap(), "# Gr\u{FFFD}");
+        assert_eq!((start.size, start.truncated), (10, true));
+        assert!(!read_text_up_to(&t, "notes.md", 10).unwrap().truncated);
+    }
+
+    #[test]
+    fn tells_text_from_other_files() {
+        assert_eq!(decode(b"PK\x03\x04\x00\x00"), None);
+        assert_eq!(decode(b"\xEF\xBB\xBFa,b").unwrap(), "a,b");
+        assert_eq!(decode(b"\xFF\xFEa\x00,\x00").unwrap(), "a,");
+        assert_eq!(decode(b"\xFE\xFF\x00a\x00,").unwrap(), "a,");
+        // Another encoding still shows, but for the letters that differ.
+        assert_eq!(decode(b"caf\xE9").unwrap(), "caf\u{FFFD}");
+    }
+
+    #[test]
+    fn previews_only_files_of_the_workspace() {
+        let t = TempDir::new("ws");
+        t.write("a/b.txt", "x");
+        for bad in ["", "a", "a/missing.txt", "../x", "/etc/hosts"] {
+            assert!(read_text(&t, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn paths_stay_inside_the_workspace() {
         let t = TempDir::new("ws");
         t.write("a/b.txt", "x");
@@ -634,6 +752,36 @@ mod tests {
             root(&t.to_string_lossy()).unwrap(),
             t.canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn only_files_of_the_workspace_open_in_other_apps() {
+        let t = TempDir::new("ws");
+        let root = t.join("ws");
+        let file = t.write("ws/a/my notes.pdf", "x");
+        t.write("secret.txt", "x");
+        assert_eq!(external_file(&root, "a/my notes.pdf").unwrap(), file);
+        for bad in ["", "a", "a/missing.pdf", "../secret.txt", "/etc/hosts"] {
+            assert!(external_file(&root, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_workspace_does_not_open_in_other_apps() {
+        let t = TempDir::new("ws");
+        t.write("ws/a.txt", "x");
+        let outside = t.write("secret.txt", "x");
+        std::os::unix::fs::symlink(outside, t.join("ws/link.txt")).unwrap();
+        assert!(external_file(&t.join("ws"), "link.txt").is_err());
+    }
+
+    #[test]
+    fn other_apps_get_windows_paths_without_their_prefix() {
+        let plain = |p: &str| plain(PathBuf::from(p)).to_string_lossy().into_owned();
+        assert_eq!(plain(r"\\?\C:\decks\a.pdf"), r"C:\decks\a.pdf");
+        assert_eq!(plain(r"\\?\UNC\host\a.pdf"), r"\\?\UNC\host\a.pdf");
+        assert_eq!(plain("/decks/a.pdf"), "/decks/a.pdf");
     }
 
     #[test]

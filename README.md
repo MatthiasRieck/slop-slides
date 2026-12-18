@@ -181,7 +181,7 @@ to change how long it shows, or drag a narration to move it.
 </tr>
 <tr>
 <td><img src="docs/media/start-screen.png" alt="The start screen: the New deck form, the Open buttons, Recent decks and Recent folders"><br><b>Start screen.</b> Starts a deck in the library (<code>~/Documents/SlopSlides</code>) or any other folder, opens a folder or a deck, also one opened before, or imports a PowerPoint file.</td>
-<td><img src="docs/media/files-tab.png" alt="The Files tab with a folder of three decks and an image open as a preview"><br><b>Files.</b> The Files tab of the sidebar is the folder as a tree, and images open as a preview.</td>
+<td><img src="docs/media/files-tab.png" alt="The Files tab with a folder of three decks and an image open as a preview"><br><b>Files.</b> The Files tab of the sidebar is the folder as a tree. A click on a file previews it in the place of the slide: Markdown, tables, code, images, PDFs, sound and video.</td>
 </tr>
 <tr>
 <td><img src="docs/media/hero-dark.png" alt="The SlopSlides window in dark appearance"><br><b>Light and dark.</b> The app follows the system's appearance, unless Settings › General › Appearance says Light or Dark.</td>
@@ -197,6 +197,9 @@ to change how long it shows, or drag a narration to move it.
   slides, also into another window.
 - **Windows:** File › New Window (⌘N) opens another window with a folder and a deck of its
   own, and the agent can work on both decks at once.
+- **Terminal:** ⌘J / Ctrl+J opens your own shell under the slides, in the deck's folder. Open as
+  many as you like in tabs; they all run at once, so agent CLIs, a dev server and `git` can work
+  side by side.
 - **Paste from other apps:** ⌘V also pastes images and text copied in other apps, like a
   browser.
 - **Text:** fonts, sizes, lists, links to web pages, email addresses or other slides, and

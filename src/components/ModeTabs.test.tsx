@@ -31,6 +31,7 @@ beforeEach(() => {
     slideMode: "view",
     codeDirty: false,
     running: false,
+    preview: null,
   });
   vi.mocked(invoke).mockReset();
   inRepository(true);
@@ -41,6 +42,15 @@ describe("ModeTabs", () => {
   it("lists the modes, with View selected", () => {
     render(<ModeTabs />);
     expect(tabs()).toEqual(["View", "Edit", "Git"]);
+    expect(selected()).toEqual(["View"]);
+  });
+
+  it("selects none while a file is previewed over the deck, and goes back to it by any tab", () => {
+    useApp.setState({ preview: { path: "notes.md", absolute: "/ws/notes.md", kind: "file" } });
+    render(<ModeTabs />);
+    expect(selected()).toEqual([]);
+    fireEvent.click(tab("View"));
+    expect(useApp.getState().preview).toBeNull();
     expect(selected()).toEqual(["View"]);
   });
 

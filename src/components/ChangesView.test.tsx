@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useChanges } from "../changesStore";
@@ -488,8 +488,7 @@ describe("committing", () => {
     expect(dialog.getByText(/abc123/)).toBeTruthy();
     expect(dialog.getByText(/Ctrl\+Z brings the changes back/)).toBeTruthy();
     // Cancel has the focus: Enter does not discard by accident.
-    await settle();
-    expect(document.activeElement).toBe(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement).toBe(dialog.getByRole("button", { name: "Cancel" })));
     // Nor does a press beside the question answer it; Escape cancels.
     const beside = document.querySelector("[data-slot=alert-dialog-overlay]")!;
     fireEvent.pointerDown(beside, { pointerType: "mouse", button: 0 });

@@ -23,6 +23,11 @@ describe("shellCommand", () => {
     expect(mod("#", { code: "Backslash" })).toBe("sidebar");
   });
 
+  it("shows or hides the terminal on ⌘J, leaving ⇧⌘J to the editor, which justifies text with it", () => {
+    expect(mod("j")).toBe("terminal");
+    expect(mod("J", { shift: true })).toBeNull();
+  });
+
   it("opens the app's settings on ⌘, and a folder on ⌘O", () => {
     expect(mod(",")).toBe("appSettings");
     expect(mod("o")).toBe("openFolder");

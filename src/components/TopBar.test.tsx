@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HistoryEntry } from "../lib/api";
 import { startTracker } from "../lib/export";
 import { useApp } from "../store";
+import { NO_TERMINALS } from "../store/terminal";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { ask, invoke, open as openDialog, revealItemInDir, save } from "../test/tauri";
 import { settle, tooltipOf } from "../test/ui";
@@ -604,6 +605,7 @@ describe("layout", () => {
       "Undo",
       "Redo",
       "Mode",
+      "Show the terminal",
       "Settings",
       expect.stringMatching(/^Export/),
       expect.stringMatching(/^Present/),
@@ -651,6 +653,22 @@ describe("layout", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.queryByRole("button", { name: /Export/ })).toBeNull();
     expect(screen.queryByText(/Lint/)).toBeNull();
+  });
+});
+
+describe("the terminal's toggle", () => {
+  it("shows and hides the terminals, with or without a deck", () => {
+    useApp.setState({ ...NO_TERMINALS, deck: null, openedFile: null });
+    render(<TopBar />);
+    const toggle = screen.getByRole("button", { name: "Show the terminal" });
+    expect(tooltipOf(toggle)).toBe("Show the terminalCtrl+J");
+    fireEvent.click(toggle);
+    expect(useApp.getState().terminalOpen).toBe(true);
+    const hide = screen.getByRole("button", { name: "Hide the terminal" });
+    expect(hide.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(hide);
+    expect(useApp.getState().terminalOpen).toBe(false);
+    useApp.setState(NO_TERMINALS);
   });
 });
 

@@ -110,6 +110,29 @@ export function linkTarget(href: string | undefined, workspace: string | null): 
   return { kind: "file", path };
 }
 
+/**
+ * Where the link (or the image) `href` of a Markdown file in `folder` leads: as `linkTarget`, but
+ * a relative path goes from the file's own folder (workspace-relative), and may go up as far as
+ * the workspace.
+ */
+export function documentLinkTarget(href: string | undefined, workspace: string | null, folder: string): LinkTarget {
+  const link = href?.trim().replaceAll("\\", "/");
+  if (!link || !workspace || /^(?:[#?/]|[a-z][a-z0-9+.-]*:)/i.test(link)) return linkTarget(href, workspace);
+  let path = link.replace(/[?#].*$/, "");
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Not encoded after all: the path is as written.
+  }
+  const parts: string[] = [];
+  for (const part of `${folder}/${path}`.split("/")) {
+    if (part === "..") {
+      if (parts.pop() === undefined) return null;
+    } else if (part !== "" && part !== ".") parts.push(part);
+  }
+  return { kind: "file", path: `${workspace.replaceAll("\\", "/").replace(/\/+$/, "")}/${parts.join("/")}` };
+}
+
 /** A fence of a code block, indented by three spaces at most: its indent, the marks, then what follows them. */
 const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
 /** A line that starts an item of a list: its indent, the item's mark, and the space before its text. */

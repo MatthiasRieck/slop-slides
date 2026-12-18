@@ -15,6 +15,7 @@ import {
   preloadLazyPartsWhenIdle,
   RewindDialog,
   SettingsDialog,
+  TerminalPanel,
 } from "./components/lazy";
 import { usePresentKeys } from "./components/presenter/present";
 import { Sidebar } from "./components/Sidebar";
@@ -82,7 +83,7 @@ export const SIDEBAR_MAX_SIZE = "67%";
 
 /**
  * An open workspace: the top bar over the open file (a deck in the slide editor, with its slide
- * rail, or another page as it is), and on the right the sidebar with the chat, the files, the
+ * rail and any other file in its place while previewed, or with no deck a file by itself), under it the terminals, and on the right the sidebar with the chat, the files, the
  * slide's narration and notes and the deck's HTML, from the top of the window to the bottom, so
  * the top bar ends where it starts.
  * Maximized, the sidebar covers the whole window, the rest staying as it is underneath.
@@ -91,10 +92,13 @@ function Workbench() {
   useChatShortcut();
   const hasDeck = useApp((s) => s.deck !== null);
   const mode = useApp(deckMode);
+  const previewing = useApp((s) => s.preview !== null);
   const sidebarOpen = useApp((s) => s.sidebarOpen);
   const sidebarMaximized = useApp((s) => s.sidebarMaximized);
   const railOpen = useApp((s) => s.railOpen);
   const timelineOpen = useApp((s) => s.timelineOpen);
+  const terminalOpen = useApp((s) => s.terminalOpen);
+  const hasTerminals = useApp((s) => s.terminals.length > 0);
   useShellKeys();
   // Re-lint whenever the deck file changes on disk (agent, HTML view, slide operations).
   const deckVersion = useApp((s) => lintKey(s.deck));
@@ -107,39 +111,62 @@ function Workbench() {
       <ResizablePanel id="main" minSize={480}>
         <div className="flex h-full flex-col">
           <TopBar />
-          <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-            {hasDeck && (
-              <>
-                <SidePanel
-                  id="rail"
-                  open={railOpen}
-                  onOpenChange={useApp.getState().setRailOpen}
-                  defaultSize={220}
-                  minSize={150}
-                  maxSize={360}
-                >
-                  {/* The slide list stays mounted so its thumbnails do not load all over again. */}
-                  <div className={cn("h-full", mode === "git" && "hidden")}>
-                    <SlideRail />
-                  </div>
-                  {mode === "git" && <ChangesRail />}
-                </SidePanel>
-                <ResizeHandle />
-              </>
-            )}
-            <ResizablePanel id="stage" minSize={360}>
-              {hasDeck ? (
-                <div className="flex h-full flex-col">
-                  <div className="min-h-0 flex-1">
-                    {mode === "settings" ? <DeckSettings /> : mode === "git" ? <ChangesView /> : <Stage />}
-                  </div>
-                  {/* The deck's timeline under the slide, while it is open, whatever the sidebar shows. */}
-                  {timelineOpen && (mode === "view" || mode === "edit") && <NarrationTimeline />}
-                </div>
-              ) : (
-                <FileViewer />
-              )}
+          <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+            <ResizablePanel id="work" minSize={200}>
+              <ResizablePanelGroup orientation="horizontal">
+                {hasDeck && (
+                  <>
+                    <SidePanel
+                      id="rail"
+                      open={railOpen}
+                      onOpenChange={useApp.getState().setRailOpen}
+                      defaultSize={220}
+                      minSize={150}
+                      maxSize={360}
+                    >
+                      {/* The slide list stays mounted so its thumbnails do not load all over again. */}
+                      <div className={cn("h-full", mode === "git" && "hidden")}>
+                        <SlideRail />
+                      </div>
+                      {mode === "git" && <ChangesRail />}
+                    </SidePanel>
+                    <ResizeHandle />
+                  </>
+                )}
+                <ResizablePanel id="stage" minSize={360}>
+                  {hasDeck ? (
+                    <div className="flex h-full flex-col">
+                      <div className="min-h-0 flex-1">
+                        {previewing ? (
+                          <FileViewer />
+                        ) : mode === "settings" ? (
+                          <DeckSettings />
+                        ) : mode === "git" ? (
+                          <ChangesView />
+                        ) : (
+                          <Stage />
+                        )}
+                      </div>
+                      {/* The deck's timeline under the slide, while it is open, whatever the sidebar shows. */}
+                      {timelineOpen && !previewing && (mode === "view" || mode === "edit") && <NarrationTimeline />}
+                    </div>
+                  ) : (
+                    <FileViewer />
+                  )}
+                </ResizablePanel>
+              </ResizablePanelGroup>
             </ResizablePanel>
+            <ResizeHandle />
+            <SidePanel
+              id="terminal"
+              open={terminalOpen}
+              onOpenChange={useApp.getState().setTerminalOpen}
+              defaultSize={280}
+              minSize={120}
+              maxSize="80%"
+            >
+              {hasTerminals && <TerminalPanel />}
+            </SidePanel>
           </ResizablePanelGroup>
         </div>
       </ResizablePanel>
@@ -163,8 +190,9 @@ function Workbench() {
 }
 
 /**
- * A panel beside the stage that collapses rather than unmounting when closed, so opening it
- * again is instant: the slide rail's thumbnails and the chat do not load all over again.
+ * A panel beside (or under) the stage that collapses rather than unmounting when closed, so
+ * opening it again is instant: the slide rail's thumbnails and the chat do not load all over
+ * again, and the terminals run on.
  * Dragging it shut (or open) updates `open` through `onOpenChange`.
  */
 function SidePanel(props: {
@@ -181,8 +209,8 @@ function SidePanel(props: {
   const ref = usePanelRef();
   // On mount `defaultSize` already matches `open`; after that, follow it.
   const mounted = useRef(false);
-  /** The width it had when last open, to reopen at. */
-  const lastWidth = useRef(defaultSize);
+  /** The width (or height) it had when last open, to reopen at. */
+  const lastSize = useRef(defaultSize);
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
@@ -191,14 +219,14 @@ function SidePanel(props: {
     const panel = ref.current;
     try {
       if (!panel || panel.isCollapsed() !== open) return;
-      if (open) panel.resize(lastWidth.current);
+      if (open) panel.resize(lastSize.current);
       else panel.collapse();
     } catch {
       // The group has not registered the panel yet (React re-running effects); its size follows `defaultSize`.
     }
   }, [open, ref]);
   const remember = (size: PanelSize) => {
-    if (size.inPixels > 0) lastWidth.current = size.inPixels;
+    if (size.inPixels > 0) lastSize.current = size.inPixels;
   };
   const onResize = (size: PanelSize, _id: unknown, previous: PanelSize | undefined) => {
     remember(size);

@@ -501,6 +501,19 @@ describe("deck file changes", () => {
     expect(useApp.getState().assetsRev).toBe(1);
   });
 
+  it("reloads a file previewed over the deck when it changes", async () => {
+    const { useApp, changedIn } = await watching(() => DECK);
+    useApp.setState({
+      openedFile: { path: "q3.html", absolute: "/decks/q3.html", kind: "deck" },
+      preview: { path: "notes.md", absolute: "/decks/notes.md", kind: "file" },
+      fileRev: 0,
+    });
+    changedIn("/decks", ["other.md"]);
+    expect(useApp.getState().fileRev).toBe(0);
+    changedIn("/decks", ["notes.md"]);
+    expect(useApp.getState().fileRev).toBe(1);
+  });
+
   it("reloads an open page (not a deck) when it changes", async () => {
     const { useApp, changedIn } = await watching(() => DECK);
     useApp.setState({
@@ -616,7 +629,7 @@ describe("the agent showing a deck it made", () => {
 });
 
 describe("the agent opening a file", () => {
-  it("keeps a running conversation and approvals when switching files, and routes openFile through openPath", async () => {
+  it("keeps a running conversation and the open deck when showing a file, and routes openFile through openPath", async () => {
     const { useApp, initEventBridge } = await freshModule();
     backend({ open_file: ({ path }) => ({ path, absolute: `/decks/talk/${path}`, kind: "webpage" }) });
     useApp.setState({
@@ -632,8 +645,8 @@ describe("the agent opening a file", () => {
     listeners.get("agent-event")!({
       payload: { chat: "/decks/talk", event: { type: "openFile", path: "site/index.html" } },
     });
-    await vi.waitFor(() => expect(useApp.getState().openedFile?.path).toBe("site/index.html"));
-    expect(useApp.getState()).toMatchObject({ deck: null, running: true });
+    await vi.waitFor(() => expect(useApp.getState().preview?.path).toBe("site/index.html"));
+    expect(useApp.getState()).toMatchObject({ deck: DECK, running: true });
     expect(useApp.getState().messages).toHaveLength(2);
     expect(calls("interrupt_agent")).toEqual([]);
     listeners.get("agent-event")!({

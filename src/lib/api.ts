@@ -104,6 +104,16 @@ export interface OpenedFile {
   kind: FileKind;
 }
 
+/** The text of a workspace file, for its preview. */
+export interface FileText {
+  /** The start of it, up to a megabyte; null for a file that is not text. */
+  text: string | null;
+  /** How long the whole file is, in bytes. */
+  size: number;
+  /** The file goes on after `text`. */
+  truncated: boolean;
+}
+
 export interface WorkspaceInfo {
   path: string;
   name: string;
@@ -607,6 +617,9 @@ export interface Screen {
   primary: boolean;
 }
 
+/** What a terminal's shell sends: what it wrote, as bytes (cut anywhere, also within a character), and at last that it ended. */
+export type TerminalEvent = ArrayBuffer | { exit: number };
+
 export const api = {
   /** The attached screens, left to right. */
   listScreens: () => invoke<Screen[]>("list_screens"),
@@ -630,6 +643,21 @@ export const api = {
   closePresenterView: () => invoke<void>("close_presenter_view"),
   /** Opens another app window, on the start screen; each window has a folder of its own. */
   newWindow: () => invoke<void>("new_window"),
+  /**
+   * Starts the user's shell for a terminal of `cols` by `rows`, in the open deck's folder (else the
+   * open folder); the id it goes by from here on. `onEvent` may hear of it before that is known.
+   */
+  openTerminal: (cols: number, rows: number, onEvent: (event: TerminalEvent) => void) =>
+    invoke<string>("open_terminal", { cols, rows, onEvent: new Channel<TerminalEvent>(onEvent) }),
+  /** Types `text` into a terminal. */
+  writeTerminal: (id: string, text: string) => invoke<void>("write_terminal", { id, text }),
+  resizeTerminal: (id: string, cols: number, rows: number) => invoke<void>("resize_terminal", { id, cols, rows }),
+  /** Says that `bytes` more of what a terminal wrote are drawn; too far behind, its shell waits. */
+  ackTerminal: (id: string, bytes: number) => invoke<void>("ack_terminal", { id, bytes }),
+  /** This window's terminals in which a program runs (macOS and Linux; Windows does not tell). */
+  busyTerminals: () => invoke<string[]>("busy_terminals"),
+  /** Ends a terminal's shell and what runs in it. */
+  closeTerminal: (id: string) => invoke<void>("close_terminal", { id }),
   /** The folder opened from Finder that is waiting to open in this window, once; null without one. */
   takePendingFolder: () => invoke<string | null>("take_pending_folder"),
   /** Opens a folder: the file tree shows it and the app serves and watches its files. */
@@ -651,6 +679,10 @@ export const api = {
   listDir: (path: string) => invoke<WorkspaceEntry[]>("list_dir", { path }),
   /** A file of the open workspace, with the viewer it opens in. */
   openFile: (path: string) => invoke<OpenedFile>("open_file", { path }),
+  /** The text of a file of the open workspace, by its workspace-relative path. */
+  readFileText: (path: string) => invoke<FileText>("read_file_text", { path }),
+  /** Opens a file of the open workspace in the app the system has for it. */
+  openExternally: (path: string) => invoke<void>("open_externally", { path }),
   /** Converts a PowerPoint file into a new deck in the workspace; the file itself stays as it is. */
   importPptx: (path: string) => invoke<ImportedPptx>("import_pptx", { path }),
   /** Creates `<workspace>/<title>/deck.html`; with a template, it takes its styles (and names it). */

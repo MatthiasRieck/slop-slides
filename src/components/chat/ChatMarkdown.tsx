@@ -41,7 +41,7 @@ function ChatLink({ href, children, title }: ComponentProps<"a">) {
  * While the reply comes in, only the lines that are new are colored; and a block is only colored
  * once it has come near what shows, so a long chat that opens does not color all its code at once.
  */
-function CodeFence({ children }: ComponentProps<"pre">) {
+export function CodeFence({ children }: ComponentProps<"pre">) {
   // react-markdown hands over the `<code>` of the block, whose class names the language.
   const code = isValidElement<ComponentProps<"code">>(children) ? children.props : null;
   const text = typeof code?.children === "string" ? code.children : "";

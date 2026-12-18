@@ -28,6 +28,7 @@ export type EditMenuAction =
   | "ask"
   | "tidy"
   | "svg"
+  | "crop"
   | "flip-x"
   | "flip-y"
   | "group"
@@ -74,6 +75,12 @@ const BACKGROUND: Item = { action: "background", label: "Slide background…" };
 const SCREENSHOT: Item = { action: "screenshot", label: "Copy screenshot" };
 const TIDY: Item = { action: "tidy", label: "Tidy this element" };
 const SVG: Item = { action: "svg", label: "Edit in the SVG editor" };
+
+const CROP: Item = { action: "crop", label: "Crop", keys: "enter" };
+
+/** Whether `element` is an image, or the frame of a cropped one, which can be cropped. */
+const isImage = (element: EditElement | null) =>
+  !!element && /^<(img[\s>]|div\b[^>]*\sdata-crop[\s=>])/i.test(element.markup.trimStart());
 
 /** Whether `element` is a drawing, which the SVG editor opens. */
 const isDrawing = (element: EditElement | null) => !!element && /^<svg[\s>]/i.test(element.markup.trimStart());
@@ -182,7 +189,7 @@ export function EditContextMenu(props: {
     : props.locked
       ? [[button(UNLOCK), button(COPY)], [button(ask, busy)]]
       : [
-          [props.editable && !several && button(EDIT_TEXT)],
+          [props.editable && !several && button(EDIT_TEXT), isImage(element) && !several && button(CROP)],
           [button(CUT), button(COPY), button(PASTE), button(DUPLICATE), button(DELETE)],
           [button(COPY_STYLE), props.canPasteStyle && button(PASTE_STYLE)],
           ORDER_ITEMS.map((item) => button(item)),

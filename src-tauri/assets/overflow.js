@@ -6,6 +6,8 @@ window.__slopOverflow = (function () {
   var ADDED = "data-added";
   var PLACEHOLDER = "data-resize-placeholder";
   var DELETED = "data-delete-placeholder";
+  // The frame of an image cropped in the editor: it cuts the picture in it off on purpose.
+  var CROP = "data-crop";
   // Invisible layout slots the editor leaves behind; never selected or checked for overflow.
   var SLOTS = "[" + PLACEHOLDER + "], [" + DELETED + "]";
   // Parts of a slide that are never checked for overflow, with all they hold.
@@ -20,7 +22,7 @@ window.__slopOverflow = (function () {
   /** `paints` for an element whose computed `style` is at hand. */
   function paintsWith(el, style) {
     if (style.visibility === "hidden" || style.opacity === "0") return false;
-    if (el.hasAttribute(ADDED)) return true;
+    if (el.hasAttribute(ADDED) || el.hasAttribute(CROP)) return true;
     if (el.textContent.trim() || /^(img|svg|video|canvas|picture|iframe|object|embed)$/i.test(el.tagName)) return true;
     return paintsBox(style);
   }
@@ -51,7 +53,7 @@ window.__slopOverflow = (function () {
 
   /** Whether `el` itself holds text or media, as opposed to decoration like a glow that bleeds off the edge. */
   function hasContent(el) {
-    if (/^(img|svg|video|canvas|picture|iframe|object|embed)$/i.test(el.tagName)) return true;
+    if (/^(img|svg|video|canvas|picture|iframe|object|embed)$/i.test(el.tagName) || el.hasAttribute(CROP)) return true;
     return Array.prototype.some.call(el.childNodes, function (node) {
       return node.nodeType === 3 && node.textContent.trim();
     });
@@ -73,17 +75,18 @@ window.__slopOverflow = (function () {
       Array.prototype.forEach.call(parent.children, function (el) {
         // Nothing in the notes, the narration or a layout slot is checked.
         if (el.matches(ASIDES)) return;
+        var cropped = el.hasAttribute(CROP);
         var out = hidden || el.getAttribute("aria-hidden") === "true";
         var rect = el.getBoundingClientRect();
         if (rect.width || rect.height) {
           var style = getComputedStyle(el);
           var past = !out && hasContent(el) && paintsWith(el, style) ? pastEdges(rect, bounds, k) : [];
           var clips = style.overflowX !== "visible" || style.overflowY !== "visible";
-          var cut = clips && (el.scrollWidth > el.clientWidth + TOLERANCE || el.scrollHeight > el.clientHeight + TOLERANCE);
+          var cut = clips && !cropped && (el.scrollWidth > el.clientWidth + TOLERANCE || el.scrollHeight > el.clientHeight + TOLERANCE);
           if (past.length || cut) hits.push({ el: el, rect: rect, past: past, cut: cut });
         }
-        // A drawing is checked whole, not shape by shape.
-        if (!/^svg$/i.test(el.tagName)) visit(el, out);
+        // A drawing is checked whole, not shape by shape, and a cropped image by its frame.
+        if (!cropped && !/^svg$/i.test(el.tagName)) visit(el, out);
       });
     };
     visit(slide, !!slide.closest("[aria-hidden=true]"));
@@ -95,6 +98,7 @@ window.__slopOverflow = (function () {
 
   /** `el` in a few words: its tag and the start of its text. */
   function nameOf(el) {
+    if (el.hasAttribute(CROP) && el.firstElementChild) el = el.firstElementChild;
     var text = el.textContent.replace(/\s+/g, " ").trim();
     return "<" + el.tagName.toLowerCase() + ">" + (text ? ' "' + text.slice(0, 40) + (text.length > 40 ? "…" : "") + '"' : "");
   }
@@ -111,6 +115,7 @@ window.__slopOverflow = (function () {
     ADDED: ADDED,
     PLACEHOLDER: PLACEHOLDER,
     DELETED: DELETED,
+    CROP: CROP,
     SLOTS: SLOTS,
     paints: paints,
     paintsBox: paintsBox,

@@ -112,6 +112,23 @@
    outside the slide. The app's context menu asks for the same with { type: "slop:edit-open-svg" }. The SVG
    editor saves its changes into the deck itself.
 
+   Cropping: double-clicking an image (or Enter, or { type: "slop:edit-crop" } from the app; with
+   `on: false` it ends as with Done) puts it in crop mode. The whole picture shows, dimmed outside
+   the frame of what is kept: the frame's handles pull its sides and corners (Shift keeps the
+   proportions), and dragging the picture, or the arrow keys, moves it under the frame, which it
+   always fills. A bar under it picks the proportions, zooms the picture, shows all of it again
+   (Reset), and ends with Done (as do Enter and a press elsewhere) or Cancel (as does Escape).
+   Nothing changes on the slide until then. The editor says when it starts and ends with
+   { type: "slop:edit-crop", slide, on }, which the app answers with { type:
+   "slop:edit-crop-scale", scale }, the size it shows this window at, for the handles and the bar
+   to be as large as the app's own controls. A cropped image is a frame around the picture,
+   `<div data-crop>` with `overflow: hidden` holding only the <img>, which is absolutely
+   positioned in it, its place and size shares of the frame's ("left: -20%; width: 140%"): so the
+   crop keeps as the frame is resized, and the file stays whole, for cropping it anew. The frame
+   has the image's id, classes, styles and marks, and is picked, moved and restyled as the image;
+   cropped to all of it, it is a plain <img> again. Picking a fit (or another file) for a cropped
+   image has the picture fill the frame that way instead.
+
    A right-click selects what is under it and asks the app for its menu: { type: "slop:edit-menu",
    slide, x, y, element: { path, markup, name, added } | null, elements, editable, locked }, with
    (x, y) in the preview's pixels, `elements` every selected element (as `element`), `editable`

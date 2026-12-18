@@ -1579,23 +1579,68 @@
     return true;
   };
 
-  Scanner.prototype.image = function (el, cs, r, t, ctx) {
+  /**
+   * The picture in the frame of an image cropped in the editor (`data-crop`, see assets/editor/),
+   * or null when `el` is no such frame.
+   */
+  function croppedPicture(el) {
+    var only = el.hasAttribute("data-crop") && el.children.length === 1 ? el.children[0] : null;
+    return only && only.tagName.toLowerCase() === "img" ? only : null;
+  }
+
+  /** The box at `r` without its border, whose widths `cs` gives and `scale` draws. */
+  function insideBorder(r, cs, scale) {
+    var left = num(cs.borderLeftWidth) * scale;
+    var top = num(cs.borderTopWidth) * scale;
+    return {
+      x: r.x + left,
+      y: r.y + top,
+      w: r.w - left - num(cs.borderRightWidth) * scale,
+      h: r.h - top - num(cs.borderBottomWidth) * scale,
+    };
+  }
+
+  /** Where the picture `img` lies, as it would unturned, when the inside of its frame `el` lies at `r`. */
+  function pictureIn(el, img, r) {
+    var share = function (prop, measured, whole, missing) {
+      var inline = /^(-?[\d.]+)%$/.exec(img.style[prop] || "");
+      return inline ? Number(inline[1]) / 100 : whole > 0 ? measured / whole : missing;
+    };
+    return {
+      x: r.x + share("left", img.offsetLeft, el.clientWidth, 0) * r.w,
+      y: r.y + share("top", img.offsetTop, el.clientHeight, 0) * r.h,
+      w: share("width", img.offsetWidth, el.clientWidth, 1) * r.w,
+      h: share("height", img.offsetHeight, el.clientHeight, 1) * r.h,
+    };
+  }
+
+  /** The image `el` at `r`, or with a `frame` (see croppedPicture), the part of it that shows there. */
+  Scanner.prototype.image = function (el, cs, r, t, ctx, frame) {
     var src = el.getAttribute("src") || "";
     var clip = ctx.clip;
-    var escapes = clip && (r.x < clip.x - 1 || r.y < clip.y - 1 || r.x + r.w > clip.x + clip.w + 1 || r.y + r.h > clip.y + clip.h + 1);
+    var past = clip && (r.x < clip.x - 1 || r.y < clip.y - 1 || r.x + r.w > clip.x + clip.w + 1 || r.y + r.h > clip.y + clip.h + 1);
     if (!IMAGE_FILE.test(src) || !el.naturalWidth) {
-      if (el.naturalWidth || !IMAGE_FILE.test(src)) this.shot(el, r, ctx);
+      if (el.naturalWidth || !IMAGE_FILE.test(src)) this.shot(frame || el, r, ctx);
       return;
     }
-    if (escapes && t.rotation) {
-      this.shot(el, r, ctx);
+    // Turned and cut by a parent that is not, or cut twice: PowerPoint has one crop, along the picture.
+    if (past && (t.rotation || frame)) {
+      this.shot(frame || el, r, ctx);
       return;
+    }
+    var own = cs;
+    var escapes = past;
+    if (frame) {
+      own = getComputedStyle(el);
+      clip = r = insideBorder(r, cs, ctx.scale);
+      escapes = true;
+      r = pictureIn(frame, el, r);
     }
     var nw = el.naturalWidth;
     var nh = el.naturalHeight;
     var crop = null;
-    var fit = cs.objectFit;
-    var pos = (cs.objectPosition || "50% 50%").split(" ");
+    var fit = own.objectFit;
+    var pos = (own.objectPosition || "50% 50%").split(" ");
     var px = num(pos[0], 50) / 100;
     var py = num(pos[1], 50) / 100;
     if (fit === "cover" || fit === "contain" || (fit === "scale-down" && (nw > r.w || nh > r.h))) {
@@ -1628,7 +1673,7 @@
         b: seen.b + (showY * (r.y + r.h - bottom)) / r.h,
       };
       r = { x: left, y: top, w: right - left, h: bottom - top };
-      var parent = el.parentElement ? radiusOf(getComputedStyle(el.parentElement), r) : null;
+      var parent = !frame && el.parentElement ? radiusOf(getComputedStyle(el.parentElement), r) : null;
       if (parent && parent.same && parent.value > 0) cs = getComputedStyle(el.parentElement);
     }
     var radius = radiusOf(cs, r);
@@ -1640,7 +1685,8 @@
     var outline = null;
     if (borderWidth > 0 && cs.borderTopStyle !== "none" && uniformBorder(cs) && color(cs.borderTopColor)[3] > 0) {
       outline = { color: color(cs.borderTopColor), width: borderWidth * ctx.scale, dash: null };
-      var half = (borderWidth * ctx.scale) / 2;
+      // PowerPoint draws a picture's border along its edge: half in, half out.
+      var half = ((frame ? -1 : 1) * borderWidth * ctx.scale) / 2;
       r = { x: r.x + half, y: r.y + half, w: r.w - 2 * half, h: r.h - 2 * half };
     }
     this.push(
@@ -2294,9 +2340,10 @@
     var blockChildren = Array.prototype.some.call(el.childNodes, function (child) {
       return child.nodeType === 1 && !isInline(child);
     });
+    var cropped = croppedPicture(el);
     var turnsAsText = t.rotation && plainParagraphs(el);
     if (tag === "svg" && t.simple && !effects && !hidden && !this.off(r) && this.svg(el, cs, r, next)) return;
-    if (PICTURED[tag] || !t.simple || effects || (t.rotation && blockChildren && tag !== "img" && !turnsAsText)) {
+    if (PICTURED[tag] || !t.simple || effects || (t.rotation && blockChildren && tag !== "img" && !turnsAsText && !cropped)) {
       if (!this.off(r) && !hidden) this.shot(el, r, next);
       return;
     }
@@ -2306,8 +2353,8 @@
       next.rotation += t.rotation;
       next.rotated = shape;
     }
-    if (tag === "img") {
-      if (!this.off(r) && !hidden) this.image(el, cs, shape, t, next);
+    if (tag === "img" || cropped) {
+      if (!this.off(r) && !hidden) this.image(cropped || el, cs, shape, t, next, cropped ? el : null);
       return;
     }
     if (!hidden) {

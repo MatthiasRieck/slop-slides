@@ -277,6 +277,7 @@ describe("EditToolbar controls", () => {
       Group: "Select two or more elements",
       Ungroup: "Select a group",
       "Image options": "Select an image",
+      Crop: "Select an image",
       "Bring to front": "Select an element",
       Lock: "Select an element",
       Duplicate: "Select an element",

@@ -2,7 +2,7 @@
 //! what sits where (in the deck container, in slides).
 
 use crate::html::{
-    has_class, parse_tag, Attr, Tag, ADDED_ATTR, ADJUST_ATTR, AUTOFIT_ATTR,
+    has_class, parse_tag, Attr, Tag, ADDED_ATTR, ADJUST_ATTR, AUTOFIT_ATTR, CROP_ATTR,
     DELETE_PLACEHOLDER_ATTR, DROPPED_ATTR, EDITOR_ATTRS, HEAD_ATTR, HEAD_KINDS, MOVED_ATTR,
     NARRATION_CLASS, RESIZE_PLACEHOLDER_ATTR, ROUTES, ROUTE_ATTR, SECTION_CLASS, SHAPE_ATTR,
     SHAPE_KINDS, TEXT_BODY_ATTR, VOID_ELEMENTS,
@@ -181,6 +181,7 @@ fn check_opening_tag(l: &mut Linter, walk: &mut Walk, element: &Element, i: usiz
         check_slide_content(l, element, i);
         check_text_body(l, walk, element, i);
         check_figure(l, element, i);
+        check_crop(l, element, i);
         check_added(l, element, i);
     }
 }
@@ -443,6 +444,33 @@ fn check_figure(l: &mut Linter, element: &Element, i: usize) {
                 ),
             );
         }
+    }
+}
+
+/// The frame of an image cropped in the editor: a `<div>` with its `<img>` and nothing else.
+fn check_crop(l: &mut Linter, element: &Element, i: usize) {
+    if !element.has(CROP_ATTR) {
+        return;
+    }
+    let html = l.html;
+    // The tag that comes next after `from`, with nothing but space before it.
+    let next = |from: usize| {
+        let at = from + html[from..].find(|c: char| !c.is_ascii_whitespace())?;
+        parse_tag(html, at)
+    };
+    let holds_image = next(element.tag.end)
+        .filter(|tag| !tag.closing && tag.is("img"))
+        .and_then(|img| next(img.end))
+        .is_some_and(|tag| tag.closing && tag.is("div"));
+    if !element.tag.is("div") || !holds_image {
+        l.report(
+            "image-crop",
+            Severity::Warning,
+            i,
+            format!(
+                "`{CROP_ATTR}` marks the frame of a cropped image: a <div> with `overflow: hidden` that holds its <img> and nothing else, which is how the editor crops it again. Put anything else next to it, or remove the attribute."
+            ),
+        );
     }
 }
 

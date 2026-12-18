@@ -202,7 +202,7 @@
     if (line) return line.route ? "Connector" : line.heads.start || line.heads.end ? "Arrow" : "Line";
     if (el.getAttribute("data-outline")) return el.getAttribute("data-outline") === "brace" ? "Brace" : "Bracket";
     if (el.getAttribute(ADDED) === "drawing") return "Drawing";
-    if (isImage(el)) return el.getAttribute("alt") ? "Image: " + el.getAttribute("alt") : "Image";
+    if (isImage(el)) return pictureOf(el).getAttribute("alt") ? "Image: " + pictureOf(el).getAttribute("alt") : "Image";
     if (el.getAttribute(ADDED) === "shape") return clip("Shape");
     if (el.getAttribute(ADDED) === "text") return clip("Text");
     var tag = el.tagName.toLowerCase();

@@ -81,6 +81,9 @@ pub const ROUTE_ATTR: &str = "data-route";
 /// The routes the editor draws.
 pub const ROUTES: &[&str] = &["elbow", "curved"];
 
+/// The frame of an image cropped in the editor: a `<div>` that cuts off the one `<img>` it holds.
+pub const CROP_ATTR: &str = "data-crop";
+
 /// Marks the invisible, inert copy the editor leaves where an element the user resized (the one
 /// right before it), or moved into a group, was, so that the layout around it does not shift.
 pub const RESIZE_PLACEHOLDER_ATTR: &str = "data-resize-placeholder";
@@ -97,6 +100,7 @@ pub const EDITOR_ATTRS: &[&str] = &[
     "data-slop-hover",
     "data-slop-editing",
     "data-slop-typing",
+    "data-slop-cropping",
 ];
 
 /// Class of the marker element that starts a section; its title is the `data-title` attribute.

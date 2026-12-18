@@ -73,6 +73,8 @@ export type ArrangeMessage =
   | { type: "slop:edit-style-cancel" }
   /** Mirrors every selected element that can flip, each in its own place. */
   | { type: "slop:edit-flip"; axis: "x" | "y" }
+  /** Starts cropping the selected image, or ends that, keeping the crop. */
+  | { type: "slop:edit-crop"; on: boolean }
   | { type: "slop:edit-duplicate" }
   | { type: "slop:edit-clear-formatting" }
   /** Dragging and resizing snap to the guides, or not. */

@@ -1,4 +1,4 @@
-import { Blend, Crop, Paintbrush, Replace } from "lucide-react";
+import { Blend, Crop, Image, Paintbrush, Replace } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -24,12 +24,13 @@ import { perFrame } from "../lib/perFrame";
 import { cn } from "../lib/utils";
 import { DraftInput } from "./DraftInput";
 import { RibbonSelect } from "./Ribbon";
+import { useEditorState } from "./stage/editorState";
 import { QUIET_LABEL } from "./styles";
 import { TOOLBAR_POPUP } from "./toolProps";
 
 /**
  * The toolbar's tools for how an element looks, beyond text, fill and border: opacity, shadow and
- * corner radius; the format painter; replacing, fitting and describing the selected image. Mounted
+ * corner radius; the format painter; cropping, replacing, fitting and describing the selected image. Mounted
  * in EditToolbar.
  */
 export function LookTools(props: {
@@ -44,6 +45,7 @@ export function LookTools(props: {
 }) {
   const { selection } = props;
   const painting = props.tool === "paint";
+  const cropping = useEditorState((s) => s.cropping) && !!selection?.image;
   const paintable = !!selection || painting;
   return (
     <>
@@ -64,6 +66,19 @@ export function LookTools(props: {
         onClick={() => props.onTool(painting ? "select" : "paint")}
       >
         <Paintbrush />
+      </Button>
+      <Button
+        variant="tool"
+        size="icon-xs"
+        aria-label="Crop"
+        tooltip={cropping ? "Finish cropping" : selection?.image ? "Crop the image" : "Select an image"}
+        shortcut={selection?.image ? "enter" : undefined}
+        aria-pressed={cropping}
+        disabled={!selection?.image}
+        keepFocus
+        onClick={() => props.onArrange?.({ type: "slop:edit-crop", on: !cropping })}
+      >
+        <Crop />
       </Button>
       <ImageButton
         selection={selection?.image ? selection : null}
@@ -322,7 +337,7 @@ function ImageButton(props: {
           />
         }
       >
-        <Crop />
+        <Image />
       </PopoverTrigger>
       {s && (
         <PopoverContent
@@ -350,11 +365,17 @@ function ImageButton(props: {
           <RibbonSelect
             id={`${id}-fit`}
             title="How the image fills its box"
-            value={s.fit ?? "fill"}
+            value={s.fit ?? ""}
             onPick={(fit) => props.onStyle({ fit: fit as ImageFit })}
             onDone={props.onDone}
             className="border"
           >
+            {/* A part picked by cropping is none of the fits; picking one takes its place. */}
+            {s.fit === null && (
+              <NativeSelectOption value="" disabled>
+                Cropped
+              </NativeSelectOption>
+            )}
             {FIT_LABELS.map((f) => (
               <NativeSelectOption key={f.value} value={f.value}>
                 {f.label}

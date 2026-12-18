@@ -204,6 +204,8 @@ to change how long it shows, or drag a narration to move it.
   browser.
 - **Text:** fonts, sizes, lists, links to web pages, email addresses or other slides, and
   text boxes that shrink their text or grow to fit.
+- **Crop:** double-click an image to crop it: drag the frame's handles, move and zoom the
+  picture under it, or pick proportions. The file stays whole, so a crop can always be changed.
 - **Lines and arrows:** drag an end to move it, and drag the small handle on the line to add
   a point that curves it.
 - **Ask the agent for a table, a chart or an icon** from Insert: the chat gets the start of

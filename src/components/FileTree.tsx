@@ -25,6 +25,7 @@ import { loadJson, saveJson } from "../lib/storage";
 import { cn, revealLabel } from "../lib/utils";
 import { useApp } from "../store";
 import { FileContextMenu } from "./FileContextMenu";
+import { useFileDrag } from "./files/useFileDrag";
 
 const EXPANDED_KEY = "slopslide.expanded:";
 
@@ -119,7 +120,8 @@ function loadExpanded(root: string): Set<string> {
 
 /**
  * The open workspace's files, as a tree. Clicking a file opens it in the viewer its kind calls
- * for, and a folder opens or closes. With the keys: ↑ ↓ Home End go through the rows, → opens a
+ * for, and a folder opens or closes. A file dragged out goes where a file from another app would:
+ * an image onto the slide being edited, anything onto the chat (see files/useFileDrag.tsx). With the keys: ↑ ↓ Home End go through the rows, → opens a
  * folder or goes into it, ← closes it or goes to the folder above, Enter does what a click does.
  * A right-click (or Shift+F10) on a row, or the ⋯ at its end, opens its menu (see FileContextMenu).
  */
@@ -149,6 +151,7 @@ function WorkspaceTree({ root, name }: { root: string; name: string }) {
   const [focused, setFocused] = useState<string | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const drag = useFileDrag(root, treeRef);
 
   useEffect(() => {
     saveJson(EXPANDED_KEY + root, [...expanded]);
@@ -261,6 +264,7 @@ function WorkspaceTree({ root, name }: { root: string; name: string }) {
         role="tree"
         aria-label={`Files in ${name}`}
         onKeyDown={onKeyDown}
+        onPointerDown={drag.onPointerDown}
         className="min-h-0 flex-1 overflow-y-auto py-1"
       >
         {rootError ? (
@@ -282,6 +286,7 @@ function WorkspaceTree({ root, name }: { root: string; name: string }) {
           <TreeLevel folder="" depth={0} tree={tree} />
         )}
       </div>
+      {drag.ghost}
       {menu && (
         <FileContextMenu
           x={menu.x}
@@ -331,6 +336,7 @@ function TreeLevel({ folder, depth, tree }: { folder: string; depth: number; tre
       render: <button type="button" />,
       role: "treeitem",
       "data-path": entry.path,
+      "data-kind": entry.kind,
       "aria-level": depth + 1,
       "aria-selected": selected,
       tabIndex: entry.path === tree.tabStop ? 0 : -1,
@@ -347,7 +353,7 @@ function TreeLevel({ folder, depth, tree }: { folder: string; depth: number; tre
         selected && "bg-muted font-medium text-foreground",
         !selected && entry.kind === "file" && "text-muted-foreground",
       ),
-    } satisfies React.ComponentProps<typeof Item> & { "data-path": string };
+    } satisfies React.ComponentProps<typeof Item> & { "data-path": string; "data-kind": FileKind };
 
     const options = <RowOptions open={menuOpen} onOpen={(x, y) => tree.onMenu({ entry, x, y })} />;
 

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, open as openDialog, openUrl } from "../test/tauri";
 
@@ -17,7 +18,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   }),
 }));
 
-import { catchDrops } from "../lib/drop";
+import { catchDrops, dropFiles, useWindowDrops } from "../lib/drop";
 import { hasOpenLayer, openLayer } from "../lib/layers";
 import type { ProviderInfo } from "../lib/models";
 import { forgetModes } from "../lib/permissions";
@@ -222,6 +223,12 @@ const detail = (title: string) => codeIn(screen.getByText(title).closest("sectio
 function showMessages(...messages: ChatMessage[]) {
   useApp.setState({ messages });
   return render(<ChatPanel />);
+}
+
+/** The workbench's part in drops: it listens to the window for them (see `useWindowDrops`). */
+function WithWindowDrops({ children }: { children: ReactNode }) {
+  useWindowDrops();
+  return children;
 }
 
 describe("ChatPanel: header", () => {
@@ -1326,7 +1333,11 @@ describe("ChatPanel: attachments", () => {
 
   it("imports files dropped on the window", async () => {
     invoke.mockResolvedValue(["assets/drop.png"]);
-    render(<ChatPanel />);
+    render(
+      <WithWindowDrops>
+        <ChatPanel />
+      </WithWindowDrops>,
+    );
     await waitFor(() => expect(dragDrop).not.toBeNull());
     const composer = () => screen.getByTestId("composer");
     act(() => dragDrop!({ payload: { type: "enter" } }));
@@ -1345,7 +1356,11 @@ describe("ChatPanel: attachments", () => {
     const catcher = vi.fn((paths: string[]) => paths.filter((p) => !p.endsWith(".png")));
     const stop = catchDrops(catcher);
     try {
-      render(<ChatPanel />);
+      render(
+        <WithWindowDrops>
+          <ChatPanel />
+        </WithWindowDrops>,
+      );
       await waitFor(() => expect(dragDrop).not.toBeNull());
       await act(async () =>
         dragDrop!({
@@ -1371,7 +1386,11 @@ describe("ChatPanel: attachments", () => {
       (point) => point.x > 500,
     );
     try {
-      render(<ChatPanel />);
+      render(
+        <WithWindowDrops>
+          <ChatPanel />
+        </WithWindowDrops>,
+      );
       await waitFor(() => expect(dragDrop).not.toBeNull());
       const composer = () => screen.getByTestId("composer");
       act(() => dragDrop!({ payload: { type: "enter", paths: ["/tmp/a.png"], position: { x: 600, y: 10 } } }));
@@ -1386,10 +1405,22 @@ describe("ChatPanel: attachments", () => {
   });
 
   it("stops listening for drops when unmounted", async () => {
-    const { unmount } = render(<ChatPanel />);
+    const { unmount } = render(
+      <WithWindowDrops>
+        <ChatPanel />
+      </WithWindowDrops>,
+    );
     await waitFor(() => expect(dragDrop).not.toBeNull());
     unmount();
     expect(unlistenDragDrop).toHaveBeenCalled();
+  });
+
+  it("leaves drops alone once the chat is gone, while the window still hears of them", async () => {
+    invoke.mockResolvedValue(["assets/drop.png"]);
+    const { unmount } = render(<ChatPanel />);
+    unmount();
+    await act(async () => dropFiles(["/tmp/drop.png"], { x: 1, y: 1 }));
+    expect(invoke).not.toHaveBeenCalledWith("import_assets", expect.anything());
   });
 
   const paste = (files: File[], text = "") =>
@@ -2864,7 +2895,11 @@ describe("ChatPanel: attachments still being saved", () => {
   });
 
   it("says where to drop while files are dragged over the window", async () => {
-    render(<ChatPanel />);
+    render(
+      <WithWindowDrops>
+        <ChatPanel />
+      </WithWindowDrops>,
+    );
     await waitFor(() => expect(dragDrop).not.toBeNull());
     expect(screen.queryByTestId("drop-overlay")).toBeNull();
     act(() => dragDrop!({ payload: { type: "enter", paths: ["/tmp/a.png"], position: { x: 10, y: 10 } } }));

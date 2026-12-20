@@ -1,6 +1,31 @@
+import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { catchDrops, claimDrop, dropCovered, dropPoint, imageSize, isImage } from "./drop";
+type DragDrop = {
+  payload: { type: "enter" | "over" | "leave" | "drop"; paths?: string[]; position?: { x: number; y: number } };
+};
+let dragDrop: ((event: DragDrop) => void) | null = null;
+const unlisten = vi.fn();
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: async (handler: (event: DragDrop) => void) => {
+      dragDrop = handler;
+      return unlisten;
+    },
+  }),
+}));
+
+import {
+  catchDrops,
+  claimDrop,
+  dropCovered,
+  dropFiles,
+  dropPoint,
+  imageSize,
+  isImage,
+  useWindowDrops,
+  watchDrops,
+} from "./drop";
 
 const stops: (() => void)[] = [];
 afterEach(() => {
@@ -40,6 +65,54 @@ describe("dropped files", () => {
     stop();
     expect(claimDrop(["/a.png"], { x: 0, y: 0 })).toEqual(["/a.png"]);
     expect(catcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("drops over the window", () => {
+  const watcher = () => ({ hover: vi.fn(), drop: vi.fn() });
+
+  it("go to the catchers first, then to whoever watches, with what is left", () => {
+    const catcher = vi.fn((paths: string[]) => paths.filter((p) => !p.endsWith(".png")));
+    const watching = watcher();
+    stops.push(catchDrops(catcher), watchDrops(watching));
+    dropFiles(["/a.png", "/b.md"], { x: 5, y: 6 });
+    expect(catcher).toHaveBeenCalledWith(["/a.png", "/b.md"], { x: 5, y: 6 });
+    expect(watching.drop).toHaveBeenCalledWith(["/b.md"], { x: 5, y: 6 });
+    // The drag is over.
+    expect(watching.hover).toHaveBeenLastCalledWith(false, null);
+    // All taken: the watchers hear of nothing to attach.
+    watching.drop.mockClear();
+    dropFiles(["/c.png"], { x: 5, y: 6 });
+    expect(watching.drop).not.toHaveBeenCalled();
+  });
+
+  it("are heard from the window while a workspace is open, with no chat to listen", async () => {
+    // The slide being edited takes images, whichever panels are open (the chat may be closed).
+    const catcher = vi.fn((paths: string[]) => paths.filter((p) => !p.endsWith(".png")));
+    const watching = watcher();
+    stops.push(catchDrops(catcher));
+    const { unmount } = renderHook(() => useWindowDrops());
+    await vi.waitFor(() => expect(dragDrop).not.toBeNull());
+    stops.push(watchDrops(watching));
+    dragDrop!({ payload: { type: "enter", paths: ["/a.png"], position: { x: 10, y: 20 } } });
+    expect(watching.hover).toHaveBeenLastCalledWith(true, { x: 10, y: 20 });
+    dragDrop!({ payload: { type: "over" } });
+    expect(watching.hover).toHaveBeenLastCalledWith(true, null);
+    dragDrop!({ payload: { type: "leave" } });
+    expect(watching.hover).toHaveBeenLastCalledWith(false, null);
+    dragDrop!({ payload: { type: "drop", paths: ["/a.png", "/b.md"], position: { x: 10, y: 20 } } });
+    expect(catcher).toHaveBeenCalledWith(["/a.png", "/b.md"], { x: 10, y: 20 });
+    expect(watching.drop).toHaveBeenCalledWith(["/b.md"], { x: 10, y: 20 });
+    unmount();
+    expect(unlisten).toHaveBeenCalled();
+  });
+
+  it("stop reaching a watcher once it stops watching", () => {
+    const watching = watcher();
+    watchDrops(watching)();
+    dropFiles(["/b.md"], { x: 1, y: 1 });
+    expect(watching.drop).not.toHaveBeenCalled();
+    expect(watching.hover).not.toHaveBeenCalled();
   });
 });
 

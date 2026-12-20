@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceEntry } from "../lib/api";
+import { catchDrops, type DropPoint, watchDrops } from "../lib/drop";
 import { useApp } from "../store";
 import { lastError, toastTexts } from "../store/errors";
 import { calls, invoke, revealItemInDir } from "../test/tauri";
@@ -519,5 +520,94 @@ describe("FileTree", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show in folder" }));
       expect(revealItemInDir).toHaveBeenCalledWith("/ws");
     });
+  });
+});
+
+describe("FileTree: dragging files out", () => {
+  const stops: (() => void)[] = [];
+  afterEach(() => {
+    for (const stop of stops.splice(0)) stop();
+  });
+
+  /** The tree at (0, 0, 300×400); the slide (taking images) right of it, from x = 400. */
+  async function laidOut() {
+    folders[""] = [...(folders[""] ?? []), entry("photo.png", "file")];
+    render(<FileTree />);
+    await waitFor(() => expect(items()).toContain("photo.png"));
+    vi.spyOn(screen.getByRole("tree"), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 400));
+    const onSlide = (point: DropPoint) => point.x >= 400;
+    const caught = vi.fn((paths: string[], point: DropPoint) =>
+      onSlide(point) ? paths.filter((p) => !p.endsWith(".png")) : paths,
+    );
+    const watcher = { hover: vi.fn(), drop: vi.fn() };
+    stops.push(catchDrops(caught, onSlide), watchDrops(watcher));
+    return { caught, watcher };
+  }
+  const press = (name: string, x = 20, y = 20) =>
+    fireEvent.pointerDown(item(name), { button: 0, pointerId: 1, clientX: x, clientY: y });
+  const move = (x: number, y: number) => fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y });
+  const release = (x: number, y: number) => fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y });
+  const ghost = () => screen.queryByTestId("file-drag-ghost");
+
+  it("puts an image let go on the slide there, as a file from another app, without opening it", async () => {
+    const { caught, watcher } = await laidOut();
+    press("photo.png");
+    move(22, 22);
+    // Not far enough to be a drag yet.
+    expect(ghost()).toBeNull();
+    move(200, 50);
+    expect(ghost()?.textContent).toBe("photo.png");
+    expect(ghost()?.dataset.covered).toBeUndefined();
+    move(600, 200);
+    expect(ghost()?.dataset.covered).toBe("true");
+    expect(watcher.hover).toHaveBeenLastCalledWith(true, { x: 600, y: 200 });
+    release(600, 200);
+    fireEvent.click(item("photo.png"));
+    expect(caught).toHaveBeenCalledWith(["/ws/photo.png"], { x: 600, y: 200 });
+    expect(watcher.drop).not.toHaveBeenCalled();
+    expect(watcher.hover).toHaveBeenLastCalledWith(false, null);
+    expect(ghost()).toBeNull();
+    expect(useApp.getState().openPath).not.toHaveBeenCalled();
+  });
+
+  it("hands what the slide does not take to the chat, and the tree's own files keep opening on a click", async () => {
+    const { caught, watcher } = await laidOut();
+    press("notes.md");
+    move(350, 100);
+    release(350, 100);
+    expect(caught).toHaveBeenCalledWith(["/ws/notes.md"], { x: 350, y: 100 });
+    expect(watcher.drop).toHaveBeenCalledWith(["/ws/notes.md"], { x: 350, y: 100 });
+    // A press that stays put is a click.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    press("notes.md");
+    release(21, 21);
+    fireEvent.click(item("notes.md"));
+    expect(useApp.getState().openPath).toHaveBeenCalledWith("notes.md");
+  });
+
+  it("drops nothing let go back over the tree, or after Escape, and never drags a folder", async () => {
+    const { caught, watcher } = await laidOut();
+    press("photo.png");
+    move(600, 200);
+    move(100, 100);
+    // Back over the tree, nothing would take it: the chat does not invite it either.
+    expect(watcher.hover).toHaveBeenLastCalledWith(false, null);
+    release(100, 100);
+    press("photo.png");
+    move(600, 200);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(ghost()).toBeNull();
+    release(600, 200);
+    press("talks");
+    move(600, 200);
+    expect(ghost()).toBeNull();
+    release(600, 200);
+    // Only the primary button drags.
+    fireEvent.pointerDown(item("photo.png"), { button: 2, pointerId: 1, clientX: 20, clientY: 20 });
+    move(600, 200);
+    expect(ghost()).toBeNull();
+    release(600, 200);
+    expect(caught).not.toHaveBeenCalled();
+    expect(watcher.drop).not.toHaveBeenCalled();
   });
 });

@@ -1,10 +1,9 @@
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import type React from "react";
 import { useEffect, useState } from "react";
 
 import { api } from "../../lib/api";
-import { claimDrop, dropCovered, dropPoint, isImage } from "../../lib/drop";
+import { dropCovered, isImage, watchDrops } from "../../lib/drop";
 import type { EditElement } from "../../lib/editTools";
 import { noteAssetsWritten } from "../../lib/ownAssets";
 import { basename, dirname } from "../../lib/utils";
@@ -110,28 +109,14 @@ export function useAttachments() {
   // Files dropped anywhere on the window become attachments, unless something there (like the
   // slide being edited) takes them.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-register so drops import into the current asset target
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type === "over" || event.payload.type === "enter")
-          setDragging(!dropCovered(dropPoint(event.payload.position)));
-        else if (event.payload.type === "leave") setDragging(false);
-        else if (event.payload.type === "drop") {
-          setDragging(false);
-          void importPaths(claimDrop(event.payload.paths, dropPoint(event.payload.position)));
-        }
-      })
-      .then((fn) => {
-        if (disposed) fn();
-        else unlisten = fn;
-      });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [assetTarget]);
+  useEffect(
+    () =>
+      watchDrops({
+        hover: (over, point) => setDragging(over && !dropCovered(point)),
+        drop: (paths) => void importPaths(paths),
+      }),
+    [assetTarget],
+  );
 
   const pickFiles = async () => {
     const picked = await open({

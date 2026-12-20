@@ -28,6 +28,7 @@ import { UnsavedChanges } from "./components/UnsavedChanges";
 import { useShellKeys } from "./hooks/useShellKeys";
 import { useCloseGuard, useWindowTitle } from "./hooks/useWindowShell";
 import { api } from "./lib/api";
+import { useWindowDrops } from "./lib/drop";
 import { cn, isMac } from "./lib/utils";
 import { deckMode, lintKey, showError, useApp } from "./store";
 
@@ -90,6 +91,7 @@ export const SIDEBAR_MAX_SIZE = "67%";
  */
 function Workbench() {
   useChatShortcut();
+  useWindowDrops();
   const hasDeck = useApp((s) => s.deck !== null);
   const mode = useApp(deckMode);
   const previewing = useApp((s) => s.preview !== null);

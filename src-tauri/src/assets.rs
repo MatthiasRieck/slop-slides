@@ -76,6 +76,11 @@ pub fn import_assets(file: &Path, paths: Vec<String>) -> Result<Vec<String>> {
         if !source.is_file() {
             continue;
         }
+        // One of its own (dragged from the file tree, say) is used where it is, not copied.
+        if let Some(own) = own_asset_ref(&assets, &source) {
+            imported.push(own);
+            continue;
+        }
         let dest = free_asset_path(&assets, &source);
         fs::copy(&source, &dest)?;
         imported.push(asset_ref(&dest));
@@ -182,6 +187,17 @@ fn same_or_new_asset(assets: &Path, source: &Path, bytes: &[u8]) -> Result<PathB
         }
     }
     unreachable!("unbounded")
+}
+
+/// The `assets/…` ref of `source` when it is already in `assets` (or a folder of it).
+fn own_asset_ref(assets: &Path, source: &Path) -> Option<String> {
+    let (assets, source) = (assets.canonicalize().ok()?, source.canonicalize().ok()?);
+    let inner = source.strip_prefix(&assets).ok()?;
+    let parts: Vec<String> = inner
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| format!("assets/{}", parts.join("/")))
 }
 
 fn asset_ref(path: &Path) -> String {
@@ -315,6 +331,40 @@ mod tests {
             "png"
         );
         assert!(import_assets(&deck, vec![]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn importing_an_asset_of_its_own_uses_it_where_it_is() {
+        let dir = TempWorkspace::new();
+        let deck = dir.deck("talk");
+        let assets = folder(&deck).join("assets");
+        fs::create_dir_all(assets.join("shots")).unwrap();
+        fs::write(assets.join("Logo.PNG"), "png").unwrap();
+        fs::write(assets.join("shots/one.png"), "png").unwrap();
+        // Another deck's asset is copied in, as any file from elsewhere.
+        let other = dir.deck("other");
+        fs::create_dir_all(folder(&other).join("assets")).unwrap();
+        fs::write(folder(&other).join("assets/Logo.PNG"), "png").unwrap();
+        let path = |p: PathBuf| p.to_string_lossy().into_owned();
+
+        let imported = import_assets(
+            &deck,
+            vec![
+                path(assets.join("Logo.PNG")),
+                path(folder(&deck).join("./assets/shots/one.png")),
+                path(folder(&other).join("assets/Logo.PNG")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(imported[..2], ["assets/Logo.PNG", "assets/shots/one.png"]);
+        // The copy gets a name of its own (logo.png, or logo-2.png on a disk that ignores case).
+        assert!(imported[2].starts_with("assets/logo"), "{imported:?}");
+        assert_ne!(imported[2], "assets/Logo.PNG");
+        let files = fs::read_dir(&assets).unwrap().count();
+        assert_eq!(
+            files, 3,
+            "only the other deck's logo is copied, beside Logo.PNG and shots/"
+        );
     }
 
     #[test]

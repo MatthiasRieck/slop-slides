@@ -1,4 +1,4 @@
-import type { Deck, Section } from "../lib/api";
+import type { Deck, Section, Slide } from "../lib/api";
 
 /** A deck.html with three slides; the second has no id yet. */
 export const DECK_HTML = [
@@ -19,19 +19,22 @@ export const DECK_HTML = [
 
 /** Reads slides and `deck-section` markers the way the backend reports them. */
 export function deckFor(html: string, rev = "1"): Deck {
-  const slides: { id: string; hidden: boolean; locked: boolean; moved: boolean }[] = [];
+  const slides: Omit<Slide, "hash">[] = [];
   const sections: Section[] = [];
-  const tags = /<section class="slide"(?: id="([^"]+)")?([^>]*)>|<div class="deck-section" data-title="([^"]*)">/g;
+  // A slide pasted with another deck's styles carries its `pasted-…` class after `slide`.
+  const tags =
+    /<section class="slide(?: (pasted-[0-9a-f]{6}))?"(?: id="([^"]+)")?([^>]*)>|<div class="deck-section" data-title="([^"]*)">/g;
   for (const m of html.matchAll(tags)) {
-    if (m[3] !== undefined) sections.push({ index: sections.length, title: m[3], before: slides.length });
+    if (m[4] !== undefined) sections.push({ index: sections.length, title: m[4], before: slides.length });
     else {
       const start = (m.index ?? 0) + m[0].length;
       const body = html.slice(start, html.indexOf("</section>", start));
       slides.push({
-        id: m[1] ?? `#${slides.length + 1}`,
-        hidden: /\bdata-hidden\b/.test(m[2] ?? ""),
-        locked: /\bdata-locked\b/.test(m[2] ?? ""),
+        id: m[2] ?? `#${slides.length + 1}`,
+        hidden: /\bdata-hidden\b/.test(m[3] ?? ""),
+        locked: /\bdata-locked\b/.test(m[3] ?? ""),
         moved: /<[^>]*\sdata-moved\b/.test(body),
+        pasted: m[1] ?? null,
       });
     }
   }
@@ -39,7 +42,7 @@ export function deckFor(html: string, rev = "1"): Deck {
     id: "/decks/talk/deck.html",
     title: "Talk",
     path: "/decks/talk/deck.html",
-    slides: slides.map(({ id, hidden, locked, moved }) => ({ id, hash: `${id}-${rev}`, hidden, locked, moved })),
+    slides: slides.map((slide) => ({ ...slide, hash: `${slide.id}-${rev}` })),
     sections,
     shellHash: `shell-${rev}`,
   };

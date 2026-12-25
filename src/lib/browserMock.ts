@@ -236,6 +236,9 @@ export function installBrowserMock() {
           throw new Error("Discarding a file is not available in the browser preview.");
         case "save_deck_source":
           throw new Error("Saving is not available in the browser preview.");
+        // It would rewrite the deck file, which the preview only reads.
+        case "release_pasted_slides":
+          throw new Error("Giving pasted slides this deck's style is not available in the browser preview.");
         // Where an export is saved: the preview has no save dialog, and takes the name offered.
         case "plugin:dialog|save":
           return `/preview/${String((a.options as { defaultPath?: string } | undefined)?.defaultPath ?? "deck")}`;
@@ -287,6 +290,7 @@ export function installBrowserMock() {
         case "list_screens":
         case "screen_previews":
           return [];
+        // Nothing is copied in the preview (see `copy_slides`), so its clipboard holds no slides to paste.
         case "paste_slides":
         case "take_pending_folder":
           return null;

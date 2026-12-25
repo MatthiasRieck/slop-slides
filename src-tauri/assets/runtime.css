@@ -52,6 +52,16 @@ html[data-slop-player] .deck {
   margin: 0 0 24px !important;
   overflow: hidden;
 }
+/* Slides pasted from another deck bring its rules along, each scoped to a class `pasted-…` on
+   the slide and so one class heavier than it was written. What is set here without !important
+   and is to outweigh a deck's rules for a slide therefore has a twin, one class heavier too,
+   for those slides: a brought rule then loses to it, or wins over it, as it did in its own
+   deck. A twin is a selector in the rule's own list, or, where the rule is !important but for
+   what the twin is for, a rule of its own with that alone: the !important declarations must
+   not get heavier, as the exports and the editor override them at their weight. */
+.deck > .slide[class*="pasted-"] {
+  overflow: hidden;
+}
 /* Without the player, deck styles must not hide slides or stop the page scrolling. */
 html:not([data-slop-player]),
 html:not([data-slop-player]) body {
@@ -85,6 +95,13 @@ html[data-slop-player] .deck > .slide.active {
   transition: opacity 0.35s ease;
   z-index: 1;
 }
+html[data-slop-player] .deck > .slide[class*="pasted-"] {
+  transition: opacity 0.35s ease, visibility 0s linear 0.35s;
+}
+html[data-slop-player] .deck > .slide[class*="pasted-"].active {
+  transition: opacity 0.35s ease;
+  z-index: 1;
+}
 /* Section markers only label the editor's slide rail; the player never shows them. */
 .deck > .deck-section {
   display: none !important;
@@ -94,7 +111,8 @@ html[data-slop-player] .deck > .slide.active {
   display: none !important;
 }
 /* Review marks from the editor, drawn by the player over their slide; R shows and hides them. */
-.slide > .slop-review {
+.slide > .slop-review,
+.slide[class*="pasted-"] > .slop-review {
   display: none;
   position: absolute;
   inset: 0;
@@ -105,7 +123,8 @@ html[data-slop-player] .deck > .slide.active {
   pointer-events: none;
   z-index: 2147483647;
 }
-html[data-slop-review] .slide > .slop-review {
+html[data-slop-review] .slide > .slop-review,
+html[data-slop-review] .slide[class*="pasted-"] > .slop-review {
   display: block;
 }
 /* B (or .) and W blank the screen to black or white; the slide stays as it is underneath. */
@@ -189,7 +208,11 @@ html[data-slop-controls] .slop-controls {
 .slide img,
 .slide video,
 .slide canvas,
-.slide svg {
+.slide svg,
+.slide[class*="pasted-"] img,
+.slide[class*="pasted-"] video,
+.slide[class*="pasted-"] canvas,
+.slide[class*="pasted-"] svg {
   max-width: 100%;
   max-height: 100%;
 }
@@ -197,7 +220,10 @@ html[data-slop-controls] .slop-controls {
    `rotate` (not `transform`) and leaving them out of the last frame lands each element on
    its own styles, rotations and hand edits included. A deck restyles the entrance by
    setting `animation` on `.slide.active .reveal`; the stagger below outranks that rule, so
-   the shorthand does not reset it. */
+   the shorthand does not reset it. The entrance has a twin for pasted slides too (see
+   above): the entrance their own deck gave them is one class heavier now and, coming after
+   this, still wins, while a lighter rule of theirs for a `.reveal` element still loses, and
+   this deck's entrance leaves them alone. */
 @keyframes slop-reveal {
   from {
     opacity: 0;
@@ -207,16 +233,22 @@ html[data-slop-controls] .slop-controls {
     opacity: 1;
   }
 }
-html[data-slop-player] .slide .reveal {
+html[data-slop-player] .slide .reveal,
+html[data-slop-player] .slide[class*="pasted-"] .reveal {
   opacity: 0;
 }
-.slide.active .reveal {
+.slide.active .reveal,
+.slide[class*="pasted-"].active .reveal {
   animation: slop-reveal 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.slide.active .reveal.reveal-delay-1 { animation-delay: 0.12s; }
-.slide.active .reveal.reveal-delay-2 { animation-delay: 0.24s; }
-.slide.active .reveal.reveal-delay-3 { animation-delay: 0.36s; }
-.slide.active .reveal.reveal-delay-4 { animation-delay: 0.48s; }
+.slide.active .reveal.reveal-delay-1,
+.slide[class*="pasted-"].active .reveal.reveal-delay-1 { animation-delay: 0.12s; }
+.slide.active .reveal.reveal-delay-2,
+.slide[class*="pasted-"].active .reveal.reveal-delay-2 { animation-delay: 0.24s; }
+.slide.active .reveal.reveal-delay-3,
+.slide[class*="pasted-"].active .reveal.reveal-delay-3 { animation-delay: 0.36s; }
+.slide.active .reveal.reveal-delay-4,
+.slide[class*="pasted-"].active .reveal.reveal-delay-4 { animation-delay: 0.48s; }
 /* Editor thumbnails render the final frame of every animation. */
 html[data-slop-static] *,
 html[data-slop-static] *::before,
@@ -265,6 +297,10 @@ html[data-slop-static] *::after {
     margin: 0 !important;
     visibility: visible !important;
     opacity: 1 !important;
+    break-after: page;
+  }
+  .deck > .slide[class*="pasted-"],
+  html[data-slop-player] .deck > .slide[class*="pasted-"] {
     break-after: page;
   }
   .deck > .slide[data-hidden] {

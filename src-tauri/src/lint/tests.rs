@@ -1837,3 +1837,311 @@ fn a_deck_names_its_primary_colors() {
         1
     );
 }
+
+/// `html` with `slide`, the markup of a slide of a deck whose styles are `styles`, pasted in
+/// as the app pastes it into another deck: after the last slide, fitted to a block of pasted
+/// styles made of `styles`.
+fn with_pasted(html: &str, styles: &str, slide: &str) -> String {
+    use crate::pasted_styles::{adopt, hash, keyframes, renames_classes, scope, scope_class};
+    let hash = hash(styles);
+    let class = scope_class(&hash);
+    let facts = crate::pasted_styles::TargetFacts::of_deck(html);
+    let block = scope(styles, &hash, &facts);
+    let html = html::insert_pasted_block(html, &class, &block).unwrap_or(html.to_string());
+    let slide = adopt(slide, &hash, renames_classes(styles), &keyframes(styles));
+    let after = html::find_slides(&html).last().and_then(|s| s.id.clone());
+    html::paste_slide(&html, after.as_deref(), &slide)
+        .unwrap()
+        .0
+}
+
+/// The class of the one block of pasted styles in `html`.
+fn pasted_class(html: &str) -> String {
+    let [block] = html::pasted_blocks(html).try_into().unwrap();
+    block.class
+}
+
+#[test]
+fn a_slide_pasted_with_its_styles_is_clean() {
+    let own = deck(r#"<section class="slide" id="own"><h1 class="reveal">Own</h1></section>"#);
+    assert_eq!(lint(&own, |_| true, &[]), vec![]);
+    // Styles of the kinds the checks of a deck's CSS read: the page and its colors, an
+    // entrance, an animation timed to its slide, one that leaves, selector lists, a tilt.
+    let styles = r#"
+      @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap");
+      :root { --bg: #111; --ink: #eee; --ease: cubic-bezier(0.2, 0.7, 0.2, 1); }
+      html, body { background: #000; color: var(--ink); }
+      .slide { background: var(--bg); color: var(--ink); }
+      .slide::before { content: ""; position: absolute; inset: 40px; border: 1px solid; }
+      h1, .slide .lede, .card > p { margin: 0; }
+      @keyframes rise { from { opacity: 0; translate: 0 24px; } }
+      @keyframes leave { to { opacity: 0; } }
+      .slide.active .reveal { animation: rise 0.6s var(--ease) both; }
+      .slide.active .word, .active .beat { animation: rise 0.4s var(--at) both; }
+      .slide.active .aside { animation: leave 0.4s 6s both; }
+      .card { transform: perspective(900px) rotateY(12deg); }
+      @media (min-width: 600px) { .card { padding: 40px; } }
+    "#;
+    let slide = r#"<section class="slide layout-cards" id="guest"><h1 class="reveal">Guest</h1><p class="lede reveal reveal-delay-1">Hi</p><div class="card"><p><span class="word" style="--at: 1.5s">one</span></p></div></section>"#;
+    // In a deck of its own, these styles raise what they raise.
+    let source = own
+        .replace(":root { --bg: #fff; --ink: #111; }", styles)
+        .replace(
+            r#"<section class="slide" id="own"><h1 class="reveal">Own</h1></section>"#,
+            slide,
+        );
+    let before: Vec<_> = rules(&source);
+    assert_eq!(before, ["timed-exit"]);
+
+    // Pasted into another deck, block and slide raise the same and nothing else: no check
+    // takes the block for the deck's own styles gone wrong, or the slide for a damaged one.
+    let pasted = with_pasted(&own, styles, slide);
+    let class = pasted_class(&pasted);
+    assert!(pasted.contains(&format!(r#"<section class="slide {class} layout-cards-"#)));
+    let issues = lint(&pasted, |_| true, &[]);
+    assert_eq!(
+        issues.iter().map(|i| i.rule).collect::<Vec<_>>(),
+        before,
+        "{issues:?}"
+    );
+    // A second slide from there shares the block.
+    let twice = with_pasted(&pasted, styles, &slide.replace("guest", "guest-two"));
+    assert_eq!(html::pasted_blocks(&twice).len(), 1);
+    assert_eq!(rules(&twice), before);
+}
+
+#[test]
+fn flags_pasted_styles_without_slides_and_pasted_slides_without_styles() {
+    let own = deck(r#"<section class="slide" id="own"><h1>Own</h1></section>"#);
+    let slide = r#"<section class="slide layout-big" id="guest"><h1>Guest</h1></section>"#;
+    let pasted = with_pasted(&own, ".layout-big h1 { font-size: 200px; }", slide);
+    let class = pasted_class(&pasted);
+    let hash = &class["pasted-".len()..];
+    assert_eq!(rules(&pasted), Vec::<&str>::new());
+
+    // The slide went (the agent deleted it, say) and its block stayed.
+    let unused = html::delete(&pasted, "guest").unwrap();
+    let issues = lint(&unused, |_| true, &[]);
+    let [issue] = issues.as_slice() else {
+        panic!("{issues:?}");
+    };
+    assert_eq!(issue.rule, "unused-pasted-styles");
+    assert_eq!(issue.severity, Severity::Warning);
+    assert_eq!(issue.slide, None);
+    // It points at the block's start comment.
+    let at = html::pasted_blocks(&unused)[0].range.start;
+    assert_eq!(issue.line, unused[..at].matches('\n').count() + 1);
+    assert!(
+        issue.message.contains(&format!(
+            "the slopslide:pasted {class} block styles nothing"
+        )) && issue.message.contains("Remove the whole block"),
+        "{issue:?}"
+    );
+    // Doing as it says clears it.
+    assert_eq!(
+        rules(&html::prune_pasted_blocks(&unused)),
+        Vec::<&str>::new()
+    );
+
+    // The block went (the styles were rewritten, say) and the slide kept its class.
+    let block = html::pasted_blocks(&pasted)[0].range.clone();
+    let missing = format!("{}{}", &pasted[..block.start], &pasted[block.end..]);
+    let issues = lint(&missing, |_| true, &[]);
+    let [issue] = issues.as_slice() else {
+        panic!("{issues:?}");
+    };
+    assert_eq!(issue.rule, "pasted-styles-missing");
+    assert_eq!(issue.severity, Severity::Warning);
+    assert_eq!(issue.slide.as_deref(), Some("guest"));
+    assert!(
+        issue
+            .message
+            .contains(&format!("the deck has no slopslide:pasted {class} block"))
+            && issue.message.contains(&format!(
+                "remove the class `{class}` and the `-{hash}` ending of its other class names"
+            )),
+        "{issue:?}"
+    );
+    // Doing as it says clears it, and so does the block coming back.
+    let released =
+        crate::pasted_styles::release(html::slide_markup(&missing, "guest").unwrap(), hash);
+    let fixed = html::replace_slide(&missing, "guest", &released).unwrap().0;
+    assert_eq!(rules(&fixed), Vec::<&str>::new());
+    // A locked slide is not the agent's to change: it is told so.
+    let locked = missing.replace(r#"id="guest""#, r#"id="guest" data-locked"#);
+    let issues = lint(&locked, |_| true, &[]);
+    assert!(
+        issues.len() == 1
+            && issues[0].rule == "pasted-styles-missing"
+            && issues[0].message.contains("The slide is locked")
+            && !issues[0].message.contains("remove the class"),
+        "{issues:?}"
+    );
+
+    // Each block and each slide is looked at by itself: another block's slide does not make
+    // up for a missing one, and a damaged block (its end comment gone) is none.
+    let other = "pasted-00ff7a";
+    let two = missing.replace(
+        "</section>\n</main>",
+        &format!(
+            "</section><section class=\"slide {other}\" id=\"late\"><p>Late</p></section>\n</main>"
+        ),
+    );
+    let two = html::insert_pasted_block(&two, other, "    .pasted-00ff7a .x { y: z; }").unwrap();
+    assert_eq!(rules(&two), ["pasted-styles-missing"]);
+    let damaged = two.replace(&format!("<!-- /slopslide:pasted {other} -->"), "");
+    assert_eq!(
+        rules(&damaged),
+        ["pasted-styles-missing", "pasted-styles-missing"]
+    );
+    // Classes that only look the part are the author's own.
+    let named = own.replace(
+        r#"class="slide" id="own""#,
+        r#"class="slide pasted-note pasted-3F9A2C" id="own""#,
+    );
+    assert_eq!(rules(&named), Vec::<&str>::new());
+    // Nor is the class on an element inside a slide a pasted slide.
+    let inside = own.replace("<h1>Own</h1>", r#"<h1 class="pasted-3f9a2c">Own</h1>"#);
+    assert_eq!(rules(&inside), Vec::<&str>::new());
+}
+
+#[test]
+fn flags_pasted_styles_that_reach_past_their_slides() {
+    let own = deck(r#"<section class="slide" id="own"><h1>Own</h1></section>"#);
+    let slide = r#"<section class="slide layout-big" id="guest"><h1>Guest</h1></section>"#;
+    let pasted = with_pasted(&own, ".layout-big h1 { font-size: 200px; }", slide);
+    let class = pasted_class(&pasted);
+    assert_eq!(rules(&pasted), Vec::<&str>::new());
+    let block = &pasted[html::pasted_blocks(&pasted)[0].css.clone()];
+    // The block with `rule` after the rules it has.
+    let with = |rule: &str| pasted.replace(block, &format!("{block}  {rule}\n  "));
+
+    // Rules the agent may add to a block: scoped as the app scopes them.
+    for rule in [
+        format!(".slide.{class} h1 {{ color: red; }}"),
+        format!(".{class} .card, .{class}.card {{ margin: 0; }}"),
+        format!("@media (min-width: 600px) {{ .slide.{class} h1 {{ color: red; }} }}"),
+        format!(".slide.{class} .card {{ color: red; &:hover {{ color: blue; }} }}"),
+        "@keyframes rise { from { opacity: 0; } }".to_string(),
+        "@font-face { font-family: \"Brand\"; src: url(assets/logo.png); }".to_string(),
+        "@import url(\"https://fonts.googleapis.com/css2?family=Inter\");".to_string(),
+    ] {
+        assert_eq!(rules(&with(&rule)), Vec::<&str>::new(), "{rule}");
+    }
+
+    // What reaches the deck's own slides, the page, or nobody can tell what.
+    for rule in [
+        "h1 { color: red; }".to_string(),
+        ".slide h1 { color: red; }".to_string(),
+        "html, body { background: red; }".to_string(),
+        format!(".slide:not(.{class}) {{ display: none; }}"),
+        format!(".slide.{class} ~ .slide h1 {{ color: red; }}"),
+        format!(".slide.{class} h1, .slide h2 {{ color: red; }}"),
+        "@media print { .slide { color: red; } }".to_string(),
+        format!(".slide.{class} .card {{ :not(&) {{ color: red; }} }}"),
+        "@import url(\"https://example.com/theme.css\");".to_string(),
+        "@import \"assets/theme.css\";".to_string(),
+        "@page { margin: 0; }".to_string(),
+        format!(".slide.{class} h1 {{ color: red;"),
+        format!(".slide.{class} h1::after {{ content: \"open; }}"),
+        format!(
+            ".slide.{class} h1 {{ width: calc{}; }}",
+            "(".repeat(100_000)
+        ),
+    ] {
+        let issues = lint(&with(&rule), |_| true, &[]);
+        let [issue] = issues.as_slice() else {
+            panic!("{}: {issues:?}", &rule[..rule.len().min(80)]);
+        };
+        assert_eq!(issue.rule, "pasted-styles-unscoped");
+        assert_eq!(issue.severity, Severity::Warning);
+        assert_eq!(issue.slide, None);
+        // It points at the block's start comment, and says what to do about it.
+        let at = html::pasted_blocks(&pasted)[0].range.start;
+        assert_eq!(issue.line, pasted[..at].matches('\n').count() + 1);
+        for said in [
+            format!("The slopslide:pasted {class} block holds styles that reach past the slides carrying the class `{class}`"),
+            format!("Tie every selector in it to the class, as its other rules are (`.slide.{class} h1`, `.{class} .card`)"),
+            "move what is meant for the whole deck into the deck's own <style>".to_string(),
+            "an `@import` of a web font (fonts.googleapis.com, ".to_string(),
+        ] {
+            assert!(issue.message.contains(&said), "{said}: {issue:?}");
+        }
+    }
+
+    // A block no slide carries the class of is to go, whatever it holds: one thing to do.
+    let unused = html::delete(&with("h1 { color: red; }"), "guest").unwrap();
+    assert_eq!(rules(&unused), ["unused-pasted-styles"]);
+}
+
+#[test]
+fn styles_nested_without_end_do_not_stop_the_lint() {
+    // A deck from somewhere else may hold anything. Read one level of nesting a call deeper,
+    // these would take the stack and the app with it.
+    let deep = format!("#own {{ width: calc{}; }}", "(".repeat(100_000));
+    let blocks = format!(
+        "{}#own {{ color: red; }}",
+        "@media print { ".repeat(100_000)
+    );
+    for css in [deep, blocks] {
+        let own = deck(&format!(
+            r#"<section class="slide" id="own"><h1>Own</h1><svg><style>{css}</style></svg></section>"#
+        ));
+        assert_eq!(rules(&own), ["style-in-slide"], "{}", &css[..40]);
+        let head = deck(r#"<section class="slide" id="own"><h1>Own</h1></section>"#)
+            .replace("<style>.slide {}</style>", &format!("<style>{css}</style>"));
+        assert_eq!(rules(&head), Vec::<&str>::new(), "{}", &css[..40]);
+    }
+    // Nested as stylesheets are, an id of a slide in a selector is found as before.
+    let nested = deck(r#"<section class="slide" id="own"><h1>Own</h1></section>"#).replace(
+        "<style>.slide {}</style>",
+        "<style>@media print { @supports (display: grid) { .a { #own & { color: red; } } } }</style>",
+    );
+    assert_eq!(rules(&nested), ["slide-id-style"]);
+}
+
+#[test]
+fn text_that_names_a_block_of_pasted_styles_is_no_block() {
+    // The comments of a block in strings of the deck's own CSS, in a slide and in a script:
+    // nothing there is a block to report, or to make up for one that is missing.
+    let start = "<!-- slopslide:pasted pasted-3f9a2c -->";
+    let end = "<!-- /slopslide:pasted pasted-3f9a2c -->";
+    let own = deck(&format!(
+        r#"<section class="slide" id="own"><h1>Own</h1>{start}<style>.slide.pasted-3f9a2c h1 {{ color: red; }}</style>{end}</section>"#
+    ))
+    .replace(
+        "<style>.slide {}</style>",
+        &format!("<style>.slide {{}} .a::before {{ content: \"{start}\"; }} h1 {{}} .a::after {{ content: \"{end}\"; }}</style>\n<script>const block = '{start}<style>h1 {{}}</style>{end}';</script>"),
+    );
+    assert_eq!(html::pasted_blocks(&own), []);
+    assert_eq!(rules(&own), ["style-in-slide"]);
+    let carried = own.replace(
+        r#"class="slide" id="own""#,
+        r#"class="slide pasted-3f9a2c" id="own""#,
+    );
+    assert_eq!(rules(&carried), ["style-in-slide", "pasted-styles-missing"]);
+}
+
+#[test]
+fn pasted_styles_do_not_name_the_decks_primary_colors() {
+    let own = deck(r#"<section class="slide" id="own"><h1>Own</h1></section>"#);
+    let styles = ":root { --bg: #111; --ink: #eee; } .slide { background: var(--bg); }";
+    let slide = r#"<section class="slide" id="guest"><h1>Guest</h1></section>"#;
+    // The block names both colors, for its slides.
+    let pasted = with_pasted(&own, styles, slide);
+    let block = &pasted[html::pasted_blocks(&pasted)[0].css.clone()];
+    assert!(block.contains("--bg: #111; --ink: #eee;"), "{block}");
+    assert!(!rules(&pasted).contains(&"theme-colors"));
+
+    // A deck that names none of its own is told so all the same, at its own styles.
+    let nameless = pasted.replace(":root { --bg: #fff; --ink: #111; }", "");
+    let issues = lint(&nameless, |_| true, &[]);
+    let [issue] = issues.as_slice() else {
+        panic!("{issues:?}");
+    };
+    assert_eq!(issue.rule, "theme-colors");
+    assert!(issue.message.contains("`--bg` and `--ink`"), "{issue:?}");
+    assert_eq!(issue.line, 6);
+    // Naming them in the deck's own styles is what clears it.
+    assert_eq!(lint(&pasted, |_| true, &[]), vec![]);
+}

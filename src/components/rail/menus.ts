@@ -21,6 +21,9 @@ export const REMOVE_SECTION = "Remove section (keeps its slides)";
 /** Why the rail's rows cannot be moved while a search lists only some of them. */
 export const SEARCH_REORDER = "Clear the search to reorder";
 
+/** Why a message for the agent is not prepared just now, as wherever one is offered says it (see ../LintStatus.tsx). */
+export const AGENT_AT_WORK = "The agent is at work; ask once it is done";
+
 /** What the slide menu's choices do; the rail gives them (see ../SlideRail.tsx). */
 export interface SlideMenuActions {
   addSlide: (after: string) => void;
@@ -35,19 +38,26 @@ export interface SlideMenuActions {
   setLocked: (slides: string[], locked: boolean) => void;
   move: (delta: -1 | 1) => void;
   startSection: (slide: string) => void;
+  /** Gives slides pasted with another deck's styles this deck's instead. */
+  releasePasted: (slides: string[]) => void;
+  /** Prepares a message asking the agent to make pasted slides look as they did in their deck. */
+  fixPasted: (slides: string[]) => void;
 }
 
 /**
  * The choices of a right-click on slide `slide`, for the `picked` slides (the one clicked, or all
  * the picked ones when it is among them). They are the same in every mode: the deck's modes are
  * about what is on a slide. Locked slides are neither deleted, cut nor hidden, and nothing moves
- * while a search lists only some of the slides (`searching`).
+ * while a search lists only some of the slides (`searching`). Slides pasted with another deck's
+ * styles (see `Slide.pasted`) have two more choices, for those of them that are not locked: to
+ * take this deck's style, and to have the agent fix the styles they brought, which is not asked
+ * while the agent is at work (`running`).
  */
 export function slideMenu(
   deck: Deck,
   slide: string,
   picked: string[],
-  state: { searching: boolean },
+  state: { searching: boolean; running: boolean },
   actions: SlideMenuActions,
 ): MenuEntry[] {
   const slides = deck.slides.filter((s) => picked.includes(s.id));
@@ -58,6 +68,13 @@ export function slideMenu(
   const lock = !(slides.length > 0 && slides.every((s) => s.locked));
   const lockedOnly = free.length === 0 ? (several ? "These slides are locked" : "This slide is locked") : undefined;
   const moving = state.searching ? SEARCH_REORDER : undefined;
+  const pasted = slides.filter((s) => s.pasted);
+  const freePasted = pasted.filter((s) => !s.locked).map((s) => s.id);
+  // Among slides that are not locked, the pasted ones may still all be.
+  const pastedLocked =
+    freePasted.length > 0
+      ? undefined
+      : (lockedOnly ?? (pasted.length > 1 ? "The pasted slides are locked" : "The pasted slide is locked"));
   return [
     {
       label: "New slide",
@@ -93,6 +110,21 @@ export function slideMenu(
       disabledReason: startsSection(deck, index) ? "This slide already starts a section" : undefined,
       run: () => actions.startSection(slide),
     },
+    ...(pasted.length > 0
+      ? ([
+          "divider",
+          {
+            label: "Use this deck's style",
+            disabledReason: pastedLocked,
+            run: () => actions.releasePasted(freePasted),
+          },
+          {
+            label: "Fix pasted styles…",
+            disabledReason: pastedLocked ?? (state.running ? AGENT_AT_WORK : undefined),
+            run: () => actions.fixPasted(freePasted),
+          },
+        ] satisfies MenuEntry[])
+      : []),
   ];
 }
 

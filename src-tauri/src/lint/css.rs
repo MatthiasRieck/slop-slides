@@ -3,6 +3,8 @@
 
 use std::collections::HashSet;
 
+pub(super) use crate::css::without_comments;
+
 /// Tokenize rather than search text: comments, strings, URL fragments and declaration
 /// colors must not count as selectors. Pending references become selectors only when
 /// followed by a rule block; recurse into grouping rules and CSS nesting as well.
@@ -370,53 +372,6 @@ fn delays_to_time(declarations: &str, easings: &HashSet<&str>) -> bool {
             _ => false,
         }
     })
-}
-
-/// `css` with each comment blanked out, everything else where it was: what is commented out
-/// styles nothing. A `/*` in a string or a `url()` starts no comment.
-pub(super) fn without_comments(css: &str) -> String {
-    let bytes = css.as_bytes();
-    let mut out = String::with_capacity(css.len());
-    // Where what is not yet copied starts.
-    let mut kept = 0;
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            quote @ (b'"' | b'\'') => {
-                i += 1;
-                while i < bytes.len() && bytes[i] != quote && bytes[i] != b'\n' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
-                }
-                i += 1;
-            }
-            b'(' if css[..i].to_ascii_lowercase().ends_with("url") => {
-                // Unquoted, an address ends at the bracket; quoted, the string is skipped above.
-                let rest = css[i + 1..].trim_start();
-                if rest.starts_with(['"', '\'']) {
-                    i += 1;
-                } else {
-                    i = css[i..].find(')').map_or(bytes.len(), |e| i + e + 1);
-                }
-            }
-            b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                let end = css[i + 2..]
-                    .find("*/")
-                    .map_or(bytes.len(), |e| i + 2 + e + 2);
-                out.push_str(&css[kept..i]);
-                // Line breaks stay, and a space for every other byte, so places still are the same.
-                out.extend(
-                    css[i..end]
-                        .bytes()
-                        .map(|b| if b == b'\n' { '\n' } else { ' ' }),
-                );
-                kept = end;
-                i = end;
-            }
-            _ => i += 1,
-        }
-    }
-    out.push_str(&css[kept.min(css.len())..]);
-    out
 }
 
 /// Custom properties `html` sets to an easing (`--spring: cubic-bezier(…)`), in its styles or

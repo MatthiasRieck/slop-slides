@@ -440,7 +440,7 @@ describe("deck file changes", () => {
   it("follows the agent to a newly added slide", async () => {
     const added = {
       ...DECK,
-      slides: [...DECK.slides, { id: "fresh", hash: "f", hidden: false, locked: false, moved: false }],
+      slides: [...DECK.slides, { id: "fresh", hash: "f", hidden: false, locked: false, moved: false, pasted: null }],
     };
     const { useApp, changed } = await watching(() => added);
     useApp.setState({ running: true });

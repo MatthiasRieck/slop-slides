@@ -25,6 +25,27 @@ shorter tour with screenshots and clips; "How it works" below refers to
   it to move the whole section (every section folds to its heading while you do, and slides before
   the first section stay put), hover to remove it (its slides stay). Which sections are folded is remembered per deck. Drag a slide across a heading to move the boundary. ⌘C copies the picked slides (in Edit, after a press in the slide list),
   and in Edit ⌘V pastes the copied slides after the selected one. A locked slide stays as it is in Edit too: the stage says so and offers to unlock it.
+  Slides pasted from another deck bring that deck's styles along (its pictures and font files
+  too, and the web fonts it loads from a font service such as Google Fonts; any other
+  stylesheet it imports stays behind), so that they look as they did there: the app writes
+  those styles into the deck file once per deck they come from, for the pasted slides alone,
+  and says so ("Pasted 2 slides with their styles"). The look is close, not guaranteed: this
+  deck's own rules for plain elements (a heading, a paragraph) can still show through on
+  them, sizes that count from the page's font size (`rem`, a font size the other deck set on
+  its page in `%` or `em`) count from this deck's page, and a rule that picks a slide by its
+  place among the slides (the first, every second) goes by its place here.
+  **Check with the agent** on that message, or **Fix pasted styles…** in such
+  a slide's right-click menu, prepares a message asking the agent to mend what differs;
+  **Use this deck's style** in the same menu gives the slides this deck's look instead. The
+  styles go with the last slide that used them, also when it is deleted, and come back with
+  an Undo, or when Git mode puts such a slide back as it was committed. A slide copied on
+  from the deck it was pasted into keeps the styles it came with, in whatever deck it goes
+  to. A deck without slides takes the other deck's styles whole and becomes a deck of
+  that design; slides going between two decks of one design need none. When the other deck's
+  slides have another size, the message names it and the agent can be asked to re-lay them out.
+  Styles that are not what the app itself would copy (a clipboard or a deck from somewhere
+  else may hold anything) are not brought: the slides go in without them, and the lint
+  says what a slide is missing, or that pasted styles reach past their slides.
 - **Middle:** the current slide on a fixed stage (1920×1080 unless the deck has another slide
   size), scaled to fit. Arrow keys navigate (through the slides a search found, while one is
   on), and the position under the slide ("3 / 20") is a field: click it, type a number, Enter.
@@ -202,7 +223,8 @@ shorter tour with screenshots and clips; "How it works" below refers to
   brought to the front instead of opening twice. Elements and whole slides copied in one
   window paste into another; the images they show are copied into the receiving deck's
   `assets/`. A pasted element keeps its size and text look, but styles that come from the
-  other deck's CSS (its classes, its theme) do not come along.
+  other deck's CSS (its classes, its theme) do not come along with it. Whole slides do bring
+  their deck's styles (see the slide list above).
   A window is named after what is open in it (the deck and its folder), and asks before it
   closes over unsaved HTML edits (**Save**, **Don't save** or **Cancel**, as when the deck or
   the HTML tab closes), a drawing with changes not accepted, a program running in a terminal,

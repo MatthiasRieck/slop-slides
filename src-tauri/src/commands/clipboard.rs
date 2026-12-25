@@ -7,7 +7,7 @@ use tauri::{AppHandle, Window};
 use super::{changing, workspace_root};
 use crate::assets;
 use crate::clipboard;
-use crate::deck::{self, RailEdit};
+use crate::deck::{self, PastedSlides};
 use crate::error::Result;
 use crate::history::{Change, Source};
 use crate::render;
@@ -56,9 +56,12 @@ pub async fn copy_slide_screenshot(app: AppHandle, id: String, slide: String) ->
 }
 
 /// Inserts the slides on the system clipboard into deck `id` after `after`, one after the
-/// other, with the assets they show; None when the clipboard holds no slides.
-#[tauri::command]
-pub fn paste_slides(id: String, after: Option<String>) -> Result<Option<RailEdit>> {
+/// other, with the assets they show and, from another deck, with that deck's styles (see
+/// [`deck::paste_slides`]); None when the clipboard holds no slides. Off the main thread: it
+/// copies files and works through two decks' styles. Only reading the clipboard takes its
+/// turn; the deck's lock puts the paste in order with the deck's other changes.
+#[tauri::command(async)]
+pub fn paste_slides(id: String, after: Option<String>) -> Result<Option<PastedSlides>> {
     let copied = {
         let _turn = in_turn();
         clipboard::read_slides()?
@@ -67,7 +70,7 @@ pub fn paste_slides(id: String, after: Option<String>) -> Result<Option<RailEdit
         return Ok(None);
     };
     changing(&id, Change::new(Source::Rail, "Paste slides"), |file| {
-        deck::paste_slides(file, after, copied.deck.as_deref(), &copied.slides)
+        deck::paste_slides(file, after, &copied)
     })
     .map(Some)
 }

@@ -3,8 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deck } from "../lib/api";
 import { DECK_HTML, deckFor } from "../test/fixtures";
 import { lastError, toastTexts } from "./errors";
+import { pastedLookPrompt } from "./prompts";
 import { GRID_MAX, railStateOf, stageSlides } from "./slides";
-import { backend, calls, DECK, freshStore, historyEntry, historyStatus, resetBackend, type TestStore } from "./testing";
+import {
+  backend,
+  calls,
+  DECK,
+  freshStore,
+  type Handler,
+  historyEntry,
+  historyStatus,
+  resetBackend,
+  type TestStore,
+} from "./testing";
 
 beforeEach(resetBackend);
 
@@ -217,7 +228,8 @@ describe("the slide clipboard", () => {
     useApp.setState({ deck, selected: "intro" });
     return useApp;
   }
-  const pasted = (deck: Deck, created: string[]) => ({ deck, previous: "<old>", source: "<new>", created });
+  /** What a rail change answers with; a paste also says what came along, here nothing. */
+  const pasted = (deck: Deck, created: string[]) => ({ deck, created, styles: null, sourceSize: null });
   const withSlides = (...ids: string[]): Deck => ({ ...DECK, slides: ids.map((id) => ({ ...DECK.slides[0]!, id })) });
 
   it("copies the selected slide, says so, and pastes one from the clipboard after it", async () => {
@@ -230,6 +242,8 @@ describe("the slide clipboard", () => {
     expect(await useApp.getState().pasteSlides()).toBe(true);
     expect(calls("paste_slides")).toEqual([{ id: DECK.id, after: "intro" }]);
     expect(useApp.getState()).toMatchObject({ deck: next, selected: "pasted", railSelected: [] });
+    // As before styles could come along: a paste that brought none says nothing.
+    expect(toastTexts(useApp.getState(), "success")).toEqual(["1 slide copied"]);
 
     backend({ paste_slides: () => null });
     expect(await useApp.getState().pasteSlides()).toBe(false);
@@ -315,6 +329,298 @@ describe("the slide clipboard", () => {
     expect(await useApp.getState().pasteSlides()).toBe(false);
     expect(calls("paste_slides")).toEqual([{ id: DECK.id, after: null }]);
     expect(lastError(useApp.getState())).toBe("The clipboard holds no slide.");
+  });
+});
+
+describe("slides pasted from another deck", () => {
+  const P = "pasted-3f9a2c";
+  /** The deck with slides `ids`; those named in `classes` were pasted with the styles of that class. */
+  const deckOf = (ids: string[], classes: Record<string, string> = {}, patch: Partial<Deck> = {}): Deck => ({
+    ...DECK,
+    ...patch,
+    slides: ids.map((id) => ({ ...DECK.slides[0]!, id, pasted: classes[id] ?? null })),
+  });
+  /** What a paste answers with: the deck after it, the slides it made, and what came along. */
+  const pasted = (deck: Deck, created: string[], styles: string | null = null, sourceSize: string | null = null) => ({
+    deck,
+    created,
+    styles,
+    sourceSize,
+  });
+  async function storeWith(deck: Deck) {
+    const useApp = await freshStore();
+    useApp.setState({ deck, selected: "intro" });
+    return useApp;
+  }
+  const asked = (useApp: TestStore) => useApp.getState().composerFill?.text;
+  /** Another deck of the workspace, with slides `intro` and `a` of its own. */
+  const OTHER = deckOf(["intro", "a"], {}, { id: "/decks/talk/other/deck.html", path: "/decks/talk/other/deck.html" });
+  /** The backend answering `handlers`, and opening `OTHER` when asked for a deck. */
+  const withOther = (handlers: Record<string, Handler>) =>
+    backend({ open_deck: () => OTHER, load_chat: () => [], agent_running: () => false, ...handlers });
+
+  it("says nothing when they brought no styles and fit the deck's size", async () => {
+    const useApp = await storeWith(DECK);
+    backend({ paste_slides: () => pasted(deckOf(["intro", "a", "#2", "outro"]), ["a"]) });
+    expect(await useApp.getState().pasteSlides()).toBe(true);
+    expect(useApp.getState().toasts).toEqual([]);
+    expect(asked(useApp)).toBeUndefined();
+  });
+
+  it("says that their styles came along, and offers to have the agent check them", async () => {
+    const useApp = await storeWith(DECK);
+    const next = deckOf(["intro", "a", "b", "#2", "outro"], { a: P, b: P });
+    backend({ paste_slides: () => pasted(next, ["a", "b"], P) });
+    expect(await useApp.getState().pasteSlides()).toBe(true);
+    expect(useApp.getState()).toMatchObject({ deck: next, selected: "b", railSelected: ["a", "b"] });
+    const toast = useApp.getState().toasts.at(-1)!;
+    expect(toast).toMatchObject({ kind: "success", text: "Pasted 2 slides with their styles" });
+    expect(toast.action!.label).toBe("Check with the agent");
+    // Nothing is put in the composer until the user asks for it.
+    expect(asked(useApp)).toBeUndefined();
+    useApp.setState({ sidebarOpen: false });
+    toast.action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["a", "b"], P));
+    expect(asked(useApp)).toContain("I pasted slides `a` and `b` from another deck.");
+    expect(asked(useApp)).toContain("`slopslide:pasted pasted-3f9a2c` block");
+    expect(asked(useApp)).not.toContain("canvas");
+    expect(useApp.getState()).toMatchObject({ sidebarOpen: true, sidebarTab: "chat" });
+  });
+
+  it("speaks of one slide's styles as its own", async () => {
+    const useApp = await storeWith(DECK);
+    backend({ paste_slides: () => pasted(deckOf(["intro", "a", "#2", "outro"], { a: P }), ["a"], P) });
+    await useApp.getState().pasteSlides();
+    expect(toastTexts(useApp.getState(), "success")).toEqual(["Pasted 1 slide with its styles"]);
+  });
+
+  it("has the agent told of the size they were made for along with their styles", async () => {
+    const size = { width: 1080, height: 1350, unit: "px" as const, pixelWidth: 1080, pixelHeight: 1350 };
+    const useApp = await storeWith({ ...DECK, size });
+    const next = deckOf(["intro", "a", "#2", "outro"], { a: P }, { size });
+    backend({ paste_slides: () => pasted(next, ["a"], P, "1920x1080") });
+    await useApp.getState().pasteSlides();
+    // What came along is what it says; the size is for the agent.
+    expect(useApp.getState().toasts.at(-1)).toMatchObject({ kind: "success", text: "Pasted 1 slide with its styles" });
+    useApp.getState().toasts.at(-1)!.action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["a"], P, { sourceSize: "1920x1080", size }));
+    expect(asked(useApp)).toContain("are landscape, 1920 × 1080 px and this deck's are portrait, 1080 × 1350 px");
+  });
+
+  it("says what size they were made for when only that differs, and offers the same", async () => {
+    const useApp = await storeWith(DECK);
+    backend({ paste_slides: () => pasted(deckOf(["intro", "a", "b", "#2", "outro"]), ["a", "b"], null, "8.5x11in") });
+    expect(await useApp.getState().pasteSlides()).toBe(true);
+    const toast = useApp.getState().toasts.at(-1)!;
+    expect(toast).toMatchObject({ kind: "info", text: "Pasted 2 slides made for 816×1056" });
+    expect(toast.action!.label).toBe("Check with the agent");
+    toast.action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["a", "b"], null, { sourceSize: "8.5x11in" }));
+    expect(asked(useApp)).not.toContain("slopslide:pasted");
+  });
+
+  it("asks nothing about slides that are gone by the time the toast's button is pressed", async () => {
+    const useApp = await storeWith(DECK);
+    backend({ paste_slides: () => pasted(deckOf(["intro", "a", "b"], { a: P, b: P }), ["a", "b"], P) });
+    await useApp.getState().pasteSlides();
+    const { action } = useApp.getState().toasts.at(-1)!;
+    // The paste was undone in part, then altogether.
+    useApp.getState().setDeck(deckOf(["intro", "b"], { b: P }));
+    action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["b"], P));
+    useApp.getState().clearComposerFill();
+    useApp.getState().setDeck(DECK);
+    action!.run();
+    expect(asked(useApp)).toBeUndefined();
+  });
+
+  it("pastes after the edits before it, behind the slide selected by then", async () => {
+    const useApp = await storeWith(DECK);
+    const order: string[] = [];
+    const copied = deckOf(["intro", "intro-2", "#2", "outro"]);
+    backend({
+      duplicate_slides: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        order.push("duplicate");
+        return { deck: copied, created: ["intro-2"] };
+      },
+      paste_slides: () => {
+        order.push("paste");
+        return pasted(deckOf(["intro", "intro-2", "a", "#2", "outro"]), ["a"]);
+      },
+    });
+    const duplicated = useApp.getState().duplicateSlides(["intro"]);
+    const done = useApp.getState().pasteSlides();
+    await Promise.all([duplicated, done]);
+    expect(order).toEqual(["duplicate", "paste"]);
+    expect(calls("paste_slides")).toEqual([{ id: DECK.id, after: "intro-2" }]);
+    expect(useApp.getState().selected).toBe("a");
+  });
+
+  it("selects nothing and says nothing in a deck opened while they were pasted into another", async () => {
+    const useApp = await storeWith(DECK);
+    const other = { ...DECK, id: "/decks/other/deck.html", path: "/decks/other/deck.html" };
+    backend({
+      paste_slides: () => {
+        useApp.setState({ deck: other, selected: "outro" });
+        return pasted(deckOf(["intro", "a"], { a: P }), ["a"], P);
+      },
+    });
+    expect(await useApp.getState().pasteSlides()).toBe(true);
+    expect(useApp.getState()).toMatchObject({ deck: other, selected: "outro", toasts: [] });
+  });
+
+  it("pastes nothing into a deck opened before the paste's turn came", async () => {
+    const useApp = await storeWith(DECK);
+    const answers: ((answer: unknown) => void)[] = [];
+    withOther({ paste_slides: () => new Promise((resolve) => answers.push(resolve)) });
+    const first = useApp.getState().pasteSlides();
+    const second = useApp.getState().pasteSlides();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    // Opening a deck does not wait for the paste at work, nor for the one behind it.
+    expect(await useApp.getState().openDeck(OTHER.id)).toBe(true);
+    expect(useApp.getState().deck).toEqual(OTHER);
+    useApp.getState().select("a");
+    answers[0]!(pasted(deckOf(["intro", "x", "#2", "outro"], { x: P }), ["x"], P));
+    // The first went into the deck it was asked for; the second was asked for there too, and is not made here.
+    expect(await first).toBe(true);
+    expect(await second).toBe(false);
+    expect(calls("paste_slides")).toEqual([{ id: DECK.id, after: "intro" }]);
+    expect(useApp.getState()).toMatchObject({ deck: OTHER, selected: "a", railSelected: [], toasts: [] });
+    // One asked for in the deck now open is made in it.
+    const third = useApp.getState().pasteSlides();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!(pasted({ ...OTHER, slides: [...OTHER.slides, { ...DECK.slides[0]!, id: "x", pasted: null }] }, ["x"]));
+    expect(await third).toBe(true);
+    expect(calls("paste_slides").at(-1)).toEqual({ id: OTHER.id, after: "a" });
+    expect(useApp.getState().selected).toBe("x");
+  });
+
+  it("asks nothing in another deck when the toast's button is pressed there, even about a slide of the same name", async () => {
+    const useApp = await storeWith(DECK);
+    // The slide pasted ends up as `a`, which the other deck has a slide of its own named.
+    const next = deckOf(["intro", "a", "#2", "outro"]);
+    withOther({ paste_slides: () => pasted(next, ["a"], null, "8.5x11in") });
+    expect(await useApp.getState().pasteSlides()).toBe(true);
+    const toast = useApp.getState().toasts.at(-1)!;
+    expect(toast).toMatchObject({ kind: "info", text: "Pasted 1 slide made for 816×1056" });
+    // The toast stays while another deck opens.
+    expect(await useApp.getState().openDeck(OTHER.id)).toBe(true);
+    expect(useApp.getState().toasts).toContain(toast);
+    toast.action!.run();
+    expect(asked(useApp)).toBeUndefined();
+    expect(useApp.getState().composerFill).toBeNull();
+    // Back in the deck they were pasted into, it asks about them.
+    useApp.setState({ deck: next });
+    toast.action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["a"], null, { sourceSize: "8.5x11in" }));
+  });
+
+  it("has the deck's own rules rescaled with slides that are its only ones, as a deck without slides takes theirs", async () => {
+    const empty = deckOf([]);
+    const useApp = await freshStore();
+    useApp.setState({ deck: empty, selected: null });
+    // No class on them: what came along became the deck's own styles.
+    const next = deckOf(["a", "b"]);
+    backend({ paste_slides: () => pasted(next, ["a", "b"], null, "8.5x11in") });
+    expect(await useApp.getState().pasteSlides()).toBe(true);
+    expect(calls("paste_slides")).toEqual([{ id: DECK.id, after: null }]);
+    const toast = useApp.getState().toasts.at(-1)!;
+    expect(toast).toMatchObject({ kind: "info", text: "Pasted 2 slides made for 816×1056" });
+    toast.action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["a", "b"], null, { sourceSize: "8.5x11in", whole: true }));
+    expect(asked(useApp)).toContain("rescale those too, in the deck's `<style>`.");
+    expect(asked(useApp)).not.toContain("do not change this deck's own rules");
+
+    // A slide of the deck's own since, or one of them locked, relies on those rules as they are.
+    useApp.getState().clearComposerFill();
+    useApp.getState().setDeck(deckOf(["a", "b", "own"]));
+    toast.action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["a", "b"], null, { sourceSize: "8.5x11in" }));
+    expect(asked(useApp)).toContain("do not change this deck's own rules or its other slides.");
+    useApp.getState().clearComposerFill();
+    useApp.getState().setDeck({ ...next, slides: next.slides.map((s) => ({ ...s, locked: s.id === "b" })) });
+    toast.action!.run();
+    expect(asked(useApp)).toBe(pastedLookPrompt(["a"], null, { sourceSize: "8.5x11in" }));
+  });
+
+  it("leaves the deck's own rules alone when its only slides came with a block of styles", async () => {
+    const useApp = await freshStore();
+    useApp.setState({ deck: deckOf([]), selected: null });
+    // Slides that were pasted before keep their block, in a deck without slides too.
+    backend({ paste_slides: () => pasted(deckOf(["a", "b"], { b: P }), ["a", "b"], null, "8.5x11in") });
+    await useApp.getState().pasteSlides();
+    useApp.getState().toasts.at(-1)!.action!.run();
+    const size = { sourceSize: "8.5x11in" };
+    expect(asked(useApp)).toBe(`${pastedLookPrompt(["a"], null, size)}\n\n${pastedLookPrompt(["b"], P, size)}`);
+    expect(asked(useApp)).not.toContain("rescale those too");
+  });
+
+  it("gives no slide of a deck opened before its turn this deck's style", async () => {
+    const useApp = await storeWith(deckOf(["intro", "a"], { a: P }));
+    const answers: ((answer: unknown) => void)[] = [];
+    withOther({
+      duplicate_slides: () => new Promise((resolve) => answers.push(resolve)),
+      release_pasted_slides: () => ({ deck: OTHER, created: [] }),
+    });
+    const duplicated = useApp.getState().duplicateSlides(["intro"]);
+    const released = useApp.getState().releasePastedSlides(["a"]);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    // The other deck has a slide `a` as well, of its own.
+    expect(await useApp.getState().openDeck(OTHER.id)).toBe(true);
+    answers[0]!({ deck: deckOf(["intro", "intro-2", "a"], { a: P }), created: ["intro-2"] });
+    await Promise.all([duplicated, released]);
+    expect(calls("release_pasted_slides")).toEqual([]);
+    expect(useApp.getState().deck).toEqual(OTHER);
+  });
+
+  it("gives the pasted slides that are not locked this deck's style, as one change that shows", async () => {
+    const before = deckOf(["intro", "a", "b", "c"], { a: P, b: P, c: "pasted-77b1d0" });
+    const deck = { ...before, slides: before.slides.map((s) => ({ ...s, locked: s.id === "b" })) };
+    const useApp = await storeWith(deck);
+    const released = { ...deck, slides: deck.slides.map((s) => (s.locked ? s : { ...s, pasted: null })) };
+    backend({ release_pasted_slides: () => ({ deck: released, created: [] }) });
+    await useApp.getState().releasePastedSlides(["intro", "a", "b", "c"]);
+    // Neither the deck's own slide nor the locked one is asked for.
+    expect(calls("release_pasted_slides")).toEqual([{ id: DECK.id, slides: ["a", "c"] }]);
+    expect(useApp.getState().deck).toEqual(released);
+    expect(useApp.getState().deck!.slides.map((s) => s.pasted)).toEqual([null, null, P, null]);
+    // It is one more change in the deck's history, which is asked what undo now takes back.
+    expect(calls("deck_history")).toHaveLength(1);
+    expect(useApp.getState().toasts).toEqual([]);
+  });
+
+  it("changes nothing when no slide asked for was pasted, or all of them are locked", async () => {
+    const deck = deckOf(["intro", "a"], { a: P });
+    const useApp = await storeWith({ ...deck, slides: deck.slides.map((s) => ({ ...s, locked: s.id === "a" })) });
+    await useApp.getState().releasePastedSlides(["intro", "a", "gone"]);
+    expect(calls("release_pasted_slides")).toEqual([]);
+  });
+
+  it("reports a style that could not be taken, and leaves the deck as it was", async () => {
+    const deck = deckOf(["intro", "a"], { a: P });
+    const useApp = await storeWith(deck);
+    backend({
+      release_pasted_slides: () => {
+        throw "The slides changed; try again.";
+      },
+    });
+    await useApp.getState().releasePastedSlides(["a"]);
+    expect(lastError(useApp.getState())).toBe("The slides changed; try again.");
+    expect(useApp.getState().deck).toBe(deck);
+  });
+
+  it("prepares a request about the pasted slides picked, one for each deck they came from", async () => {
+    const before = deckOf(["intro", "a", "b", "c", "d"], { a: P, b: "pasted-77b1d0", c: P, d: P });
+    const deck = { ...before, slides: before.slides.map((s) => ({ ...s, locked: s.id === "d" })) };
+    const useApp = await storeWith(deck);
+    // The deck's own slide and the locked one are not the agent's to fix.
+    useApp.getState().askPastedLook(["d", "c", "b", "a", "intro"]);
+    expect(asked(useApp)).toBe(`${pastedLookPrompt(["a", "c"], P)}\n\n${pastedLookPrompt(["b"], "pasted-77b1d0")}`);
+    useApp.getState().clearComposerFill();
+    useApp.getState().askPastedLook(["intro", "d"]);
+    expect(asked(useApp)).toBeUndefined();
+    expect(calls("send_message")).toEqual([]);
   });
 });
 
@@ -548,6 +854,7 @@ describe("what a new deck leaves as it was", () => {
       hidden: false,
       locked: false,
       moved: false,
+      pasted: null,
     })),
   });
 

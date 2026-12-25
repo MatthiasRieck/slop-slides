@@ -38,7 +38,7 @@ describe("keepEqual", () => {
 });
 
 describe("shareDeck", () => {
-  const slide = (id: string, hash = id) => ({ id, hash, hidden: false, locked: false, moved: false });
+  const slide = (id: string, hash = id) => ({ id, hash, hidden: false, locked: false, moved: false, pasted: null });
   const deck = (slides = ["a", "b", "c", "d"].map((id) => slide(id)), more: Partial<Deck> = {}): Deck => ({
     id: "/decks/talk/deck.html",
     title: "Talk",
